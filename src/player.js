@@ -579,12 +579,18 @@ function sync(explicitSeek = false) {
     }
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
-    if (!(active && state.playing)) e.activeSince = 0;
+    if (!(active && state.playing) || explicitSeek) {
+      e.activeSince = null;
+      e.clockStarted = false;
+    }
     const pendingSeek = e.want != null;
     if (state.playing || !active) e.want = null;
 
     if (active) {
-      if (state.playing && !e.activeSince) e.activeSince = performance.now();
+      if (state.playing && e.activeSince == null) {
+        e.activeSince = performance.now();
+        e.startPosition = el.currentTime;
+      }
       // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
       const target = mediaTimeAt(c, t) + (precise ? 0.0008 : 0);
       if (state.playing) {
@@ -596,8 +602,11 @@ function sync(explicitSeek = false) {
         }
         if (el.paused && !e.playPending && !el.error && !el.ended) {
           e.playAskedAt = performance.now();
-          e.playPending = true;
-          el.play().catch(() => {}).finally(() => { e.playPending = false; });
+          const attempt = el.play();
+          e.playPending = attempt;
+          attempt.catch(() => {}).finally(() => {
+            if (e.playPending === attempt) e.playPending = null;
+          });
         } else if (!el.paused && !el.seeking && drift > 0.3 && now - e.activeSince > 350
                    && now - (e.lastCorrection ?? -Infinity) > 500) {
           // Une correction automatique peut rattraper un retard, jamais rembobiner un plan.
@@ -605,6 +614,7 @@ function sync(explicitSeek = false) {
           el.currentTime = target;
         }
       } else if (!e.warming) {
+        e.playPending = null;
         if (!el.paused) el.pause();
         if (precise || exporting) { if (Math.abs(el.currentTime - target) > 0.002) el.currentTime = target; }
         else scrubTo(e, target);
@@ -986,13 +996,21 @@ function waitingForMedia(now) {
     if (c.text != null || !isActive(c, state.time)) continue;
     const e = els.get(c.id);
     if (!e || e.kind === 'image' || e.el.error) continue;
-    if (e.live && !e.el.paused && !e.el.seeking) return false;
-    // La vidéo avance déjà (iOS envoie parfois « playing » en retard, ou « waiting » juste après) : elle tourne.
-    // Sans ça, l'horloge restait figée au début pendant que la vidéo avançait ; l'écart la faisait ramener au
-    // début, encore et encore : la première seconde passait en boucle avant le vrai départ.
     const el = e.el;
-    if (!el.paused && !el.seeking && el.readyState >= 2 && el.currentTime > mediaTimeAt(c, state.time) + 0.04) { e.live = true; return false; }
-    if (e.activeSince && now - e.activeSince < START_HOLD) pending = true;
+    const elapsed = now - e.activeSince;
+    // WebKit peut signaler « waiting » juste après « playing ». Une fois la lecture
+    // confirmée, ne plus réarmer l'attente de départ avant la prochaine pause ou recherche.
+    if (e.clockStarted) return false;
+    if (!el.paused) {
+      const ahead = (el.currentTime - mediaTimeAt(c, state.time)) / c.speed;
+      const moving = isIOS && el.currentTime > e.startPosition && ahead > 0.005 && ahead <= elapsed / 1000 + 0.08;
+      const ready = !el.seeking && (e.live || (el.readyState >= 2 && ahead > 0.04));
+      if (moving || ready || (isIOS && !el.seeking && el.readyState >= 3 && elapsed >= 80)) {
+        if (isIOS) e.clockStarted = true;
+        return false;
+      }
+    }
+    if (e.activeSince != null && elapsed < START_HOLD) pending = true;
   }
   return pending;
 }
@@ -1050,13 +1068,14 @@ export function play() {
   if (state.playing) return;
   const end = projectDuration();
   if (end <= 0) return;
-  ensureAudio();
+  if (!DIRECT_AUDIO || exporting) ensureAudio();
   if (state.time >= end - 0.01) state.time = 0;
   state.playing = true;
   playStartT = state.time;
   playStartPerf = performance.now();
   if (lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(Math.min(playShort, baseShort)); }
   sync();
+  if (isIOS && !exporting) tickListeners.forEach((fn) => fn(false));
   emit('transport');
   raf = requestAnimationFrame(loop);
 }

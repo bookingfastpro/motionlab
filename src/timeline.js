@@ -57,6 +57,9 @@ export function init() {
   scrollEl.addEventListener('scroll', () => {
     updateRuler();
     if (!isCentered()) return;
+    // Un dernier événement de défilement iOS peut arriver après le bouton Lecture.
+    // Le glissement manuel met déjà le lecteur en pause avant de déplacer la piste.
+    if (isIOS && state.playing) return;
     if (!scrollEl.clientWidth || pinchActive || Math.abs(scrollEl.scrollLeft - appScroll) < 1.5) return;
     appScroll = scrollEl.scrollLeft;
     const t = Math.max(0, Math.min(projectDuration(), scrollEl.scrollLeft / state.pps));
@@ -251,7 +254,7 @@ export function updatePlayhead(follow = false) {
   const x = state.time * state.pps;
   if (isCentered()) {
     // la ligne reste au centre : c'est la timeline qui se déplace
-    if (!touching) {
+    if (!touching || (isIOS && state.playing)) {
       const target = Math.round(x);
       if (Math.abs(scrollEl.scrollLeft - target) >= 1) { scrollEl.scrollLeft = target; appScroll = scrollEl.scrollLeft; }
     }

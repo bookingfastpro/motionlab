@@ -20,6 +20,60 @@ globalThis.document = {
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const player = await import('../src/player.js');
+document.addEventListener = () => {};
+player.init({ getContext: () => null });
+
+function playback(t) {
+  let now = 1000, next;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(globalThis, 'requestAnimationFrame', fn => { next = fn; return 1; });
+  appendClips(['rush']);
+  player.play();
+  t.after(() => player.pause());
+  return { video: created[0], frame(ms) { now += ms; next(now); } };
+}
+
+test('La timeline suit la première image même si WebKit tarde à terminer la recherche', t => {
+  const { video, frame } = playback(t);
+  Object.assign(video, { seeking: true, readyState: 1, currentTime: 0.016 });
+  frame(16);
+  assert.ok(state.time >= 0.015);
+  video.dispatchEvent(new Event('waiting'));
+  frame(16);
+  assert.ok(state.time >= 0.031);
+});
+
+test('Un média prêt sans événement playing libère la timeline en moins de 100 ms', t => {
+  const { video, frame } = playback(t);
+  video.readyState = 4;
+  for (let i = 0; i < 6; i++) frame(16);
+  assert.ok(state.time > 0);
+});
+
+test('Un véritable chargement retient la timeline, y compris après une recherche', t => {
+  const { video, frame } = playback(t);
+  frame(200);
+  assert.equal(state.time, 0);
+  video.dispatchEvent(new Event('playing'));
+  frame(16);
+  assert.ok(state.time > 0);
+  video.seeking = true;
+  player.seek(2);
+  frame(200);
+  assert.equal(state.time, 2);
+});
+
+test('Une image figée légèrement en avance après un glissement ne lance pas le défilement', t => {
+  const { video, frame } = playback(t);
+  player.pause();
+  Object.assign(video, { seeking: true, readyState: 1, currentTime: 0.02 });
+  player.play();
+  frame(32);
+  assert.equal(state.time, 0);
+  video.currentTime = 0.05;
+  frame(16);
+  assert.ok(state.time > 0);
+});
 
 test.beforeEach(() => {
   state.playing = false;
