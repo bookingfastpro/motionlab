@@ -19,7 +19,7 @@ Il est réglé pour l'instant sur **`com.motionlab.app`** (provisoire). Il est �
 
 1. **developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → +** : crée un *App ID* avec ton identifiant. Aucune option spéciale n'est nécessaire.
 2. **App Store Connect → Apps → + → Nouvelle app** : plateforme iOS, nom (par ex. *MotionLab – Montage vidéo*, car le nom doit être unique sur l'App Store), langue français, ton identifiant.
-3. Dans la fiche de l'app → **Informations sur l'app**, note l'**Identifiant Apple**, un nombre à 10 chiffres. Mets-le dans `codemagic.yaml` à la place de `0000000000` (`APP_STORE_APPLE_ID`).
+3. Dans la fiche de l'app → **Informations sur l'app**, note l'**Identifiant Apple**, un nombre à 10 chiffres. Il est déjà renseigné dans `codemagic.yaml` (`APP_STORE_APPLE_ID: 6740000000`).
 4. **App Store Connect → Utilisateurs et accès → Intégrations → Clés API App Store Connect → +** : rôle **App Manager**. Télécharge le fichier `.p8`, qui n'est téléchargeable qu'une seule fois, et note l'**Issuer ID** et le **Key ID**.
 
 ## 3. Côté Codemagic
