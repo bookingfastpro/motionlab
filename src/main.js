@@ -10,6 +10,7 @@ import { valueAt, setKeyed } from './effects.js';
 import { openVoice } from './ai.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
 import { openProjects, setOnOpened } from './projects.js';
+import { initHome, openHome } from './home.js';
 import * as storage from './storage.js';
 import * as stateMod from './state.js';
 import { openCaptions } from './captions.js';
@@ -707,9 +708,15 @@ onChange((what) => {
 
 renderLibrary();
 emit();
+initHome({
+  openTool: (name) => showTool(name),
+  onOpened: () => { $('projectName').value = current.name; $('zoom').value = state.pps; player.seek(0); },
+});
+$('brandHome').addEventListener('click', (e) => { e.preventDefault(); openHome(); });
 boot().then(() => {
   $('projectName').value = current.name;
   $('zoom').value = state.pps;
+  openHome(); // au lancement : la page d'accueil (projets, nouvelle vidéo)
   navigator.storage?.persist?.(); // demande au navigateur de ne pas effacer les projets
 }).catch((e) => {
   console.error(e);

@@ -45,6 +45,7 @@
       <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
       <symbol id="i-layer-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-filter" viewBox="0 0 24 24"><circle cx="9" cy="9.5" r="5.5"/><circle cx="15" cy="9.5" r="5.5"/><circle cx="12" cy="14.5" r="5.5"/></symbol>
@@ -68,7 +69,7 @@
   </svg>
 
   <header class="topbar">
-    <a class="brand" title="MotionLab" aria-label="MotionLab"><img src="/icon.svg" alt="" width="30" height="30" /><span>Motion<b>Lab</b></span></a>
+    <a class="brand" id="brandHome" href="#" title="Accueil" aria-label="Accueil MotionLab"><img src="/icon.svg" alt="" width="30" height="30" /><span>Motion<b>Lab</b></span></a>
     <div class="project">
       <button id="projectsBtn" class="icon-btn" title="Mes projets"><svg><use href="#i-folder"/></svg></button>
       <input id="projectName" class="project-name" value="Projet sans titre" aria-label="Nom du projet" spellcheck="false" />
@@ -288,6 +289,44 @@
       </div>
     </div>
   </div>
+
+  <!-- Accueil : nouvelle vidéo, projets, raccourcis -->
+  <section class="home" id="home" aria-label="Accueil" hidden>
+    <div class="home-in">
+      <header class="home-top">
+        <span class="home-brand"><img src="/icon.svg" alt="" width="34" height="34" /><span>Motion<b>Lab</b></span></span>
+        <button class="home-editor" id="homeEditor">Reprendre le montage</button>
+      </header>
+
+      <div class="home-hero">
+        <h1 class="home-title">Qu'est-ce qu'on monte aujourd'hui&nbsp;?</h1>
+        <div class="home-new">
+          <button class="home-new-btn" id="homeNew">
+            <span class="hn-plus"><svg><use href="#i-plus"/></svg></span>
+            <span class="hn-txt"><b>Nouvelle vidéo</b><small>Choisis tes vidéos et photos, elles se placent à la suite</small></span>
+          </button>
+          <div class="home-formats" role="group" aria-label="Format de la nouvelle vidéo" id="homeFormats"></div>
+        </div>
+      </div>
+
+      <section class="home-sec">
+        <div class="home-sec-head"><h2>Mes projets</h2><span class="home-count" id="homeCount"></span><button class="text-btn" id="homeAll" hidden>Tout voir</button></div>
+        <div class="home-projects" id="homeProjects"></div>
+      </section>
+
+      <section class="home-sec">
+        <div class="home-sec-head"><h2>Démarrer avec…</h2></div>
+        <div class="home-starters" id="homeStarters"></div>
+      </section>
+
+      <section class="home-sec" id="homeTplWrap" hidden>
+        <div class="home-sec-head"><h2>Mes modèles</h2></div>
+        <div class="home-projects all" id="homeTemplates"></div>
+      </section>
+      <p class="home-foot">Tes projets restent sur cet appareil. Pour les transférer, exporte-les en fichier .motionlab depuis Mes projets.</p>
+    </div>
+    <input type="file" id="homePick" multiple hidden />
+  </section>
 
   <div class="modal" id="projectsModal" hidden>
     <div class="modal-box wide">
