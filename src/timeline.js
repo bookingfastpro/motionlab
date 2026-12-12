@@ -114,7 +114,9 @@ export function render() {
       const fx = '';
       const fades = (c.fadeIn > 0 ? `<i class="fade in" style="width:${(c.fadeIn * pps)}px"></i>` : '') +
         (c.fadeOut > 0 ? `<i class="fade out" style="width:${(c.fadeOut * pps)}px"></i>` : '');
-      const badge = c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '';
+      const prep = m && m.native && m.type === 'video' && (m.proxyState === 'making' || m.proxyState === 'checking');
+      const badge = (c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '')
+        + (prep ? `<span class="prep" data-prep="${m.id}"><i class="spin"></i>${m.proxyPct > 0 ? `${m.proxyPct} %` : 'Préparation…'}</span>` : '');
       const icon = '';
       return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${icon}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;

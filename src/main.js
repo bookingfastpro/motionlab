@@ -537,6 +537,10 @@ onChange((what) => {
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
   if (what === 'proxy') {
     for (const el of document.querySelectorAll('[data-opt]')) { const m = state.media.find((x) => x.id === el.dataset.opt); if (m) el.textContent = optLabel(m); }
+    for (const el of document.querySelectorAll('[data-prep]')) { const m = state.media.find((x) => x.id === el.dataset.prep); if (m && m.proxyPct > 0) el.lastChild.textContent = `${m.proxyPct} %`; }
+    // clip ajouté après le début de la préparation : on fait apparaître son indicateur sur la timeline
+    if (state.clips.some((c) => { const m = state.media.find((x) => x.id === c.mediaId); return m && m.proxyState === 'making' && !document.querySelector(`[data-prep="${m.id}"]`); })) timeline.render();
+    player.draw();
     return;
   }
   if (what === 'media') { renderLibrary(); return; }

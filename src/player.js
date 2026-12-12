@@ -234,11 +234,10 @@ function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
   // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
-  // Pendant que la copie de montage se prépare, iOS affiche directement l'original (aperçu direct : c'est le
-  // système qui le décode, rien n'est recopié dans le canvas). S'il ne se lit pas, on retombe sur l'image fixe.
-  const heavy = !exporting && !!m && m.native && m.type === 'video' && !isPreviewReady(m);
-  const origLive = heavy && DIRECT && !!videoLayer && m.proxyState === 'making' && !m.origFail && !!m.url;
-  const still = heavy && !clip.audioOnly && !origLive;
+  // Pendant que la copie de montage se prépare : vignette fixe + indicateur de préparation. (Lire l'original 4K
+  // en même temps que sa copie se fabrique saturait l'iPhone : l'app restait figée plusieurs secondes.)
+  const origLive = false;
+  const still = !exporting && !clip.audioOnly && !isPreviewReady(m);
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
   const src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src) return e;
@@ -604,6 +603,29 @@ function incomingFor(c, trackClips, t) {
   return null;
 }
 
+// Indicateur « Préparation de la vidéo… » sur l'aperçu, tant que la copie de montage du clip affiché se prépare.
+let prepEl = null, prepText = '';
+function showPrep(t) {
+  if (exporting || !canvas?.parentElement) return;
+  let m = null;
+  for (const c of state.clips) {
+    if (c.text != null || c.audioOnly || !isActive(c, t)) continue;
+    const x = mediaOf(c);
+    if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
+  }
+  const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` : '';
+  if (text === prepText) return;
+  prepText = text;
+  if (!prepEl) {
+    prepEl = document.createElement('div');
+    prepEl.className = 'prep-note';
+    prepEl.setAttribute('role', 'status');
+    canvas.parentElement.appendChild(prepEl);
+  }
+  prepEl.innerHTML = text ? `<i class="spin"></i><span>${text}</span>` : '';
+  prepEl.hidden = !text;
+}
+
 export function draw() {
   if (!ctx2d) return;
   const W = canvas.width, H = canvas.height;
@@ -646,6 +668,7 @@ export function draw() {
       if (box) boxes.push({ id: c.id, ...box });
     }
   }
+  showPrep(t);
   if (DIRECT && videoLayer) {
     // lecteurs non affichés à cette image : garés (toujours dans la page, pour rester décodables)
     for (const x of els.values()) {

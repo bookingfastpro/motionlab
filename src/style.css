@@ -902,3 +902,14 @@ body.tl-centered .ruler { cursor: grab; }
 #videoLayer video { position: absolute; object-fit: fill; pointer-events: none; transform-origin: 50% 50%; }
 body.direct-video #canvas { background: transparent; }
 body.is-empty #videoLayer { visibility: hidden; }
+
+/* préparation de la copie de montage (app iOS) */
+.prep-note { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; border-radius: 999px; background: rgba(12, 12, 16, .78); color: #fff; font-size: 12px; font-weight: 600;
+  white-space: nowrap; pointer-events: none; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.prep-note[hidden] { display: none; }
+.prep-note .spin, .clip .prep .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .8s linear infinite; flex: none; }
+.clip .prep { position: absolute; right: 4px; top: 3px; display: flex; align-items: center; gap: 4px; padding: 1px 6px 1px 4px; border-radius: 999px;
+  background: rgba(12, 12, 16, .75); color: #fff; font-size: 10px; font-weight: 600; pointer-events: none; white-space: nowrap; }
+.clip .prep .spin { width: 9px; height: 9px; border-width: 1.5px; }
+@media (prefers-reduced-motion: reduce) { .prep-note .spin, .clip .prep .spin { animation-duration: 2.4s; } }
