@@ -534,8 +534,10 @@ function sync() {
           if (Math.abs(el.currentTime - target) > 0.1) el.currentTime = target;
           e.playAskedAt = performance.now();
           el.play().catch(() => {});
-        } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed) {
-          el.currentTime = target; // rattrapage si le média a dérivé
+        } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed && (e.live || el.currentTime < target)) {
+          // rattrapage si le média a dérivé ; jamais en arrière pendant son démarrage (horloge en attente) :
+          // c'est l'horloge qui le rejoindra
+          el.currentTime = target;
         }
       } else if (!e.warming) {
         if (!el.paused) el.pause();
@@ -904,6 +906,11 @@ function waitingForMedia(now) {
     if (c.text != null || !isActive(c, state.time)) continue;
     const e = els.get(c.id);
     if (!e || e.kind === 'image' || e.live || e.el.error) continue; // un média en erreur ne retient pas l'horloge
+    // La vidéo avance déjà (iOS envoie parfois « playing » en retard, ou « waiting » juste après) : elle tourne.
+    // Sans ça, l'horloge restait figée au début pendant que la vidéo avançait ; l'écart la faisait ramener au
+    // début, encore et encore : la première seconde passait en boucle avant le vrai départ.
+    const el = e.el;
+    if (!el.paused && !el.seeking && el.readyState >= 2 && el.currentTime > mediaTimeAt(c, state.time) + 0.08) { e.live = true; continue; }
     if (e.activeSince && now - e.activeSince < START_HOLD) return true;
   }
   return false;
