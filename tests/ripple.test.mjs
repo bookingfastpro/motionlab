@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { state, deleteSelected, deleteMedia, undo, redo, resetHistory } from '../src/state.js';
+import { state, deleteSelected, deleteMedia, undo, redo, resetHistory, checkpoint, closeFirstTrim } from '../src/state.js';
 
 function setup(starts) {
   resetHistory();
@@ -11,6 +11,40 @@ function setup(starts) {
   state.selectedId = 'v0';
   state.time = 2.28;
 }
+
+test('Rogner le début à vitesse double recale les rushs et conserve le point source et les espaces', () => {
+  setup([2, 0, 7]);
+  const first = state.clips[1];
+  first.speed = 2;
+  state.clips.push({ track: 'A1', id: 'son', start: 3 }, { track: 'V2', id: 'titre', text: 'Titre', start: 1 });
+  checkpoint();
+  const original = { ...first };
+  first.in = 1.5;
+  first.start = 0.75;
+  closeFirstTrim(first, original);
+  assert.deepEqual(state.clips.map(c => c.start), [1.25, 0, 6.25, 3, 1]);
+  assert.equal(state.time, 0);
+  undo();
+  assert.equal(state.clips[1].in, 0);
+  assert.equal(state.clips[0].start, 2);
+  redo();
+  assert.equal(state.clips[1].in, 1.5);
+  assert.equal(state.clips[0].start, 1.25);
+});
+
+test('Raccourcir la fin du premier rush rapproche les suivants sans déplacer les autres pistes', () => {
+  setup([0, 4, 8]);
+  const [first, second] = state.clips;
+  const original = { ...first };
+  first.out = 3;
+  closeFirstTrim(first, original);
+  assert.deepEqual(state.clips.map(c => c.start), [0, 3, 7]);
+  const before = { ...second };
+  second.in = 1;
+  second.start = 4;
+  closeFirstTrim(second, before);
+  assert.deepEqual(state.clips.map(c => c.start), [0, 4, 7]);
+});
 
 test('Le plan suivant et le curseur reviennent à zéro, même après annulation et rétablissement', () => {
   setup([0, 4.68863, 9.37726]);

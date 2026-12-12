@@ -2,7 +2,7 @@
 import { haptic, isIOS } from './native.js';
 import {
   state, emit, checkpoint, mediaOf, clipDuration, clipEnd, projectDuration, trackOf, kindFor, addClip, removeTrack,
-  clipType, sourceDuration, clipLabel, beatTimes,
+  clipType, sourceDuration, clipLabel, beatTimes, closeFirstTrim,
 } from './state.js';
 import * as player from './player.js';
 import { waveform } from './audio.js';
@@ -598,9 +598,11 @@ function startDrag(e, el) {
     window.removeEventListener('pointercancel', onUp);
     if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
     if (changed) {
+      if (mode !== 'move') closeFirstTrim(clip, o);
       const duration = projectDuration();
       if (duration && state.time >= duration) state.time = Math.max(0, duration - 0.001);
       emit();
+      if (mode === 'trimL' && clip.start === 0 && state.time === 0) updatePlayhead(true);
     }
   };
   window.addEventListener('pointermove', onMove);

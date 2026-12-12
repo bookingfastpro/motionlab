@@ -325,10 +325,30 @@ export function mainVideoTrackId() {
   return v[v.length - 1]?.id;
 }
 
-function removeClips(matches) {
+function mainRushes() {
   const main = mainVideoTrackId();
-  const rushes = state.clips.filter(c => c.track === main && c.text == null && !c.audioOnly)
+  return state.clips.filter(c => c.track === main && c.text == null && !c.audioOnly)
     .sort((a, b) => a.start - b.start);
+}
+
+// À la fin du geste seulement, dans la même opération d'annulation que le rognage.
+export function closeFirstTrim(clip, original) {
+  if (original.start !== 0) return;
+  const removed = ((original.out - original.in) - (clip.out - clip.in)) / clip.speed;
+  if (removed <= 0) return;
+  const rushes = mainRushes();
+  if (!rushes.includes(clip) || rushes.some(c => c !== clip && c.start === 0)) return;
+  const left = clip.start > 0;
+  clip.start = 0;
+  for (const c of rushes) {
+    if (c !== clip) c.start = Math.max(0, c.start - removed);
+  }
+  if (left) state.time = 0;
+  else if (state.time > clipEnd(clip)) state.time = Math.max(clipEnd(clip), state.time - removed);
+}
+
+function removeClips(matches) {
+  const rushes = mainRushes();
   const before = state.clips.length;
   state.clips = state.clips.filter(c => !matches(c));
   // Décaler tout le bloc restant du même intervalle, y compris si le premier plan
