@@ -27,7 +27,9 @@ export const setTabOpener = (fn) => { openTab = fn; };
 // ---------- tête de lecture centrée (téléphone et tablette) ----------
 // La ligne jaune reste au milieu ; on fait glisser la timeline pour avancer ou reculer.
 const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
-export const isCentered = () => isIOS || !!coarse?.matches; // iPhone et iPad, même avec un trackpad
+const compact = typeof matchMedia === 'function' ? matchMedia('(max-width: 1024px)') : null; // téléphone et tablette
+/** Tête de lecture centrée : téléphone et tablette (par la largeur d'écran), tout écran tactile, iPhone et iPad. */
+export const isCentered = () => isIOS || !!coarse?.matches || !!compact?.matches;
 let centerLine = null;
 let pad = 0;           // marge avant 0 s et après la fin : permet de centrer n'importe quel instant
 let appScroll = -1;    // dernière position imposée par l'app (lecture), à ne pas confondre avec le doigt
@@ -48,6 +50,7 @@ export function init() {
   scrollEl.parentElement.appendChild(centerLine);
   const apply = () => { document.body.classList.toggle('tl-centered', isCentered()); render(); };
   coarse?.addEventListener?.('change', apply);
+  compact?.addEventListener?.('change', apply);
   document.body.classList.toggle('tl-centered', isCentered());
   // le doigt fait défiler : la position au centre devient le temps courant
   scrollEl.addEventListener('scroll', () => {
