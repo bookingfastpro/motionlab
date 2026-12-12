@@ -667,6 +667,10 @@ player.onTick((ended) => {
 
 // ---------- clavier ----------
 window.addEventListener('keydown', (e) => {
+  if (!$('exportModal').hidden) {
+    if (e.key === 'Escape' && !$('exportStart').disabled) $('exportCancel').click();
+    return;
+  }
   if (e.target.matches?.('input, select, textarea') && e.target.type !== 'range') return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { e.preventDefault(); player.toggle(); }

@@ -694,7 +694,52 @@ body.resizing.h-resize, body.resizing.h-resize * { cursor: row-resize !important
 button svg, button use, .icon-btn svg, label svg { pointer-events: none; }
 
 /* fenêtre d'export */
-.export-box { width: min(480px, 94vw); display: grid; gap: 4px; }
+#exportModal { padding: 12px; background: rgba(8,7,13,.75); }
+.export-box {
+  width: min(456px, 100%); min-width: 0; display: grid; grid-template-columns: minmax(0,1fr);
+  gap: 16px; max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));
+  background: linear-gradient(160deg, #302e3c, #201f28 45%); border: 1px solid #ffffff15;
+  border-radius: 26px; padding: clamp(16px,4vw,24px); overscroll-behavior: contain;
+}
+.export-box .modal-head, .export-meter, .export-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.export-box h2 { margin: 0; font-size: clamp(19px,5vw,24px); letter-spacing: -.035em; }
+#exportFormat, #exportDuration { font: 600 12px var(--ui); font-variant-numeric: tabular-nums; background: #101016ad; padding: 5px 9px; border-radius: 9px; }
+.export-view {
+  position: relative; display: grid; place-items: center; overflow: hidden; border-radius: 16px;
+  height: clamp(94px,18dvh,172px); background: radial-gradient(ellipse at center,#423f50,#15141c 79%);
+  box-shadow: inset 0 0 0 1px #ffffff0c; transition: height .42s cubic-bezier(.22,.8,.2,1);
+}
+#exportPreview { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+#exportDuration { position: absolute; bottom: 10px; right: 10px; }
+#exportModal:is([data-phase=running],[data-phase=done]) .export-view { height: clamp(135px,39dvh,370px); }
+#exportModal:is([data-phase=running],[data-phase=done]) #exportStart { display: none; }
+.export-box .modal-actions { margin: 0; gap: 10px; }
+.export-box .modal-actions button { min-height: 45px; border-radius: 14px; padding-inline: 16px; }
+.export-box :is(#exportStart,#exportShare) { flex: 1; background: var(--beam); color: var(--beam-ink); font-weight: 650; }
+.export-box #exportCancel { background: #ffffff0d; }
+.export-box #exportCancel:only-child, #exportModal[data-phase=running] #exportCancel { width: 100%; }
+.export-box .seg button { padding: 0 3px; min-width: 0; min-height: 32px; }
+.export-box .seg button.on { background: #504b60; }
+#exportStatus { margin: 0; text-align: center; color: var(--muted); min-height: 0; }
+#exportStatus:empty { display: none; }
+#exportPercent { font: 650 30px var(--display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--beam); white-space: nowrap; }
+#exportStage { font-weight: 600; }
+.export-meta { color: var(--muted); font-size: 12px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+#exportProgress .progress { height: 7px; background: #ffffff13; border-radius: 12px; margin-top: 10px; }
+#exportBar { position: relative; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg,#ffad58,var(--beam)); transition: width .18s linear; }
+#exportModal[data-phase=running] #exportBar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #fff8, transparent 70%); animation: exp-light 1.65s linear infinite; }
+@keyframes exp-light { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+#exportModal[data-phase=done] #exportBar { background: var(--audio); }
+#exportModal[data-phase=done] #exportPercent { color: var(--audio); }
+@media (max-width: 380px), (max-height: 715px) {
+  .export-box, .export-box #exportOptions { gap: 10px; }
+  .export-box .exp-info { gap: 8px; font-size: 11px; }
+  .export-box .ctl-head { flex-wrap: wrap; }
+  .export-box .modal-actions button { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #exportModal *, #exportModal #exportBar::after { transition: none !important; animation: none !important; }
+}
 .export-box #exportOptions { display: grid; gap: 16px; }
 .export-box .ctl-head .chip-btn { min-height: 24px; font-size: 11.5px; padding: 0 9px; }
 .export-box .chip-btn.is-rec { color: var(--audio); border-color: color-mix(in oklab, var(--audio) 45%, transparent); }

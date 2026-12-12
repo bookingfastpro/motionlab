@@ -1,6 +1,7 @@
 // Export vidéo. Mode principal : chaque image est calculée puis encodée (WebCodecs) dans un MP4,
 // ce qui permet la 4K, 120 i/s et un débit choisi. Secours : enregistrement en temps réel (MediaRecorder).
-import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio } from './native.js';
+import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio, encodeNative, saveMovie } from './native.js';
+import { exportPlan } from './exportPlan.js';
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { state, projectDuration } from './state.js';
 import { mixProject, SR } from './audiomix.js';
@@ -37,9 +38,12 @@ async function pickVideoCodec(w, h, fps, bitrate) {
   for (const [codec, mux, label] of cands) {
     const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
     if (mux === 'avc') cfg.avc = { format: 'avc' };
-    try {
-      if ((await VideoEncoder.isConfigSupported(cfg)).supported) return { cfg, mux, label };
-    } catch { /* suivant */ }
+    const choices = hasNativeImport ? [{ ...cfg, hardwareAcceleration: 'prefer-hardware' }, cfg] : [cfg];
+    for (const choice of choices) {
+      try {
+        if ((await VideoEncoder.isConfigSupported(choice)).supported) return { cfg: choice, mux, label };
+      } catch { /* suivant */ }
+    }
   }
   return null;
 }
@@ -73,7 +77,7 @@ function renderOptions() {
   $('expInfo').innerHTML = `<span><b>${w} × ${h}</b> px</span><span><b>${opt.fps}</b> i/s</span><span>≈ <b>${mb >= 1000 ? `${(mb / 1000).toFixed(1)} Go` : `${Math.max(1, Math.round(mb))} Mo`}</b></span>`;
   const note = [];
   if (opt.fps > 60) note.push('À 120 i/s, le mouvement n\'est plus fluide que si tes vidéos ont été filmées en 120 i/s (sinon les images sont répétées).');
-  if (opt.res >= 2160) note.push('La 4K demande un ordinateur récent : l\'export peut être long.');
+  if (opt.res >= 2160) note.push('La 4K demande plus de temps et d’espace de stockage.');
   $('expNote').textContent = note.join(' ');
   $('expNote').hidden = !note.length;
   document.querySelectorAll('#expRes [data-v]').forEach((b) => { b.onclick = () => { opt.res = +b.dataset.v; renderOptions(); }; });
@@ -85,19 +89,31 @@ $('expRec').onclick = () => { opt.rateTouched = false; renderOptions(); };
 
 export function openExport() {
   if (running) { $('exportModal').hidden = false; return; }
+  player.pause();
+  const preview = $('exportPreview');
+  [preview.width, preview.height] = player.canvasSize(state.aspect, 320);
+  player.exportPoster(preview);
+  const seconds = Math.ceil(projectDuration());
+  $('exportDuration').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  $('exportFormat').textContent = state.aspect;
+  $('exportTitle').textContent = 'Exporter la vidéo';
+  $('exportModal').dataset.phase = 'options';
+  $('exportShare').hidden = true;
+  $('exportCancel').disabled = false;
+  $('exportCancel').textContent = 'Fermer';
   $('exportModal').hidden = false;
   $('exportBar').style.width = '0';
   $('exportProgress').hidden = true;
   $('exportOptions').hidden = false;
-  $('exportStatus').textContent = canEncode() ? '' : 'Ce navigateur n\'a pas d\'encodeur vidéo : l\'export se fera en temps réel, avec des réglages limités. Utilise Chrome ou Edge pour la 4K et 120 i/s.';
+  $('exportStatus').textContent = canEncode() || (hasNativeImport && exportPlan(state)) ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
   $('exportStart').disabled = false;
   renderOptions();
 }
 $('exportCancel').onclick = () => {
-  if (running) { cancelled = true; $('exportStatus').textContent = 'Annulation…'; return; }
+  if (running) { cancelled = true; controller.abort(); $('exportCancel').disabled = true; $('exportStage').textContent = 'Annulation…'; return; }
   $('exportModal').hidden = true;
 };
-$('exportStart').onclick = () => (canEncode() ? runEncode() : runRealtime());
+$('exportStart').onclick = startExport;
 
 /** App iOS : après l'enregistrement, propose « Partager » (TikTok, Instagram, Messages…). */
 function afterDelivery(out) {
@@ -107,45 +123,156 @@ function afterDelivery(out) {
 $('exportShare').onclick = () => lastShare?.uri && shareFile(lastShare.uri, 'Ma vidéo MotionLab').catch((e) => toast(`Partage impossible : ${e.message}`, 'error'));
 
 const fileName = (ext) => `motionlab-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
-const fmtTime = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.max(1, Math.round(s))} s`);
+const fmtTime = seconds => {
+  const s = Math.max(1, Math.round(seconds));
+  return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`;
+};
 
 let lastShare = null; // fichier exporté à repartager (app iOS)
+let controller, started, previousTime, lastPaint, usingCanvas, encoder;
+function progress(p, stage, remaining = '') {
+  if (cancelled) return;
+  const percent = p >= 1 ? 100 : Math.min(99, Math.floor(p * 100));
+  $('exportStage').textContent = stage;
+  $('exportEta').textContent = remaining;
+  $('exportPercent').textContent = percent + ' %';
+  $('exportBar').style.width = percent + '%';
+  $('exportBar').parentElement.setAttribute('aria-valuenow', percent);
+}
+function paint(source) {
+  const cv = $('exportPreview');
+  cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
+}
+function rendering(p, since, jpeg) {
+  const now = performance.now();
+  if (cancelled || (now - lastPaint < 100 && !jpeg && p < 1)) return;
+  lastPaint = now;
+  const elapsed = (now - since) / 1000;
+  const eta = elapsed > 1 && p > 0.02 && p < 0.99 ? 'Encore ≈ ' + fmtTime(elapsed * (1 - p) / p) : '';
+  progress(0.06 + p * 0.88, 'Encodage vidéo', eta);
+  if (usingCanvas) paint(player.canvasEl());
+  else if (jpeg) {
+    const image = new Image(), job = controller;
+    image.onload = () => { if (running && job === controller && !usingCanvas) paint(image); };
+    image.src = jpeg;
+  }
+}
+function saving() {
+  controller.signal.throwIfAborted();
+  $('exportCancel').disabled = true;
+  progress(0.97, isNative ? 'Enregistrement dans Photos' : 'Enregistrement');
+}
 function beginUi() {
   running = true;
+  controller = new AbortController();
+  started = performance.now();
+  lastPaint = 0;
+  previousTime = state.time;
+  usingCanvas = false;
+  player.pause();
+  $('exportModal').dataset.phase = 'running';
+  $('exportTitle').textContent = 'Export en cours';
+  $('exportFormat').textContent = RES.find(([r]) => r === opt.res)[1] + ' · ' + opt.fps + ' i/s';
+  $('exportEngine').textContent = '';
+  $('exportStatus').textContent = isNative ? 'Garde MotionLab ouvert pendant l’export.' : 'Garde cet onglet ouvert pendant l’export.';
   keepAwake(true);
   lastShare = null;
   $('exportShare').hidden = true;
   cancelled = false;
+  progress(0, 'Préparation');
   $('exportOptions').hidden = true;
   $('exportProgress').hidden = false;
   $('exportStart').disabled = true;
   $('exportCancel').textContent = 'Annuler';
+  $('exportCancel').disabled = false;
+  $('exportProgress').closest('.modal-box').scrollTop = 0;
 }
 function endUi() {
   running = false;
   keepAwake(false);
+  $('exportCancel').disabled = false;
   $('exportStart').disabled = false;
   $('exportCancel').textContent = 'Fermer';
-  player.endPrecise();
-  player.setExporting(false);
-  player.setResolution(720);
-  player.seek(0);
+  if (usingCanvas) {
+    player.pause();
+    player.endPrecise();
+    player.setExporting(false);
+    player.setResolution(720);
+    player.seek(previousTime);
+  }
+}
+
+async function startExport() {
+  const duration = projectDuration();
+  if (running || !duration) return;
+  beginUi();
+  const [width, height] = player.canvasSize(state.aspect, opt.res);
+  const { fps } = opt, bitrate = opt.rate * 1e6;
+  try {
+    const plan = hasNativeImport && exportPlan(state);
+    let result, mix, size;
+    if (plan) {
+      $('exportEngine').textContent = 'Moteur iOS';
+      if (plan.mix) {
+        mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
+        if (!mix) throw new Error('Impossible de préparer la piste audio.');
+      }
+      controller.signal.throwIfAborted();
+      const since = performance.now();
+      try {
+        result = await encodeNative({ ...plan, width, height, fps, bitrate },
+          mix && audioBufferToWav(mix), controller.signal, (p, jpeg) => rendering(p, since, jpeg));
+      } catch (error) {
+        controller.signal.throwIfAborted();
+        console.warn('Rendu natif indisponible', error);
+        $('exportStatus').textContent = 'Reprise avec le moteur de rendu MotionLab.';
+        progress(0, 'Préparation du rendu');
+      }
+    }
+    if (result) {
+      size = result.size;
+      saving();
+      const out = await saveMovie(result.uri, fileName('mp4'));
+      afterDelivery(out);
+      window.studioLastExport = { size: result.size, type: 'video/mp4', codec: result.codec, w: width, h: height, fps, bitrate: opt.rate };
+      $('exportEngine').textContent = 'iOS · ' + result.codec;
+    } else if (canEncode()) size = await runEncode(mix);
+    else size = await runRealtime();
+    controller.signal.throwIfAborted();
+    $('exportModal').dataset.phase = 'done';
+    $('exportTitle').textContent = 'Vidéo prête';
+    progress(1, lastShare?.savedToPhotos ? 'Enregistrée dans Photos' : 'Export terminé');
+    $('exportStatus').textContent = 'Terminé en ' + fmtTime((performance.now() - started) / 1000)
+      + (size ? ' · ' + (size < 100000 ? Math.ceil(size / 1000) + ' ko' :
+        (size / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' Mo') : '');
+    haptic('success');
+  } catch (err) {
+    $('exportModal').dataset.phase = 'options';
+    $('exportProgress').hidden = true;
+    $('exportOptions').hidden = false;
+    $('exportTitle').textContent = cancelled ? 'Export annulé' : 'Export interrompu';
+    $('exportFormat').textContent = state.aspect;
+    $('exportStatus').textContent = cancelled ? '' : err.message;
+    if (!cancelled) console.error(err);
+  } finally {
+    if (encoder && encoder.state !== 'closed') encoder.close();
+    encoder = null;
+    endUi();
+  }
 }
 
 // ---------- export image par image ----------
-async function runEncode() {
+async function runEncode(preparedMix) {
   const duration = projectDuration();
   if (duration <= 0) return;
   const { res, fps } = opt;
   const bitrate = opt.rate * 1e6;
   const [W, H] = player.canvasSize(state.aspect, res);
-  const status = (t) => { $('exportStatus').textContent = t; };
-  const bar = (p) => { $('exportBar').style.width = `${Math.round(p * 100)}%`; };
+  const status = (t) => { if (!cancelled) $('exportStage').textContent = t; };
 
   const video = await pickVideoCodec(W, H, fps, bitrate);
   if (!video) {
-    toast(`Ton ordinateur ne sait pas encoder du ${W} × ${H} à ${fps} i/s. Essaie une résolution ou une fréquence plus basse.`, 'error', 6000);
-    return;
+    throw new Error('Réglages indisponibles sur cet appareil. Essaie une résolution ou une fréquence plus basse.');
   }
 
   // gros fichier : on écrit directement sur le disque (choix de l'emplacement)
@@ -155,17 +282,17 @@ async function runEncode() {
     try {
       fileHandle = await window.showSaveFilePicker({ suggestedName: fileName('mp4'), types: [{ description: 'Vidéo MP4', accept: { 'video/mp4': ['.mp4'] } }] });
       writable = await fileHandle.createWritable();
-    } catch { return; } // fenêtre fermée
+    } catch (err) { cancelled = err.name === 'AbortError'; throw err; }
   }
 
-  beginUi();
-  player.pause();
+  usingCanvas = true;
+  $('exportEngine').textContent = video.label + ' · MotionLab';
   player.setExporting(true);
   player.setResolution(res);
-  const t0 = performance.now();
   try {
     status('Préparation du son…');
-    const mix = await mixProject(duration, (p) => bar(p * 0.05));
+    const mix = preparedMix || await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
+    controller.signal.throwIfAborted();
     // app iOS : le son est ajouté ensuite par iOS (l'encodeur audio de la vue web y est absent ou peu fiable)
     const nativeAudio = !!(mix && hasNativeImport);
     const audio = mix && !nativeAudio ? await pickAudioCodec() : null;
@@ -211,6 +338,7 @@ async function runEncode() {
       output: (chunk, meta) => { pushAudioUntil(chunk.timestamp); muxer.addVideoChunk(chunk, meta); },
       error: (e) => { verr = e; },
     });
+    encoder = venc;
     venc.configure(video.cfg);
 
     const total = Math.max(1, Math.ceil(duration * fps));
@@ -224,30 +352,20 @@ async function runEncode() {
       const frame = new VideoFrame(cv, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps) });
       venc.encode(frame, { keyFrame: j % gop === 0 });
       frame.close();
-      while (venc.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 2));
+      while (!cancelled && !verr && venc.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 2));
       if (j % 3 === 0 || j === total - 1) {
-        const p = (j + 1) / total;
-        bar(0.05 + p * 0.95);
-        const el = (performance.now() - tStart) / 1000;
-        const left = p > 0.02 ? (el / p) * (1 - p) : null;
-        status(`Image ${j + 1} / ${total}${left != null ? ` · encore ~${fmtTime(left)}` : ''}`);
+        rendering((j + 1) / total, tStart);
       }
     }
-    if (cancelled) {
-      venc.close();
-      if (writable) await writable.abort?.().catch(() => {});
-      status('Export annulé.');
-      toast('Export annulé');
-      return;
-    }
-    status('Finalisation du fichier…');
+    controller.signal.throwIfAborted();
+    progress(0.95, 'Finalisation du fichier');
     await venc.flush();
     venc.close();
     if (verr) throw verr;
     pushAudioUntil(Infinity);
     muxer.finalize();
 
-    const secs = (performance.now() - t0) / 1000;
+    saving();
     let size;
     if (writable) {
       await writable.close();
@@ -260,18 +378,13 @@ async function runEncode() {
         ? await deliverVideoWithAudio(blob, audioBufferToWav(mix), fileName('mp4'), status)
         : await deliverFile(blob, fileName('mp4'), { video: true });
       afterDelivery(out);
+      if (nativeAudio) size = null; // le MP4 intermédiaire ne contient pas encore le son
       window.studioLastExport = { size, type: blob.type, url: out.url, codec: video.label, w: W, h: H, fps, bitrate: opt.rate };
     }
-    bar(1);
-    status(`Terminé en ${fmtTime(secs)} : ${W} × ${H}, ${fps} i/s, ${video.label}, ${(size / 1e6).toFixed(1)} Mo.`);
-    haptic('success');
-    toast(lastShare?.savedToPhotos ? 'Vidéo enregistrée dans Photos' : 'Vidéo exportée');
+    return size;
   } catch (err) {
-    console.error(err);
-    status(`Erreur : ${err.message}`);
-    toast(`Export impossible : ${err.message}`, 'error', 6000);
-  } finally {
-    endUi();
+    if (writable) await writable.abort?.().catch(() => {});
+    throw err;
   }
 }
 
@@ -282,40 +395,44 @@ const TYPES = [
 ];
 async function runRealtime() {
   const type = TYPES.find(([t]) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-  if (!type) { toast('Ce navigateur ne sait pas exporter de vidéo. Utilise Chrome ou Edge.', 'error'); return; }
+  if (!type) throw new Error('Aucun encodeur compatible sur cet appareil.');
   const [mime, ext] = type;
   const res = Math.min(opt.res, 1080), fps = Math.min(opt.fps, 60);
   const duration = projectDuration();
-  beginUi();
-  player.pause();
+  usingCanvas = true;
+  $('exportEngine').textContent = 'Temps réel · ' + ext.toUpperCase();
+  $('exportFormat').textContent = res + 'p · ' + fps + ' i/s';
   player.setExporting(true);
   player.setResolution(res);
   player.seek(0);
   $('exportStatus').textContent = 'Préparation…';
   await player.waitReady();
+  controller.signal.throwIfAborted();
   const stream = new MediaStream([...player.canvasEl().captureStream(fps).getVideoTracks(), ...player.audioStream().getAudioTracks()]);
   const chunks = [];
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: opt.rate * 1e6, audioBitsPerSecond: 192000 });
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  const stopped = new Promise((r) => (recorder.onstop = r));
+  const stopped = new Promise((resolve, reject) => {
+    recorder.onstop = resolve;
+    recorder.onerror = e => reject(e.error || new Error('Enregistrement interrompu.'));
+  });
   recorder.start(1000);
   player.play();
   $('exportStatus').textContent = 'Export en temps réel… garde cet onglet visible.';
+  const since = performance.now();
   const timer = setInterval(() => {
-    $('exportBar').style.width = `${Math.min(100, (state.time / duration) * 100)}%`;
+    rendering(state.time / duration, since);
     if ((cancelled || !state.playing) && recorder.state === 'recording') recorder.stop();
   }, 100);
-  await stopped;
-  clearInterval(timer);
-  stream.getVideoTracks().forEach((t) => t.stop());
-  player.pause();
-  endUi();
-  if (cancelled) { $('exportStatus').textContent = 'Export annulé.'; return; }
+  try { await stopped; } finally {
+    clearInterval(timer);
+    stream.getVideoTracks().forEach((t) => t.stop());
+    player.pause();
+  }
+  saving();
   const blob = new Blob(chunks, { type: mime.split(';')[0] });
   const out = await deliverFile(blob, fileName(ext), { video: true });
   afterDelivery(out);
-  $('exportBar').style.width = '100%';
-  $('exportStatus').textContent = `Terminé : ${(blob.size / 1e6).toFixed(1)} Mo.`;
-  haptic('success');
   window.studioLastExport = { size: blob.size, type: blob.type, url: out.url };
+  return blob.size;
 }

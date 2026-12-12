@@ -321,6 +321,19 @@ function clipGain(c, t) {
 export const audioStream = () => (ensureAudio(), exportDest.stream);
 export const canvasEl = () => canvas;
 
+// Une seule image à la demande, y compris les vidéos normalement sous le canvas sur iOS.
+let poster = false;
+export function exportPoster(target) {
+  poster = true;
+  try {
+    draw();
+    target.getContext('2d').drawImage(canvas, 0, 0, target.width, target.height);
+  } finally {
+    poster = false;
+    draw();
+  }
+}
+
 // ---------- éléments média ----------
 function getEl(clip) {
   let e = els.get(clip.id);
@@ -524,12 +537,14 @@ function sync(explicitSeek = false) {
   const reuse = DIRECT && !exporting && !precise;
   for (const c of state.clips) {
     if (c.text != null) continue;
+    // L'export précis a déjà mixé le son. Inutile de chercher chaque image d'une piste audio.
+    if (precise && (c.audioOnly || mediaOf(c)?.type === 'audio')) continue;
     if (reuse && isActive(c, t)) activeByTrack.set(c.track, c);
     if (reuse && els.has(c.id) && t >= clipEnd(c) && t - clipEnd(c) < 0.35) {
       const last = previous.get(c.track);
       if (!last || clipEnd(last) < clipEnd(c)) previous.set(c.track, c);
     }
-    if (!DIRECT || isActive(c, t) || (exporting && c.start > t && c.start - t < 2.5)
+    if ((!DIRECT && !precise) || isActive(c, t) || (exporting && !precise && c.start > t && c.start - t < 2.5)
         || (c.start > t && c.start - t <= Math.min(clipLen(c), c.trans?.dur || 0))) {
       available.add(c.id);
     } else if (c.start > t && c.start - t < 2.5) {
@@ -766,7 +781,7 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   const isText = c.text != null;
   const e = isText ? null : getEl(c);
   frameT = t;
-  if (e && !clipIn && !compositeAbove && directOK(c, e)) return placeDirect(c, e, v, f, alpha);
+  if (e && !poster && !clipIn && !compositeAbove && directOK(c, e)) return placeDirect(c, e, v, f, alpha);
   compositeAbove = true;
   ctx2d.save();
   if (clipIn) {
@@ -854,7 +869,7 @@ export function draw() {
   if (!ctx2d) return;
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
-  const direct = DIRECT && !!videoLayer && !exporting && !precise;
+  const direct = DIRECT && !!videoLayer && !exporting && !precise && !poster;
   if (direct) {
     // le canvas (au-dessus des vidéos) peint le fond ; chaque vidéo affichée y perce sa place (placeDirect)
     ctx2d.fillStyle = state.background;
@@ -890,14 +905,14 @@ export function draw() {
     }
   }
   showPrep(t);
-  if (DIRECT && videoLayer) {
+  if (DIRECT && videoLayer && !poster) {
     // lecteurs non affichés à cette image : garés (toujours dans la page, pour rester décodables)
     for (const x of els.values()) {
       if (x.kind === 'video' && !x.shown && x.css !== PARKED) { x.el.style.cssText = PARKED; x.css = PARKED; }
     }
   }
   const sel = boxes.find((b) => b.id === state.selectedId);
-  if (sel && !exporting) {
+  if (sel && !exporting && !poster) {
     const lw = Math.max(2, W / 400);
     ctx2d.save();
     ctx2d.strokeStyle = '#22d3c5';
@@ -1131,13 +1146,16 @@ export async function renderAt(t) {
   for (const c of state.clips) {
     if (c.text != null) continue;
     const e = els.get(c.id);
-    if (!e || e.kind !== 'video') continue;
-    const near = isActive(c, t) || (t < c.start && c.start - t < 2.5);
+    if (!e) continue;
+    const near = isActive(c, t) || (t < c.start && c.trans?.type !== 'none' && c.start - t <= c.trans?.dur);
     if (!near) continue;
     const el = e.el;
+    if (e.kind === 'image' && !el.complete) waits.push(el.decode());
+    if (e.kind !== 'video') continue;
+    if (el.error) throw new Error('Impossible de décoder le rush ' + mediaOf(c).name);
     if (el.seeking) {
       // « seeked » arrive parfois avant que la nouvelle image soit décodée : on vérifie l'horodatage de l'image disponible
-      waits.push(once(el, 'seeked').then(() => frameAt(el, el.currentTime)));
+      waits.push(once(el, 'seeked').then(() => frameAt(el, el.currentTime, mediaOf(c)?.fps)));
     } else if (el.readyState < 2) {
       waits.push(once(el, 'loadeddata'));
     }
@@ -1156,7 +1174,7 @@ export async function renderAt(t) {
 export const endPrecise = () => { precise = false; };
 
 /** Attend que l'image affichable de la vidéo soit celle de l'instant `t` (max ~0,4 s). */
-async function frameAt(el, t) {
+async function frameAt(el, t, fps) {
   if (typeof VideoFrame === 'undefined') return;
   let last = null, stable = 0;
   for (let i = 0; i < 80; i++) {
@@ -1166,10 +1184,12 @@ async function frameAt(el, t) {
       // l'image doit couvrir exactement l'instant t : début ≤ t < fin
       if (dur && ts <= t + 0.0005 && t < ts + dur - 0.0002) return;
       // durée inconnue : on accepte une image proche, ou stable depuis quelques essais
-      if (!dur && ts <= t + 0.0005 && t - ts < 0.012) return;
+      if (!dur && ts <= t + 0.0005 && t - ts < (fps > 0 ? 1 / fps : 0.012)) return;
       stable = ts === last ? stable + 1 : 0;
       last = ts;
-      if (!dur && stable >= 6) return;
+      if (!dur && stable >= (isIOS ? 2 : 6)) return;
+      // Certains lecteurs iOS renvoient toujours un horodatage nul après « seeked ».
+      if (isIOS && ts === 0 && stable >= 3 && el.readyState >= 2 && !el.seeking) return;
     }
     await new Promise((r) => setTimeout(r, 4));
   }

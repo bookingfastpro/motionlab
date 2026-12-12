@@ -79,6 +79,28 @@ const MediaImport = registerPlugin('MediaImport');
 export const hasNativeImport = isNative && platform === 'ios';
 export const nativeFiles = (audioOnly = false) => MediaImport.pickFile({ audioOnly });
 
+export async function encodeNative(plan, wav, signal, progress) {
+  const job = crypto.randomUUID?.() || String(Date.now());
+  const sub = await MediaImport.addListener('exportProgress', e => {
+    if (job === e.job && !signal.aborted) progress(e.progress, e.preview);
+  });
+  const cancel = () => MediaImport.cancelExport({ job }).catch(() => {});
+  const name = job + '.wav';
+  try {
+    const mixFile = wav ? await writeCacheFile(wav, name) : null;
+    signal.throwIfAborted();
+    signal.addEventListener('abort', cancel, { once: true });
+    return await MediaImport.exportMovie({ ...plan, job, mixFile });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    await sub.remove().catch(() => {});
+    if (wav) {
+      const { Filesystem, Directory } = await fs();
+      await Filesystem.deleteFile({ path: name, directory: Directory.Cache }).catch(() => {});
+    }
+  }
+}
+
 /** Ouvre la photothèque. onStart(n) est appelé dès la sélection, avant la copie des fichiers. */
 export async function nativePick(onStart) {
   const sub = await MediaImport.addListener('pickStart', (d) => onStart?.(d.count));
@@ -221,12 +243,19 @@ export async function deliverVideoWithAudio(videoBlob, wavBlob, name, onStatus) 
   const toPath = (uri) => decodeURIComponent(new URL(uri).pathname);
   onStatus?.('Ajout du son…');
   const vName = `v-${name}`, aName = `a-${name.replace(/\.\w+$/, '')}.wav`;
-  const vUri = await writeCacheFile(videoBlob, vName);
-  const aUri = await writeCacheFile(wavBlob, aName);
-  const { path } = await MediaImport.addAudio({ video: toPath(vUri), audio: toPath(aUri) });
-  // fichiers de travail supprimés
-  for (const p of [vName, aName]) Filesystem.deleteFile({ path: p, directory: Directory.Cache }).catch(() => {});
-  const uri = `file://${path}`;
+  let path;
+  try {
+    const vUri = await writeCacheFile(videoBlob, vName);
+    const aUri = await writeCacheFile(wavBlob, aName);
+    ({ path } = await MediaImport.addAudio({ video: toPath(vUri), audio: toPath(aUri) }));
+  } finally {
+    for (const p of [vName, aName]) Filesystem.deleteFile({ path: p, directory: Directory.Cache }).catch(() => {});
+  }
+  onStatus?.('Enregistrement dans Photos');
+  return saveMovie(`file://${path}`, name);
+}
+
+export async function saveMovie(uri, name) {
   try {
     const { Media } = await media();
     await Media.saveVideo({ path: uri });

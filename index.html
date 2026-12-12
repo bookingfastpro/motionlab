@@ -288,10 +288,15 @@
     </div>
   </section>
 
-  <div class="modal" id="exportModal" hidden>
+  <div class="modal" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle" hidden>
     <div class="modal-box export-box">
       <div class="modal-head">
-        <h2>Exporter la vidéo</h2>
+        <h2 id="exportTitle">Exporter la vidéo</h2>
+        <span id="exportFormat"></span>
+      </div>
+      <div class="export-view">
+        <canvas id="exportPreview" aria-label="Aperçu du montage"></canvas>
+        <span id="exportDuration"></span>
       </div>
       <div id="exportOptions">
         <div class="ctl"><div class="ctl-label">Résolution</div><div class="seg" id="expRes"></div></div>
@@ -307,7 +312,9 @@
         <p class="hint" id="expNote" hidden></p>
       </div>
       <div id="exportProgress" hidden>
-        <div class="progress big"><div id="exportBar"></div></div>
+        <div class="export-meter"><span id="exportStage" aria-live="polite"></span><strong id="exportPercent"></strong></div>
+        <div class="progress big" role="progressbar" aria-label="Progression de l’export" aria-valuemin="0" aria-valuemax="100"><div id="exportBar"></div></div>
+        <div class="export-meta"><span id="exportEngine"></span><span id="exportEta"></span></div>
       </div>
       <p id="exportStatus" class="status"></p>
       <div class="modal-actions">

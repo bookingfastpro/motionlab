@@ -3,6 +3,7 @@ import UIKit
 import Capacitor
 import PhotosUI
 import AVFoundation
+import CoreImage
 import UniformTypeIdentifiers
 
 /// Import natif des médias pour MotionLab.
@@ -21,6 +22,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "exportMovie", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelExport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "extractAudio", returnType: CAPPluginReturnPromise)
     ]
 
@@ -645,6 +648,228 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 call.reject("Assemblage impossible : \(error.localizedDescription)")
             }
         }
+    }
+
+    // MARK: - Export séquentiel des originaux (sans aller-retour par le canvas)
+    private let movieQueue = DispatchQueue(label: "motionlab.export", qos: .userInitiated)
+    private var jobs: [String: Progress] = [:] // accès sur la file principale
+
+    @objc func cancelExport(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let job = call.getString("job") { self.jobs[job]?.cancel() }
+            call.resolve()
+        }
+    }
+
+    @objc func exportMovie(_ call: CAPPluginCall) {
+        guard let job = call.getString("job") else { call.reject("Export inconnu"); return }
+        DispatchQueue.main.async {
+            let token = Progress(totalUnitCount: 1)
+            self.jobs[job] = token
+            self.movieQueue.async {
+                defer { DispatchQueue.main.async { self.jobs[job] = nil } }
+                let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+                do {
+                    let codec = try self.writeMovie(call, job, token, dest)
+                    let size = try dest.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    guard !token.isCancelled, size > 0 else { throw ProxyError(message: "Export interrompu") }
+                    call.resolve(["uri": dest.absoluteString, "size": size, "codec": codec])
+                } catch {
+                    try? FileManager.default.removeItem(at: dest)
+                    call.reject(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL) throws -> String {
+        let invalid = ProxyError(message: "Composition incompatible avec le rendu natif")
+        guard let clips = call.getArray("video", JSObject.self), !clips.isEmpty,
+              let sounds = call.getArray("audio", JSObject.self),
+              let width = call.getInt("width"), let height = call.getInt("height"),
+              let fps = call.getInt("fps"), let bitrate = call.getInt("bitrate"),
+              (1...120).contains(fps), (2...4096).contains(width), (2...4096).contains(height),
+              let hex = call.getString("background"), let rgb = UInt32(hex.dropFirst(), radix: 16) else { throw invalid }
+        let color = UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                            blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
+        let dir = try mediaDir()
+        var assets: [String: AVURLAsset] = [:]
+        func asset(_ c: JSObject) throws -> AVURLAsset {
+            guard let file = c["file"] as? String, file == (file as NSString).lastPathComponent,
+                  file != "..", file != "." else { throw invalid }
+            if let existing = assets[file] { return existing }
+            let source = AVURLAsset(url: dir.appendingPathComponent(file),
+                                    options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            assets[file] = source
+            return source
+        }
+        func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 60000) }
+        func number(_ c: JSObject, _ key: String, _ fallback: Double = 0) -> Double {
+            (c[key] as? NSNumber)?.doubleValue ?? fallback
+        }
+        let comp = AVMutableComposition()
+        guard let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
+        let size = CGSize(width: CGFloat(width), height: CGFloat(height))
+        let video = AVMutableVideoComposition()
+        video.renderSize = size
+        video.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        video.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        video.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        video.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        var instructions: [AVMutableVideoCompositionInstruction] = []
+        var cursor = CMTime.zero
+        for c in clips {
+            guard !token.isCancelled, let source = try asset(c).tracks(withMediaType: .video).first else { throw invalid }
+            let from = number(c, "from"), length = number(c, "to") - from, speed = number(c, "speed", 1)
+            guard length > 0, speed > 0 else { throw invalid }
+            let range = CMTimeRange(start: time(from), duration: time(length))
+            try track.insertTimeRange(range, of: source, at: cursor)
+            let duration = time(length / speed)
+            if speed != 1 { track.scaleTimeRange(CMTimeRange(start: cursor, duration: range.duration), toDuration: duration) }
+            let bounds = CGRect(origin: .zero, size: source.naturalSize).applying(source.preferredTransform)
+            guard bounds.width > 0, bounds.height > 0 else { throw invalid }
+            let sx = size.width / bounds.width, sy = size.height / bounds.height
+            let fit = (c["cover"] as? Bool == true ? max(sx, sy) : min(sx, sy)) * CGFloat(number(c, "scale", 1))
+            let transform = source.preferredTransform
+                .concatenating(CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY))
+                .concatenating(CGAffineTransform(scaleX: c["flip"] as? Bool == true ? -fit : fit, y: fit))
+                .concatenating(CGAffineTransform(rotationAngle: CGFloat(number(c, "rot")) * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: size.width * (0.5 + CGFloat(number(c, "x"))),
+                                                  y: size.height * (0.5 + CGFloat(number(c, "y")))))
+            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+            layer.setTransform(transform, at: cursor)
+            let instruction = AVMutableVideoCompositionInstruction()
+            instruction.timeRange = CMTimeRange(start: cursor, duration: duration)
+            instruction.backgroundColor = color
+            instruction.layerInstructions = [layer]
+            instructions.append(instruction)
+            cursor = CMTimeAdd(cursor, duration)
+        }
+        video.instructions = instructions
+        var params: [AVMutableAudioMixInputParameters] = []
+        var audioTracks: [AVMutableCompositionTrack] = []
+        if let path = call.getString("mixFile"), let url = URL(string: path), url.isFileURL {
+            let wav = AVURLAsset(url: url)
+            guard let src = wav.tracks(withMediaType: .audio).first,
+                  let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
+            try dst.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(wav.duration, cursor)), of: src, at: .zero)
+            audioTracks.append(dst)
+        } else {
+            // Les pistes non superposées partagent un même décodeur.
+            var ends: [Double] = []
+            for c in sounds {
+                guard !token.isCancelled, let src = try asset(c).tracks(withMediaType: .audio).first else { throw invalid }
+                let start = number(c, "start"), from = number(c, "from"), length = number(c, "to") - from
+                let index = ends.firstIndex(where: { $0 <= start + 0.00001 }) ?? ends.count
+                if index == ends.count {
+                    guard let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
+                    audioTracks.append(dst)
+                    params.append(AVMutableAudioMixInputParameters(track: dst))
+                    ends.append(0)
+                }
+                let begin = max(from, src.timeRange.start.seconds)
+                let end = min(from + length, CMTimeRangeGetEnd(src.timeRange).seconds)
+                guard end > begin else { throw invalid }
+                let range = CMTimeRange(start: time(begin), duration: time(end - begin))
+                let at = CMTimeAdd(time(start), CMTimeSubtract(range.start, time(from)))
+                try audioTracks[index].insertTimeRange(range, of: src, at: at)
+                params[index].setVolume(Float(number(c, "volume", 1)), at: at)
+                ends[index] = start + length
+            }
+        }
+        let reader = try AVAssetReader(asset: comp)
+        reader.timeRange = CMTimeRange(start: .zero, duration: cursor)
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        ])
+        output.videoComposition = video
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw invalid }
+        reader.add(output)
+        let writer = try AVAssetWriter(outputURL: dest, fileType: .mp4)
+        let hevc = width * height > 4096 * 2160 || (max(width, height) >= 3840 && fps > 60)
+        let settings: [String: Any] = [
+            AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
+            AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
+                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: fps * 2]
+        ]
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw invalid }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        guard writer.canAdd(input) else { throw invalid }
+        writer.add(input)
+        var streams: [(AVAssetReaderOutput, AVAssetWriterInput)] = [(output, input)]
+        if !audioTracks.isEmpty {
+            let sound = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2
+            ])
+            if !params.isEmpty {
+                let mix = AVMutableAudioMix()
+                mix.inputParameters = params
+                sound.audioMix = mix
+            }
+            let aac = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000,
+                AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192000
+            ])
+            guard reader.canAdd(sound), writer.canAdd(aac) else { throw invalid }
+            reader.add(sound)
+            writer.add(aac)
+            streams.append((sound, aac))
+        }
+        defer {
+            if reader.status == .reading { reader.cancelReading() }
+            if writer.status == .writing { writer.cancelWriting() }
+        }
+        guard writer.startWriting(), reader.startReading() else { throw invalid }
+        writer.startSession(atSourceTime: .zero)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        var lastUpdate = 0.0, lastPreview = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
+        var videoEnd = -1.0
+        while !streams.isEmpty {
+            guard !token.isCancelled, writer.status == .writing, reader.status != .failed else { throw invalid }
+            var advanced = false
+            for i in streams.indices.reversed() {
+                let (src, dst) = streams[i]
+                if !dst.isReadyForMoreMediaData { continue }
+                advanced = true
+                try autoreleasepool {
+                    guard let sample = src.copyNextSampleBuffer() else {
+                        guard reader.status != .failed else { throw invalid }
+                        dst.markAsFinished()
+                        streams.remove(at: i)
+                        return
+                    }
+                    guard dst.append(sample) else { throw invalid }
+                    lastSample = ProcessInfo.processInfo.systemUptime
+                    if dst !== input { return }
+                    videoEnd = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                    if lastSample - lastUpdate < 0.12 { return }
+                    lastUpdate = lastSample
+                    var event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds]
+                    if lastSample - lastPreview > 0.55, let buffer = CMSampleBufferGetImageBuffer(sample) {
+                        lastPreview = lastSample
+                        let k = 360 / max(size.width, size.height)
+                        let image = CIImage(cvPixelBuffer: buffer).transformed(by: CGAffineTransform(scaleX: k, y: k))
+                        if let cg = context.createCGImage(image, from: image.extent),
+                           let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.72) {
+                            event["preview"] = "data:image/jpeg;base64," + data.base64EncodedString()
+                        }
+                    }
+                    notifyListeners("exportProgress", data: event)
+                }
+            }
+            if !advanced {
+                if ProcessInfo.processInfo.systemUptime - lastSample > 20 { throw invalid }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+        }
+        guard videoEnd >= 0, videoEnd + 2.0 / Double(fps) >= cursor.seconds else { throw invalid }
+        writer.endSession(atSourceTime: cursor)
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        guard done.wait(timeout: .now() + 60) == .success, writer.status == .completed else { throw invalid }
+        return hevc ? "HEVC" : "H.264"
     }
 
     /// Supprime les fichiers d'un média (original et copie de travail).
