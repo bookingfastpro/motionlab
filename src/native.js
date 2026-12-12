@@ -89,9 +89,14 @@ export async function nativePick(onStart) {
   }
 }
 /** Copie de travail légère d'une vidéo ; renvoie null si l'original est déjà assez léger. */
-export async function nativeProxy(path, { startAttempt = 0, force = false } = {}) {
-  const r = await MediaImport.makeProxy({ path, maxSide: 960, startAttempt, force });
-  return r.skipped ? null : r;
+export async function nativeProxy(path, { startAttempt = 0, force = false, onProgress = null } = {}) {
+  const sub = onProgress ? await MediaImport.addListener('proxyProgress', (d) => { if (d.path === path) onProgress(d.progress); }) : null;
+  try {
+    const r = await MediaImport.makeProxy({ path, maxSide: 960, startAttempt, force });
+    return r.skipped ? null : r;
+  } finally {
+    sub?.remove();
+  }
 }
 
 /** Son seul d'une vidéo (.m4a), quand sa copie de travail est impossible. null si la vidéo n'a pas de son. */

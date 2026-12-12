@@ -170,7 +170,7 @@ function renderLibrary() {
     const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${m.thumb}" alt="" onerror="this.remove()" />` : '');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
-      <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? '<span class="opt" title="Préparation d\'une copie légère pour un aperçu fluide">Optimisation…</span>' : m.proxyState === 'failed' ? `<span class="opt fail" title="${esc('Copie légère impossible, aperçu en image fixe (l\'export reste complet). ' + (m.proxyError || ''))}">Aperçu limité</span>` : ''}</div>
+      <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? `<span class="opt" data-opt="${m.id}" title="Préparation d'une copie légère pour un montage fluide">${optLabel(m)}</span>` : m.proxyState === 'failed' ? `<span class="opt fail" title="${esc('Copie légère impossible, aperçu en image fixe (l\'export reste complet). ' + (m.proxyError || ''))}">Aperçu limité</span>` : ''}</div>
       <div class="name">${esc(m.name)}</div>
       <button class="del" data-del="${m.id}" title="Supprimer ce média" aria-label="Supprimer ${esc(m.name)}">${icon('trash')}</button>
       <button class="add" data-add="${m.id}" title="Ajouter à la fin de la timeline" aria-label="Ajouter ${esc(m.name)}">${icon('plus')}</button></div>`;
@@ -264,6 +264,8 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
     }
   });
 }
+
+function optLabel(m) { return m.proxyPct > 0 ? `Optimisation ${m.proxyPct} %` : 'Optimisation…'; }
 
 // ---------- app iOS : import natif (sans conversion) + copies de travail ----------
 if (hasNativeImport) {
@@ -533,6 +535,10 @@ onChange((what) => {
   if (what !== 'transport' && what !== 'selection' && current.id) scheduleSave();
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
+  if (what === 'proxy') {
+    for (const el of document.querySelectorAll('[data-opt]')) { const m = state.media.find((x) => x.id === el.dataset.opt); if (m) el.textContent = optLabel(m); }
+    return;
+  }
   if (what === 'media') { renderLibrary(); return; }
   if (what === 'thumbs') { renderLibrary(); timeline.render(); return; } // vignette refaite (iPhone)
   // suppression d'un média, annuler / rétablir : la bibliothèque suit

@@ -234,7 +234,11 @@ function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
   // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
-  const still = !exporting && !clip.audioOnly && !isPreviewReady(m); // sans vignette : rien plutôt que la 4K
+  // Pendant que la copie de montage se prépare, iOS affiche directement l'original (aperçu direct : c'est le
+  // système qui le décode, rien n'est recopié dans le canvas). S'il ne se lit pas, on retombe sur l'image fixe.
+  const heavy = !exporting && !!m && m.native && m.type === 'video' && !isPreviewReady(m);
+  const origLive = heavy && DIRECT && !!videoLayer && m.proxyState === 'making' && !m.origFail && !!m.url;
+  const still = heavy && !clip.audioOnly && !origLive;
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
   const src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src) return e;
@@ -253,6 +257,14 @@ function getEl(clip) {
     el.addEventListener('loadeddata', requestDraw);
     // copie de travail illisible (erreur de décodage) : on la fait vérifier et refaire
     if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => repairProxy(m), { once: true });
+    if (kind === 'video' && origLive) el.addEventListener('error', () => { m.origFail = true; requestDraw(); }, { once: true });
+    // défilement : la position demandée pendant une recherche en cours est appliquée dès qu'elle se termine
+    el.addEventListener('seeked', () => {
+      const x = els.get(clip.id);
+      if (!x || x.el !== el) return;
+      x.seekAt = 0;
+      if (x.want != null && !state.playing && !exporting) { const w = x.want; x.want = null; scrubTo(x, w); }
+    });
     // « live » : la lecture a réellement démarré (sur iPhone, play() met un moment à produire des images)
     el.addEventListener('playing', () => {
       const x = els.get(clip.id);
@@ -280,6 +292,20 @@ function getEl(clip) {
   connect(e);
   return e;
 }
+/**
+ * Défilement à l'arrêt. Redemander une position à chaque mouvement du doigt annule la recherche en cours :
+ * sur iPhone l'image ne s'affichait qu'une fois le doigt arrêté. Ici une seule recherche à la fois : on la
+ * laisse finir (son image s'affiche), puis on va à la dernière position demandée.
+ */
+function scrubTo(e, target) {
+  const el = e.el;
+  if (el.seeking && e.seekAt && performance.now() - e.seekAt < 1200) { e.want = target; return; }
+  e.want = null;
+  if (Math.abs(el.currentTime - target) <= 0.02) return;
+  e.seekAt = performance.now();
+  el.currentTime = target;
+}
+
 /**
  * iOS ne décode aucune image d'une vidéo jamais lancée : la copier dans le canvas donne du noir.
  * On la lance une fraction de seconde en muet pour obtenir une vraie image, puis on la remet en pause.
@@ -389,6 +415,7 @@ function sync() {
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing)) e.activeSince = 0;
+    if (state.playing) e.want = null; // une position de défilement en attente ne doit pas resurgir
 
     if (active) {
       if (state.playing && !e.activeSince) e.activeSince = performance.now();
@@ -404,7 +431,8 @@ function sync() {
         }
       } else if (!e.warming) {
         if (!el.paused) el.pause();
-        if (Math.abs(el.currentTime - target) > (precise ? 0.002 : 0.02)) el.currentTime = target;
+        if (precise || exporting) { if (Math.abs(el.currentTime - target) > 0.002) el.currentTime = target; }
+        else scrubTo(e, target);
       }
     } else if (preroll) {
       if (!e.prerolling) {

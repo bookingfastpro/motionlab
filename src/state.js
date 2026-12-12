@@ -556,6 +556,7 @@ export async function importNative(pick) {
   return ids;
 }
 
+const PROXY_V = 2; // format des copies de montage (2 : images clés rapprochées)
 let proxyChain = Promise.resolve();
 let proxyMaker = null;
 const proxyWaiters = new Map(); // mediaId -> [resolve]
@@ -638,27 +639,35 @@ export function canDecodeVideo(url, ms = 5000) {
  */
 export function queueProxy(m) {
   if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.proxyState) return;
-  if (m.proxyOk) {
+  // Copie faite par une ancienne version (images clés espacées : défilement lent) : refaite une fois, au nouveau format.
+  const stale = !!m.previewUrl && m.proxyV !== PROXY_V;
+  if (m.proxyOk && !stale) {
     // déjà vérifiée lors d'une session précédente (copie valide, ou original assez léger)
     if (!m.previewUrl) m.proxyState = 'done';
     return;
   }
+  if (stale) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyOk = false; }
   const recheck = !!m.previewUrl;
   m.proxyState = recheck ? 'checking' : 'making';
+  m.proxyPct = 0;
+  const onProgress = (p) => {
+    const pct = Math.round(p * 100);
+    if (pct !== m.proxyPct) { m.proxyPct = pct; emit('proxy'); }
+  };
   emit('media');
   proxyChain = proxyChain.then(async () => {
     try {
       let ok = recheck ? await canDecodeVideo(m.previewUrl) : false;
       if (recheck && !ok) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyState = 'making'; emit('thumbs'); }
       let start = 0;
-      let force = recheck;
+      let force = recheck || stale;
       const tried = [];
       while (!ok && start < 3) {
-        let r = await proxyMaker(m, { startAttempt: start, force });
+        let r = await proxyMaker(m, { startAttempt: start, force, onProgress });
         if (!r) {
           // copie jugée inutile (original déjà léger) : encore faut-il que la vue web sache le lire
           if (await canDecodeVideo(m.url)) { ok = true; break; }
-          r = await proxyMaker(m, { startAttempt: start, force: true });
+          r = await proxyMaker(m, { startAttempt: start, force: true, onProgress });
           if (!r) break;
         }
         if (await canDecodeVideo(r.url)) {
@@ -673,6 +682,7 @@ export function queueProxy(m) {
       }
       if (!ok) throw new Error(`image illisible dans l'app (méthodes essayées : ${tried.join(', ') || 'aucune'})`);
       m.proxyOk = true;
+      m.proxyV = PROXY_V;
       m.proxyError = undefined;
       m.proxyState = 'done';
     } catch (e) {

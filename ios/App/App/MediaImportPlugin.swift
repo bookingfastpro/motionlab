@@ -180,7 +180,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             return
         }
         let maxSide = call.getInt("maxSide") ?? 1280
-        // startAttempt : première méthode à essayer (0, 1 ou 2) ; force : refaire même si une copie existe
+        // startAttempt : première méthode à essayer (0 = copie de montage rapide, 1 à 3 = préréglages) ; force : refaire même si une copie existe
         // (l'app teste chaque copie et redemande une autre méthode si la vue web ne sait pas décoder l'image)
         let startAttempt = max(0, call.getInt("startAttempt") ?? 0)
         let force = call.getBool("force") ?? false
@@ -223,15 +223,27 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 (AVAssetExportPresetMediumQuality, nil)
             ]
             var errors: [String] = []
-            func attempt(_ i: Int) {
+            // Les méthodes sont numérotées à partir de 1 : 1 = copie de montage rapide, 2 à 4 = préréglages d'iOS.
+            func attempt(_ n: Int) {
+                if n == 0 {
+                    do {
+                        try self.fastProxy(asset: asset, track: track, dest: dest, maxSide: maxSide, srcPath: path)
+                        call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": 1])
+                    } catch {
+                        errors.append("1: \(error.localizedDescription)")
+                        attempt(1)
+                    }
+                    return
+                }
+                let i = n - 1
                 if i >= attempts.count {
                     call.reject("Copie de travail impossible : " + errors.joined(separator: " / "))
                     return
                 }
                 let (name, composition) = attempts[i]
                 guard let export = AVAssetExportSession(asset: asset, presetName: name) else {
-                    errors.append("préréglage \(i + 1) indisponible")
-                    attempt(i + 1)
+                    errors.append("préréglage \(n + 1) indisponible")
+                    attempt(n + 1)
                     return
                 }
                 let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
@@ -244,20 +256,190 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                         do {
                             try? FileManager.default.removeItem(at: dest)
                             try FileManager.default.moveItem(at: tmp, to: dest)
-                            call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": i + 1])
+                            call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": n + 1])
                         } catch {
                             errors.append(error.localizedDescription)
-                            attempt(i + 1)
+                            attempt(n + 1)
                         }
                     } else {
                         try? FileManager.default.removeItem(at: tmp)
-                        errors.append("\(i + 1): \(export.error?.localizedDescription ?? "échec")")
-                        attempt(i + 1)
+                        errors.append("\(n + 1): \(export.error?.localizedDescription ?? "échec")")
+                        attempt(n + 1)
                     }
                 }
             }
-            attempt(min(startAttempt, attempts.count))
+            attempt(min(startAttempt, attempts.count + 1))
         }
+    }
+
+    private struct ProxyError: LocalizedError {
+        let message: String
+        var errorDescription: String? { return message }
+    }
+
+    /// Copie de montage : petite (960 px), 30 i/s, H.264 sans images B et avec une image clé toutes les 10 images.
+    /// Chaque position est donc atteinte presque instantanément quand on fait défiler la timeline, ce que les
+    /// préréglages d'iOS (une image clé toutes les quelques secondes) ne permettent pas.
+    /// La vidéo est décodée directement à la petite taille et convertie en SDR ; le son est recopié en AAC.
+    private func fastProxy(asset: AVURLAsset, track: AVAssetTrack, dest: URL, maxSide: Int, srcPath: String) throws {
+        let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let reader = try AVAssetReader(asset: asset)
+        let writer = try AVAssetWriter(outputURL: tmp, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+
+        let nat = track.naturalSize
+        guard nat.width > 0, nat.height > 0 else { throw ProxyError(message: "taille inconnue") }
+        let k = min(1, CGFloat(maxSide) / max(nat.width, nat.height))
+        let w = max(2, Int((nat.width * k / 2).rounded()) * 2)
+        let h = max(2, Int((nat.height * k / 2).rounded()) * 2)
+        let color: [String: Any] = [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+        ]
+        let vOut = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            kCVPixelBufferWidthKey as String: w,
+            kCVPixelBufferHeightKey as String: h,
+            AVVideoColorPropertiesKey: color
+        ])
+        vOut.alwaysCopiesSampleData = false
+        guard reader.canAdd(vOut) else { throw ProxyError(message: "lecture de l'image impossible") }
+        reader.add(vOut)
+
+        let bitrate = max(900_000, Int(Double(w * h) * 6.5))
+        let vSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: w,
+            AVVideoHeightKey: h,
+            AVVideoColorPropertiesKey: color,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: bitrate,
+                AVVideoMaxKeyFrameIntervalKey: 10,
+                AVVideoAllowFrameReorderingKey: false,
+                AVVideoExpectedSourceFrameRateKey: 30,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+            ] as [String: Any]
+        ]
+        guard writer.canApply(outputSettings: vSettings, forMediaType: .video) else { throw ProxyError(message: "réglages vidéo refusés") }
+        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: vSettings)
+        vIn.expectsMediaDataInRealTime = false
+        vIn.transform = track.preferredTransform
+        guard writer.canAdd(vIn) else { throw ProxyError(message: "écriture de l'image impossible") }
+        writer.add(vIn)
+
+        // Son : décodé puis réencodé en AAC stéréo (une copie brute échoue avec certains formats)
+        var aOut: AVAssetReaderTrackOutput?
+        var aIn: AVAssetWriterInput?
+        if let aTrack = asset.tracks(withMediaType: .audio).first {
+            var rate = 44100.0
+            var channels = 2
+            if let any = aTrack.formatDescriptions.first {
+                let desc = any as! CMFormatDescription
+                if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee {
+                    if asbd.mSampleRate >= 8000 { rate = min(48000, asbd.mSampleRate) }
+                    if asbd.mChannelsPerFrame == 1 { channels = 1 }
+                }
+            }
+            let out = AVAssetReaderTrackOutput(track: aTrack, outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+                AVSampleRateKey: rate,
+                AVNumberOfChannelsKey: channels
+            ])
+            out.alwaysCopiesSampleData = false
+            let aSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: rate,
+                AVNumberOfChannelsKey: channels,
+                AVEncoderBitRateKey: channels == 1 ? 96_000 : 128_000
+            ]
+            guard reader.canAdd(out), writer.canApply(outputSettings: aSettings, forMediaType: .audio) else {
+                throw ProxyError(message: "son illisible")
+            }
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aSettings)
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else { throw ProxyError(message: "écriture du son impossible") }
+            reader.add(out)
+            writer.add(input)
+            aOut = out
+            aIn = input
+        }
+
+        guard reader.startReading() else { throw ProxyError(message: reader.error?.localizedDescription ?? "lecture impossible") }
+        guard writer.startWriting() else {
+            reader.cancelReading()
+            throw ProxyError(message: writer.error?.localizedDescription ?? "écriture impossible")
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        let total = max(0.1, CMTimeGetSeconds(asset.duration))
+        let group = DispatchGroup()
+        let frame = 1.0 / 30.0
+        var nextKeep = -1.0
+        var lastNote = Date.distantPast
+        var vDone = false
+
+        group.enter()
+        vIn.requestMediaDataWhenReady(on: DispatchQueue(label: "motionlab.proxy.video", qos: .utility)) {
+            if vDone { return }
+            while vIn.isReadyForMoreMediaData {
+                guard reader.status == .reading, let sample = vOut.copyNextSampleBuffer() else {
+                    vDone = true
+                    vIn.markAsFinished()
+                    group.leave()
+                    return
+                }
+                let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+                if !t.isFinite { continue }
+                // 30 images par seconde au plus : une image sur deux d'une source à 60 i/s est sautée
+                if t + 0.002 < nextKeep { continue }
+                nextKeep = (nextKeep < 0 || t - nextKeep > frame) ? t + frame : nextKeep + frame
+                if !vIn.append(sample) {
+                    vDone = true
+                    vIn.markAsFinished()
+                    group.leave()
+                    return
+                }
+                if Date().timeIntervalSince(lastNote) > 0.4 {
+                    lastNote = Date()
+                    self.notifyListeners("proxyProgress", data: ["path": srcPath, "progress": min(1, max(0, t / total))])
+                }
+            }
+        }
+        if let aOut = aOut, let aIn = aIn {
+            var aDone = false
+            group.enter()
+            aIn.requestMediaDataWhenReady(on: DispatchQueue(label: "motionlab.proxy.audio", qos: .utility)) {
+                if aDone { return }
+                while aIn.isReadyForMoreMediaData {
+                    guard reader.status == .reading, let sample = aOut.copyNextSampleBuffer(), aIn.append(sample) else {
+                        aDone = true
+                        aIn.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                }
+            }
+        }
+        group.wait()
+
+        if reader.status != .completed {
+            let why = reader.error?.localizedDescription ?? writer.error?.localizedDescription ?? "lecture interrompue"
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw ProxyError(message: why)
+        }
+        let finished = DispatchSemaphore(value: 0)
+        writer.finishWriting { finished.signal() }
+        finished.wait()
+        guard writer.status == .completed else { throw ProxyError(message: writer.error?.localizedDescription ?? "écriture interrompue") }
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
     /// Son seul d'une vidéo (AAC .m4a), quand la copie de travail est impossible : sert à l'onde et au mixage,
