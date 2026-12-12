@@ -166,11 +166,11 @@ export function render() {
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;
       }
     }
-    // bouton « + » au bout de la piste vidéo principale : ajouter vite plusieurs médias, dans l'ordre
+    // Bouton « + » au bout de la piste vidéo principale.
     let add = '';
     if (t.id === mainVideoTrack()?.id) {
       const end = state.clips.filter((c) => c.track === t.id).reduce((m, c) => Math.max(m, clipEnd(c)), 0);
-      add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ajouter des vidéos ou photos à la fin" aria-label="Ajouter des médias à la fin de la piste">${'<svg><use href="#i-plus"/></svg>'}</button>`;
+      add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ouvrir les médias" aria-label="Ouvrir les médias pour ajouter un rush en fin de piste"><svg><use href="#i-plus"/></svg></button>`;
     }
     const row = `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
     return row + (showSound && t.id === mainV?.id ? videoSoundRow(mainV, pps) : '');

@@ -93,7 +93,8 @@ function openTool(name) {
 }
 /** Ouvre un panneau sans le refermer s'il est déjà ouvert (barre d'outils du clip). */
 function showTool(name) {
-  const open = document.body.classList.contains('sheet-open') && tool === name;
+  const classes = document.body.classList;
+  const open = tool === name && (isPhone() ? classes.contains('sheet-open') : !classes.contains('drawer-closed'));
   if (!open) openTool(name);
 }
 
@@ -417,31 +418,8 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
   });
 }
 
-// ---------- bouton « + » au bout de la piste vidéo : plusieurs médias d'un coup, ajoutés dans l'ordre ----------
-{
-  const quickInput = document.createElement('input');
-  quickInput.type = 'file';
-  quickInput.multiple = true;
-  quickInput.accept = 'video/*,image/*';
-  quickInput.hidden = true;
-  document.body.appendChild(quickInput);
-  const appendAll = (ids) => {
-    stateMod.appendClips(ids); // chaque média se place à la suite du précédent
-    if (ids.length) toast(ids.length > 1 ? `${ids.length} médias ajoutés à la suite` : 'Média ajouté à la suite');
-  };
-  quickInput.onchange = async () => {
-    const files = [...quickInput.files];
-    quickInput.value = '';
-    appendAll(await importFiles(files));
-  };
-  timeline.setQuickAdd(async () => {
-    if (hasNativeImport) {
-      try { appendAll(await stateMod.importNative(nativePick)); } catch (err) { toast(`Import impossible : ${err.message}`, 'error'); }
-    } else {
-      quickInput.click();
-    }
-  });
-}
+// Le « + » de fin de piste donne accès aux médias du projet et à l'import.
+timeline.setQuickAdd(() => showTool('media'));
 
 function optLabel(m) { return m.proxyPct > 0 ? `Optimisation ${m.proxyPct} %` : 'Optimisation…'; }
 
