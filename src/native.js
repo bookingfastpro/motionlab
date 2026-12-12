@@ -74,7 +74,7 @@ async function watchKeyboard() {
 
 // ---------- import natif (app iOS) ----------
 // Module Swift de l'app (ios/App/App/MediaImportPlugin.swift) : sélecteur Photos sans conversion,
-// infos et vignette par AVFoundation, copie de travail 720p pour un aperçu fluide.
+// infos et vignette par AVFoundation, copie de travail 540p pour un aperçu fluide.
 const MediaImport = registerPlugin('MediaImport');
 export const hasNativeImport = isNative && platform === 'ios';
 
@@ -90,7 +90,7 @@ export async function nativePick(onStart) {
 }
 /** Copie de travail légère d'une vidéo ; renvoie null si l'original est déjà assez léger. */
 export async function nativeProxy(path) {
-  const r = await MediaImport.makeProxy({ path, maxSide: 1280 });
+  const r = await MediaImport.makeProxy({ path, maxSide: 960 });
   return r.skipped ? null : r;
 }
 

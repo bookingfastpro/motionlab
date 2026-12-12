@@ -1,5 +1,7 @@
 // Analyse audio : décodage, formes d'onde, détection des silences et du rythme.
 
+import { waitPreview } from './state.js';
+
 const cache = new Map(); // `${mediaId}@${sr}` -> Promise<Float32Array|null>
 
 /** Son du média en mono, rééchantillonné à `sr` Hz. null si le fichier n'a pas de son. */
@@ -8,6 +10,8 @@ export function decodeMono(media, sr = 16000) {
   if (!cache.has(key)) {
     cache.set(key, (async () => {
       try {
+        // app iOS : on attend la copie de travail. Charger l'original 4K en entier bloquait toute l'app.
+        await waitPreview(media);
         const buf = await (await fetch(media.previewUrl || media.url)).arrayBuffer();
         const ab = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf);
         const mono = new Float32Array(ab.length);

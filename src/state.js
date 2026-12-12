@@ -545,6 +545,22 @@ export async function importNative(pick) {
 
 let proxyChain = Promise.resolve();
 let proxyMaker = null;
+const proxyWaiters = new Map(); // mediaId -> [resolve]
+
+/**
+ * Vrai si l'aperçu peut lire ce média sans toucher à l'original lourd (4K de l'iPhone).
+ * Média natif : seulement quand sa copie de travail est prête (ou inutile, ou impossible).
+ */
+export const isPreviewReady = (m) => !m || !m.native || m.type !== 'video' || !!m.previewUrl || m.proxyState === 'done' || m.proxyState === 'failed';
+
+/** Attend que la copie de travail d'un média natif soit prête (immédiat pour les autres médias). */
+export function waitPreview(m) {
+  if (isPreviewReady(m)) return Promise.resolve();
+  return new Promise((resolve) => {
+    if (!proxyWaiters.has(m.id)) proxyWaiters.set(m.id, []);
+    proxyWaiters.get(m.id).push(resolve);
+  });
+}
 /** Fournit la fonction native qui fabrique les copies de travail (branchée par main.js dans l'app iOS). */
 export const setProxyMaker = (fn) => { proxyMaker = fn; };
 /** Met en file la copie de travail d'une vidéo native (une à la fois). */
@@ -561,7 +577,9 @@ export function queueProxy(m) {
       console.warn('Copie de travail impossible', e);
       m.proxyState = 'failed';
     }
-    emit('media');
+    for (const resolve of proxyWaiters.get(m.id) || []) resolve();
+    proxyWaiters.delete(m.id);
+    emit('thumbs'); // bibliothèque + timeline (onde sonore, aperçu) se mettent à jour
   });
 }
 /** Adresse à utiliser pour l'aperçu et les analyses : la copie de travail si elle existe. */

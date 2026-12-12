@@ -1,5 +1,5 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
-import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit } from './state.js';
+import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady } from './state.js';
 import { isIOS } from './native.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
@@ -169,8 +169,10 @@ export const canvasEl = () => canvas;
 function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
-  const kind = clip.audioOnly ? 'audio' : m.type;
-  const src = exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
+  // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
+  const still = !exporting && !clip.audioOnly && !isPreviewReady(m) && !!m.thumb;
+  const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
+  const src = still ? m.thumb : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.src === src) return e;
   if (e) dispose(clip.id);
   let el;
