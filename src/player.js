@@ -64,7 +64,9 @@ function ensureLayer() {
   canvas.parentElement.insertBefore(videoLayer, canvas);
   document.body.classList.add('direct-video');
   const place = () => {
-    Object.assign(videoLayer.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.offsetWidth}px`, height: `${canvas.offsetHeight}px` });
+    // position exacte (au sous-pixel près) du canvas : offsetLeft/offsetWidth sont arrondis, ce qui décalait la couche
+    const pr = canvas.parentElement.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+    Object.assign(videoLayer.style, { left: `${cr.left - pr.left}px`, top: `${cr.top - pr.top}px`, width: `${cr.width}px`, height: `${cr.height}px` });
     requestDraw();
   };
   if (typeof ResizeObserver === 'function') {
@@ -91,12 +93,34 @@ function placeDirect(c, e, v, f, alpha) {
   if (!w || !h) return null;
   const W = canvas.width, H = canvas.height;
   const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
-  const dw = w * fit, dh = h * fit;
-  const cx = W / 2 + v.x * W + f.dx * W, cy = H / 2 + v.y * H + f.dy * H;
-  const k = (videoLayer.clientWidth || canvas.offsetWidth || W) / W; // px canvas -> px écran
+  let dw = w * fit, dh = h * fit;
+  let cx = W / 2 + v.x * W + f.dx * W, cy = H / 2 + v.y * H + f.dy * H;
+  const rot = v.rot + f.rot, sc = f.scale;
+  if (!(rot % 360) && Math.abs(sc - 1) < 1e-3) {
+    // bord à moins d'un pixel du cadre (vidéo d'un format à peine différent du projet) : on le colle au cadre,
+    // sinon il reste une ligne fine de la couleur du fond
+    const E = 1.5;
+    let l = cx - dw / 2, rt = cx + dw / 2, t = cy - dh / 2, b = cy + dh / 2;
+    if (Math.abs(l) < E) l = 0;
+    if (Math.abs(rt - W) < E) rt = W;
+    if (Math.abs(t) < E) t = 0;
+    if (Math.abs(b - H) < E) b = H;
+    dw = rt - l; dh = b - t; cx = (l + rt) / 2; cy = (t + b) / 2;
+  }
+  // Le fond du projet est peint par le canvas (au-dessus des vidéos) : on y « perce » la place de la vidéo.
+  // Rien ne peint de fond derrière les vidéos, donc aucun liseré de fond ne peut apparaître à leurs bords.
+  ctx2d.save();
+  ctx2d.globalCompositeOperation = 'destination-out';
+  ctx2d.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx2d.translate(cx, cy);
+  ctx2d.rotate((rot * Math.PI) / 180);
+  ctx2d.scale(Math.abs(sc), Math.abs(sc));
+  ctx2d.fillRect(-dw / 2, -dh / 2, dw, dh);
+  ctx2d.restore();
+  const k = (videoLayer.getBoundingClientRect().width || canvas.offsetWidth || W) / W; // px canvas -> px écran
   const px = (n) => `${Math.round(n * k * 100) / 100}px`;
   const css = `left:${px(cx - dw / 2)};top:${px(cy - dh / 2)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
-    + `transform:rotate(${(v.rot + f.rot).toFixed(2)}deg) scale(${(f.scale * (c.flip ? -1 : 1)).toFixed(4)},${f.scale.toFixed(4)});`
+    + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
     + `filter:${cssFilter(colorOf(c), f.blur, Math.min(W, H) * k)};z-index:${++zCounter};`;
   if (e.css !== css) { el.style.cssText = css; e.css = css; }
   e.shown = true;
@@ -646,9 +670,9 @@ export function draw() {
   const W = canvas.width, H = canvas.height;
   const direct = DIRECT && !!videoLayer && !exporting && !precise;
   if (direct) {
-    // canvas transparent au-dessus des vidéos ; le fond du projet est porté par la couche vidéo
-    ctx2d.clearRect(0, 0, W, H);
-    if (videoLayer.style.background !== state.background) videoLayer.style.background = state.background;
+    // le canvas (au-dessus des vidéos) peint le fond ; chaque vidéo affichée y perce sa place (placeDirect)
+    ctx2d.fillStyle = state.background;
+    ctx2d.fillRect(0, 0, W, H);
     zCounter = 0;
     for (const x of els.values()) x.shown = false;
   } else {
