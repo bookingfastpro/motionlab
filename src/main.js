@@ -18,7 +18,7 @@ import { renderGallery, repaintGallery, setOnPick } from './textgallery.js';
 import { renderFilters, refreshFilters } from './filtergallery.js';
 import { icon, toast } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
-import { initNative, haptic, hasNativeImport, nativePick, nativeProxy, mediaFilePath } from './native.js';
+import { initNative, haptic, hasNativeImport, nativePick, nativeProxy, nativeExtractAudio, mediaFilePath } from './native.js';
 import { onLayoutChange, placeGutters } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -170,7 +170,7 @@ function renderLibrary() {
     const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${m.thumb}" alt="" onerror="this.remove()" />` : '');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
-      <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? '<span class="opt" title="Préparation d\'une copie légère pour un aperçu fluide">Optimisation…</span>' : ''}</div>
+      <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? '<span class="opt" title="Préparation d\'une copie légère pour un aperçu fluide">Optimisation…</span>' : m.proxyState === 'failed' ? `<span class="opt fail" title="${esc('Copie légère impossible, aperçu en image fixe (l\'export reste complet). ' + (m.proxyError || ''))}">Aperçu limité</span>` : ''}</div>
       <div class="name">${esc(m.name)}</div>
       <button class="del" data-del="${m.id}" title="Supprimer ce média" aria-label="Supprimer ${esc(m.name)}">${icon('trash')}</button>
       <button class="add" data-add="${m.id}" title="Ajouter à la fin de la timeline" aria-label="Ajouter ${esc(m.name)}">${icon('plus')}</button></div>`;
@@ -228,6 +228,7 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
       for (const e of d.els) {
         lines.push(`${e.active ? '▶' : '·'} ${e.name} [${e.kind}] prêt:${e.ready} réseau:${e.net} ${e.paused ? 'pause' : 'lit'} t=${e.t} l=${e.w} err:${e.err ?? '-'} copie:${e.proxy} son:${e.sound}`);
         lines.push(`   ${e.src}`);
+        if (e.why) lines.push(`   copie impossible : ${e.why}`);
       }
       diag.textContent = lines.join('\n');
     };
@@ -264,7 +265,10 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
 
 // ---------- app iOS : import natif (sans conversion) + copies de travail ----------
 if (hasNativeImport) {
-  stateMod.setProxyMaker(async (m) => nativeProxy(await mediaFilePath(m.file)));
+  stateMod.setProxyMaker(
+    async (m) => nativeProxy(await mediaFilePath(m.file)),
+    async (m) => nativeExtractAudio(await mediaFilePath(m.file)),
+  );
   const nativeImport = async (toTimeline) => {
     try {
       const ids = await stateMod.importNative(nativePick);

@@ -94,6 +94,12 @@ export async function nativeProxy(path) {
   return r.skipped ? null : r;
 }
 
+/** Son seul d'une vidéo (.m4a), quand sa copie de travail est impossible. null si la vidéo n'a pas de son. */
+export async function nativeExtractAudio(path) {
+  const r = await MediaImport.extractAudio({ path });
+  return r.none ? null : r;
+}
+
 /** Adresse lisible par la vue web d'un fichier du dossier des médias de l'app (les chemins changent à chaque mise à jour). */
 export async function mediaFileUrl(file) {
   const { Filesystem, Directory } = await fs();

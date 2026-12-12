@@ -19,7 +19,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "extractAudio", returnType: CAPPluginReturnPromise)
     ]
 
     private var pickCall: CAPPluginCall?
@@ -199,29 +200,99 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 return
             }
             let preset = maxSide <= 960 ? AVAssetExportPreset960x540 : AVAssetExportPreset1280x720
-            guard let export = AVAssetExportSession(asset: asset, presetName: preset) else {
-                call.reject("Copie de travail impossible")
+            // Plusieurs tentatives : la 4K HDR de l'iPhone fait parfois échouer la première.
+            //  1) taille réduite + 30 i/s + couleurs converties en SDR (Rec. 709)
+            //  2) taille réduite, sans retouche d'image
+            //  3) qualité moyenne (le plus tolérant)
+            let sdr: AVMutableVideoComposition = {
+                let c = AVMutableVideoComposition(propertiesOf: asset)
+                c.frameDuration = CMTime(value: 1, timescale: 30)
+                c.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+                c.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+                c.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+                return c
+            }()
+            let attempts: [(String, AVVideoComposition?)] = [
+                (preset, sdr),
+                (preset, nil),
+                (AVAssetExportPresetMediumQuality, nil)
+            ]
+            var errors: [String] = []
+            func attempt(_ i: Int) {
+                if i >= attempts.count {
+                    call.reject("Copie de travail impossible : " + errors.joined(separator: " / "))
+                    return
+                }
+                let (name, composition) = attempts[i]
+                guard let export = AVAssetExportSession(asset: asset, presetName: name) else {
+                    errors.append("préréglage \(i + 1) indisponible")
+                    attempt(i + 1)
+                    return
+                }
+                let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
+                export.outputURL = tmp
+                export.outputFileType = .mp4
+                export.shouldOptimizeForNetworkUse = true
+                if let composition = composition { export.videoComposition = composition }
+                export.exportAsynchronously {
+                    if export.status == .completed {
+                        do {
+                            try? FileManager.default.removeItem(at: dest)
+                            try FileManager.default.moveItem(at: tmp, to: dest)
+                            call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": i + 1])
+                        } catch {
+                            errors.append(error.localizedDescription)
+                            attempt(i + 1)
+                        }
+                    } else {
+                        try? FileManager.default.removeItem(at: tmp)
+                        errors.append("\(i + 1): \(export.error?.localizedDescription ?? "échec")")
+                        attempt(i + 1)
+                    }
+                }
+            }
+            attempt(0)
+        }
+    }
+
+    /// Son seul d'une vidéo (AAC .m4a), quand la copie de travail est impossible : sert à l'onde et au mixage,
+    /// pour ne jamais charger l'original 4K entier dans l'app.
+    @objc func extractAudio(_ call: CAPPluginCall) {
+        guard let path = call.getString("path") else {
+            call.reject("Chemin manquant")
+            return
+        }
+        let src = URL(fileURLWithPath: path)
+        let dest = src.deletingPathExtension().appendingPathExtension("audio.m4a")
+        if FileManager.default.fileExists(atPath: dest.path) {
+            call.resolve(["path": dest.path, "url": webURL(dest)])
+            return
+        }
+        proxyQueue.async {
+            let asset = AVURLAsset(url: src)
+            guard !asset.tracks(withMediaType: .audio).isEmpty else {
+                call.resolve(["none": true]) // pas de son
                 return
             }
-            let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
+            guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+                call.reject("Extraction du son impossible")
+                return
+            }
+            let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.m4a")
             export.outputURL = tmp
-            export.outputFileType = .mp4
-            export.shouldOptimizeForNetworkUse = true
-            let composition = AVMutableVideoComposition(propertiesOf: asset)
-            composition.frameDuration = CMTime(value: 1, timescale: 30) // 30 i/s : deux fois moins d'images à décoder
-            export.videoComposition = composition
+            export.outputFileType = .m4a
             export.exportAsynchronously {
                 if export.status == .completed {
+                    try? FileManager.default.removeItem(at: dest)
                     do {
-                        try? FileManager.default.removeItem(at: dest)
                         try FileManager.default.moveItem(at: tmp, to: dest)
-                        call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false])
+                        call.resolve(["path": dest.path, "url": self.webURL(dest)])
                     } catch {
-                        call.reject("Copie de travail impossible : \(error.localizedDescription)")
+                        call.reject("Extraction du son impossible : \(error.localizedDescription)")
                     }
                 } else {
                     try? FileManager.default.removeItem(at: tmp)
-                    call.reject("Copie de travail impossible : \(export.error?.localizedDescription ?? "erreur inconnue")")
+                    call.reject("Extraction du son impossible : \(export.error?.localizedDescription ?? "échec")")
                 }
             }
         }

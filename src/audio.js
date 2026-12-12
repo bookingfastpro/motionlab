@@ -1,6 +1,6 @@
 // Analyse audio : décodage, formes d'onde, détection des silences et du rythme.
 
-import { waitPreview } from './state.js';
+import { waitPreview, audioUrlOf } from './state.js';
 
 const cache = new Map(); // `${mediaId}@${sr}` -> Promise<Float32Array|null>
 
@@ -12,7 +12,9 @@ export function decodeMono(media, sr = 16000) {
       try {
         // app iOS : on attend la copie de travail. Charger l'original 4K en entier bloquait toute l'app.
         await waitPreview(media);
-        const buf = await (await fetch(media.previewUrl || media.url)).arrayBuffer();
+        const url = audioUrlOf(media);
+        if (!url) return null; // vidéo native sans copie ni son extrait : on ne charge pas l'original
+        const buf = await (await fetch(url)).arrayBuffer();
         const ab = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf);
         const mono = new Float32Array(ab.length);
         for (let ch = 0; ch < ab.numberOfChannels; ch++) {

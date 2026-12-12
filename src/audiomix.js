@@ -1,6 +1,6 @@
 // Mixage audio hors temps réel pour l'export : tous les sons du projet, avec volumes, fondus,
 // vitesse (sans changer la hauteur de la voix) et amélioration de la voix.
-import { waitPreview } from './state.js';
+import { waitPreview, audioUrlOf } from './state.js';
 import { state, mediaOf, clipType, clipEnd } from './state.js';
 
 export const SR = 48000;
@@ -11,7 +11,9 @@ async function decodeStereo(media) {
   let buf = null;
   try {
     await waitPreview(media);
-    const data = await (await fetch(media.previewUrl || media.url)).arrayBuffer();
+    const url = audioUrlOf(media);
+    if (!url) throw new Error('pas de son léger disponible');
+    const data = await (await fetch(url)).arrayBuffer();
     buf = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
   } catch { buf = null; } // pas de piste son
   decoded.set(media.id, buf);

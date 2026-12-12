@@ -893,3 +893,4 @@ body.tl-centered .ruler { cursor: grab; }
 .vwave span { font-size: 10px; font-weight: 600; color: var(--muted); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .vwave.loading { animation: none; } }
 @media (max-width: 900px) { .track-row.vsound, .tl-label.vsound { height: 26px; } }
+.media-item .opt.fail { color: #ffb4b4; }

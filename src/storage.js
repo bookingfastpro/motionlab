@@ -44,7 +44,7 @@ const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips'];
 function serialize() {
   const data = Object.fromEntries(PROJECT_FIELDS.map((k) => [k, state[k]]));
   // adresses temporaires (blob:, fichiers natifs) non enregistrées : elles sont recréées à l'ouverture
-  data.media = state.media.filter((m) => !m.pending).map(({ url, previewUrl, proxyState, ...m }) => ({ ...m, thumb: m.native && m.type === 'image' ? null : m.thumb, duration: isFinite(m.duration) ? m.duration : null }));
+  data.media = state.media.filter((m) => !m.pending).map(({ url, previewUrl, audioUrl, proxyState, proxyError, ...m }) => ({ ...m, thumb: m.native && m.type === 'image' ? null : m.thumb, duration: isFinite(m.duration) ? m.duration : null }));
   data.pps = state.pps;
   return JSON.parse(JSON.stringify(data));
 }
@@ -102,7 +102,8 @@ async function applyData(data) {
       // média importé par l'app iOS : fichier dans le dossier de l'app, copie de travail à côté
       const url = (await mediaFileUrl(m.file).catch(() => null)) || '';
       const previewUrl = m.proxyFile ? (await mediaFileUrl(m.proxyFile).catch(() => null)) || undefined : undefined;
-      media.push({ ...m, duration: m.duration ?? Infinity, url, previewUrl, thumb: m.type === 'image' ? url : m.thumb, missing: !url });
+      const audioUrl = m.audioFile ? (await mediaFileUrl(m.audioFile).catch(() => null)) || undefined : undefined;
+      media.push({ ...m, duration: m.duration ?? Infinity, url, previewUrl, audioUrl, thumb: m.type === 'image' ? url : m.thumb, missing: !url });
       continue;
     }
     const blob = await getBlob(m.id);

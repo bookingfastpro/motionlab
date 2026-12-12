@@ -551,18 +551,33 @@ const proxyWaiters = new Map(); // mediaId -> [resolve]
  * Vrai si l'aperçu peut lire ce média sans toucher à l'original lourd (4K de l'iPhone).
  * Média natif : seulement quand sa copie de travail est prête (ou inutile, ou impossible).
  */
-export const isPreviewReady = (m) => !m || !m.native || m.type !== 'video' || !!m.previewUrl || m.proxyState === 'done' || m.proxyState === 'failed';
+// Copie de travail en échec : on n'utilise JAMAIS l'original lourd pour l'aperçu (vignette fixe à la place).
+export const isPreviewReady = (m) => !m || !m.native || m.type !== 'video' || !!m.previewUrl || m.proxyState === 'done';
+const proxySettled = (m) => isPreviewReady(m) || m.proxyState === 'failed';
+
+/**
+ * Adresse du son d'un média pour l'onde et le mixage : jamais l'original lourd d'une vidéo native.
+ * Copie de travail, sinon son extrait (.m4a), sinon l'original s'il est déjà léger (copie jugée inutile).
+ */
+export function audioUrlOf(m) {
+  if (!m) return null;
+  if (!m.native || m.type !== 'video') return m.url;
+  if (m.previewUrl) return m.previewUrl;
+  if (m.audioUrl) return m.audioUrl;
+  return m.proxyState === 'done' ? m.url : null;
+}
 
 /** Attend que la copie de travail d'un média natif soit prête (immédiat pour les autres médias). */
 export function waitPreview(m) {
-  if (isPreviewReady(m)) return Promise.resolve();
+  if (proxySettled(m)) return Promise.resolve();
   return new Promise((resolve) => {
     if (!proxyWaiters.has(m.id)) proxyWaiters.set(m.id, []);
     proxyWaiters.get(m.id).push(resolve);
   });
 }
-/** Fournit la fonction native qui fabrique les copies de travail (branchée par main.js dans l'app iOS). */
-export const setProxyMaker = (fn) => { proxyMaker = fn; };
+let audioExtractor = null;
+/** Fournit les fonctions natives : copie de travail, et extraction du son seul (branchées par main.js, app iOS). */
+export const setProxyMaker = (fn, extractAudioFn = null) => { proxyMaker = fn; audioExtractor = extractAudioFn; };
 /** Met en file la copie de travail d'une vidéo native (une à la fois). */
 export function queueProxy(m) {
   if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.previewUrl || m.proxyState) return;
@@ -576,6 +591,14 @@ export function queueProxy(m) {
     } catch (e) {
       console.warn('Copie de travail impossible', e);
       m.proxyState = 'failed';
+      m.proxyError = String(e?.message || e).slice(0, 160);
+      // l'onde et le mixage utiliseront le son seul, bien plus léger que la vidéo d'origine
+      if (audioExtractor && !m.audioUrl) {
+        try {
+          const a = await audioExtractor(m);
+          if (a?.url) { m.audioUrl = a.url; m.audioFile = a.path.split('/').pop(); }
+        } catch (err) { console.warn('Son seul impossible', err); }
+      }
     }
     for (const resolve of proxyWaiters.get(m.id) || []) resolve();
     proxyWaiters.delete(m.id);

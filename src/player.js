@@ -175,9 +175,9 @@ function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
   // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
-  const still = !exporting && !clip.audioOnly && !isPreviewReady(m) && !!m.thumb;
+  const still = !exporting && !clip.audioOnly && !isPreviewReady(m); // sans vignette : rien plutôt que la 4K
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
-  const src = still ? m.thumb : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
+  const src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src) return e;
   if (e) dispose(clip.id);
   let el;
@@ -599,6 +599,7 @@ export function debugState() {
       src: String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
       ready: el.readyState, net: el.networkState, paused: el.paused, t: el.currentTime != null ? +el.currentTime.toFixed(2) : null,
       w: el.videoWidth || el.naturalWidth || 0, err: el.error ? el.error.code : null, proxy: m?.proxyState || (m?.previewUrl ? 'ok' : '-'),
+      why: m?.proxyError || '',
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
