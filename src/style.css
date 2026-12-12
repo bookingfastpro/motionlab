@@ -672,10 +672,10 @@ button svg, button use, .icon-btn svg, label svg { pointer-events: none; }
 /* ---------- téléphone : le panneau prend la place de la timeline, l'aperçu reste visible ---------- */
 .sheet-grab { display: none; }
 @media (max-width: 900px) {
-  body.sheet-open { grid-template-rows: auto minmax(0, 1fr) var(--sheet-h, 46vh) 64px; }
+  body.sheet-open { grid-template-rows: auto minmax(0, 1fr) var(--sheet-h, var(--sheet-def)) 64px; }
   body.sheet-open .timeline { display: none; }
   .drawer, .inspector {
-    max-height: none; height: var(--sheet-h, 46vh); border-radius: 18px 18px 0 0;
+    max-height: none; height: var(--sheet-h, var(--sheet-def)); border-radius: 18px 18px 0 0;
     box-shadow: 0 -6px 24px rgba(0,0,0,.35); padding-top: 0;
   }
   body.drawer-closed .drawer { padding-top: 0; }
@@ -775,7 +775,7 @@ button svg, button use, .icon-btn svg, label svg { pointer-events: none; }
 body { box-sizing: border-box; padding-top: env(safe-area-inset-top); }
 @media (max-width: 900px) {
   body { grid-template-rows: auto minmax(0, 1fr) auto calc(64px + env(safe-area-inset-bottom)); }
-  body.sheet-open { grid-template-rows: auto minmax(0, 1fr) var(--sheet-h, 46vh) calc(64px + env(safe-area-inset-bottom)); }
+  body.sheet-open { grid-template-rows: auto minmax(0, 1fr) var(--sheet-h, var(--sheet-def)) calc(64px + env(safe-area-inset-bottom)); }
 }
 
 /* ---------- app iOS : ressenti natif ---------- */
@@ -845,7 +845,7 @@ html.native .hide-native { display: none !important; }
   body.kb-open.sheet-open.sheet-tool .drawer, body.kb-open.sheet-open.sheet-props .inspector {
     bottom: var(--kb, 0px);
     /* la moitié de l'espace au-dessus du clavier : le champ reste visible, et le haut de l'aperçu aussi */
-    height: clamp(170px, calc((100dvh - var(--kb, 0px) - env(safe-area-inset-top)) * 0.55), var(--sheet-h, 46vh));
+    height: clamp(170px, calc((100dvh - var(--kb, 0px) - env(safe-area-inset-top)) * 0.55), var(--sheet-h, var(--sheet-def)));
   }
   body.kb-open .rail { visibility: hidden; } /* sous le clavier de toute façon */
 }
@@ -930,3 +930,6 @@ body.is-empty #videoLayer { visibility: hidden; }
   .tpl-card span { font-size: 11px; }
   .media-list .media-item .name, .media-list .media-item .meta { font-size: 11px; }
 }
+
+/* téléphone : un panneau ouvert prend environ 65 % de la place entre la barre du haut et les onglets, l'aperçu le reste */
+:root { --sheet-def: calc((100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.65); }
