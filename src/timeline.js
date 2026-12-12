@@ -349,8 +349,28 @@ function bindPan() {
   const body = scrollEl.parentElement; // .tl-body, défilement vertical des pistes
   const LONG_PRESS = 380, SLOP = 7;
 
+  // Deux doigts : écarter ou rapprocher zoome / dézoome la timeline (le temps sous la ligne centrale ne bouge pas)
+  const pts = new Map();
+  let pinch = null, pinchRaf = 0;
+  const pinchDist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const track = (e) => { if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); };
+  const release = (e) => {
+    pts.delete(e.pointerId);
+    if (pinch && pts.size < 2) { pinch = null; touching = false; render(); }
+  };
   scrollEl.addEventListener('pointerdown', (e) => {
     if (!isCentered() || e.button > 0) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2) {
+      // deuxième doigt : on abandonne le geste à un doigt (sauf un clip déjà en déplacement)
+      if (g?.dragging) return;
+      if (g) { clearTimeout(g.timer); g = null; }
+      cancelAnimationFrame(inertia);
+      try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+      const d = pinchDist();
+      if (d > 10) { pinch = { d0: d, pps0: state.pps }; touching = false; if (state.playing) player.pause(); }
+      return;
+    }
     if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
     cancelAnimationFrame(inertia);
     const clipEl = e.target.closest('.clip');
@@ -371,6 +391,17 @@ function bindPan() {
   });
 
   scrollEl.addEventListener('pointermove', (e) => {
+    track(e);
+    if (pinch && pts.size >= 2) {
+      const pps = Math.max(10, Math.min(300, pinch.pps0 * (pinchDist() / pinch.d0)));
+      if (Math.abs(pps - state.pps) < 0.5) return;
+      state.pps = pps;
+      const zoomEl = document.getElementById('zoom');
+      if (zoomEl) zoomEl.value = pps;
+      cancelAnimationFrame(pinchRaf);
+      pinchRaf = requestAnimationFrame(render); // render garde le temps courant sous la ligne centrale
+      return;
+    }
     if (!g || e.pointerId !== g.id || g.dragging) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     if (!g.moved && Math.hypot(dx, dy) < SLOP) return;
@@ -397,6 +428,9 @@ function bindPan() {
   });
 
   const end = (e) => {
+    const wasPinch = !!pinch || pts.size > 1;
+    release(e);
+    if (wasPinch) { if (g && e.pointerId === g.id) g = null; return; }
     if (!g || e.pointerId !== g.id) return;
     clearTimeout(g.timer);
     const gesture = g;

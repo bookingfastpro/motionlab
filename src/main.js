@@ -224,31 +224,73 @@ for (const host of [$('drawer'), $('inspector')]) {
 }
 export { openTool };
 
-// ---------- déplacer un élément directement dans l'aperçu ----------
+// ---------- déplacer / agrandir un élément directement dans l'aperçu ----------
+// Un doigt : toucher sélectionne, glisser déplace. Deux doigts (élément sélectionné) : écarter ou rapprocher
+// change sa taille, et le déplacement des deux doigts le déplace en même temps.
 const cv = $('canvas');
+const touchPts = new Map(); // pointeurs posés sur l'aperçu
+let cvDrag = null, cvPinch = null;
+const cvScale = () => { const r = cv.getBoundingClientRect(); return { r, kx: cv.width / r.width, ky: cv.height / r.height }; };
+const twoPts = () => { const [a, b] = [...touchPts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
+const snap = (v) => (Math.abs(v) < 0.015 ? 0 : v); // aimant au centre
+
+function startPinch() {
+  let c = selectedClip();
+  const p = twoPts();
+  if (!c) {
+    // rien de sélectionné : on prend l'élément sous les deux doigts
+    const { r, kx, ky } = cvScale();
+    const id = player.hitTest((p.mx - r.left) * kx, (p.my - r.top) * ky);
+    if (!id) return;
+    state.selectedId = id; state.soundSel = null; emit('selection');
+    c = selectedClip();
+  }
+  if (!c || p.d < 10) return;
+  if (!cvDrag?.moved) checkpoint(); // (un déplacement en cours a déjà son point d'annulation)
+  cvDrag = null;
+  cvPinch = { c, d0: p.d, mx0: p.mx, my0: p.my, s0: valueAt(c, 'scale', state.time), x0: valueAt(c, 'x', state.time), y0: valueAt(c, 'y', state.time) };
+  if (state.playing) player.pause();
+}
+
 cv.addEventListener('pointerdown', (e) => {
-  const r = cv.getBoundingClientRect();
-  const kx = cv.width / r.width;
-  const ky = cv.height / r.height;
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+  if (touchPts.size === 2) { startPinch(); return; }
+  if (touchPts.size > 2) return;
+  const { r, kx, ky } = cvScale();
   const id = player.hitTest((e.clientX - r.left) * kx, (e.clientY - r.top) * ky);
-  if (!id) { if (state.selectedId) { state.selectedId = null; emit('selection'); } return; }
+  if (!id) { cvDrag = null; if (state.selectedId) { state.selectedId = null; emit('selection'); } return; }
   if (state.selectedId !== id || state.soundSel) { state.selectedId = id; state.soundSel = null; emit('selection'); }
   const c = selectedClip();
-  const x0 = e.clientX, y0 = e.clientY, cx = valueAt(c, 'x', state.time), cy = valueAt(c, 'y', state.time);
-  let moved = false;
-  cv.setPointerCapture(e.pointerId);
-  cv.onpointermove = (ev) => {
-    if (!moved) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return; checkpoint(); moved = true; }
-    let nx = cx + ((ev.clientX - x0) * kx) / cv.width;
-    let ny = cy + ((ev.clientY - y0) * ky) / cv.height;
-    if (Math.abs(nx) < 0.015) nx = 0; // aimant au centre
-    if (Math.abs(ny) < 0.015) ny = 0;
-    setKeyed(c, 'x', nx, state.time);
-    setKeyed(c, 'y', ny, state.time);
-    player.draw();
-  };
-  cv.onpointerup = () => { cv.onpointermove = null; cv.onpointerup = null; if (moved) emit('props'); };
+  cvDrag = { id: e.pointerId, c, x0: e.clientX, y0: e.clientY, cx: valueAt(c, 'x', state.time), cy: valueAt(c, 'y', state.time), moved: false };
 });
+cv.addEventListener('pointermove', (e) => {
+  if (!touchPts.has(e.pointerId)) return;
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const { kx, ky } = cvScale();
+  if (cvPinch && touchPts.size >= 2) {
+    const p = twoPts(), c = cvPinch.c;
+    const s = Math.max(0.05, Math.min(8, cvPinch.s0 * (p.d / cvPinch.d0)));
+    setKeyed(c, 'scale', Math.abs(s - 1) < 0.02 ? 1 : s, state.time); // aimant à la taille d'origine
+    setKeyed(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), state.time);
+    setKeyed(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), state.time);
+    player.draw();
+    return;
+  }
+  const d = cvDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.moved) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 3) return; checkpoint(); d.moved = true; }
+  setKeyed(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), state.time);
+  setKeyed(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), state.time);
+  player.draw();
+});
+const cvRelease = (e) => {
+  if (!touchPts.delete(e.pointerId)) return;
+  if (cvPinch && touchPts.size < 2) { cvPinch = null; cvDrag = null; emit('props'); return; } // le doigt restant ne déplace pas
+  if (touchPts.size === 0 && cvDrag) { if (cvDrag.moved) emit('props'); cvDrag = null; }
+};
+cv.addEventListener('pointerup', cvRelease);
+cv.addEventListener('pointercancel', cvRelease);
 
 // ---------- médias ----------
 let lastLibKey = '';
