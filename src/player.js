@@ -302,6 +302,7 @@ function scrubTo(e, target) {
   e.want = null;
   if (Math.abs(el.currentTime - target) <= 0.02) return;
   e.seekAt = performance.now();
+  if (!e.shown) snapshot(e); // rendu canvas : dernière image gardée pendant la recherche
   el.currentTime = target;
 }
 
@@ -457,9 +458,23 @@ function sync() {
 // ---------- rendu ----------
 let off = null, offCtx = null; // canvas de travail pour les traitements pixel (fond vert, température, vignette)
 
+// Pendant une recherche (défilement), le navigateur n'a plus d'image à fournir (readyState < 2) : sans précaution,
+// le clip disparaît une fraction de seconde (flash noir). On garde donc une copie de la dernière image affichée.
+function snapshot(e) {
+  const el = e.el;
+  if (e.kind !== 'video' || el.readyState < 2 || !el.videoWidth) return;
+  const k = Math.min(1, 1280 / Math.max(el.videoWidth, el.videoHeight));
+  const w = Math.round(el.videoWidth * k), h = Math.round(el.videoHeight * k);
+  if (!e.snap) e.snap = document.createElement('canvas');
+  if (e.snap.width !== w || e.snap.height !== h) { e.snap.width = w; e.snap.height = h; }
+  try { e.snap.getContext('2d').drawImage(el, 0, 0, w, h); e.snapOk = true; } catch { e.snapOk = false; }
+}
+/** Source à dessiner : la vidéo, ou sa dernière image connue pendant une recherche. */
+const frameSrc = (e) => (e.kind === 'video' && e.el.readyState < 2 && e.snapOk ? e.snap : e.el);
+
 function mediaSize(e) {
   const el = e.el;
-  if (e.kind === 'video') return el.readyState >= 2 ? [el.videoWidth, el.videoHeight] : null;
+  if (e.kind === 'video') return el.readyState >= 2 ? [el.videoWidth, el.videoHeight] : e.snapOk ? [el.videoWidth || e.snap.width, el.videoHeight || e.snap.height] : null;
   if (e.kind === 'image') return el.complete && el.naturalWidth ? [el.naturalWidth, el.naturalHeight] : null;
   return null;
 }
@@ -495,7 +510,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
     offCtx.clearRect(0, 0, ow, oh);
     offCtx.filter = cssFilter({ ...col, blur: 0 }, 0, S);
-    offCtx.drawImage(e.el, 0, 0, ow, oh);
+    offCtx.drawImage(frameSrc(e), 0, 0, ow, oh);
     offCtx.filter = 'none';
     if (needsPixels(c)) postProcess(offCtx, ow, oh, c, state.time);
     if (c.removeBg) {
@@ -513,7 +528,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.drawImage(off, x, y, dw, dh);
   } else {
     ctx2d.filter = cssFilter(col, blurExtra, S);
-    ctx2d.drawImage(e.el, x, y, dw, dh);
+    ctx2d.drawImage(frameSrc(e), x, y, dw, dh);
   }
   ctx2d.filter = 'none';
   return { x, y, w: dw, h: dh };
@@ -529,7 +544,7 @@ function drawBlurFill(c, e, alpha) {
   ctx2d.save();
   ctx2d.globalAlpha = alpha;
   ctx2d.filter = `blur(${Math.round(Math.min(W, H) * 0.035)}px) brightness(0.75)`;
-  ctx2d.drawImage(e.el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  ctx2d.drawImage(frameSrc(e), (W - dw) / 2, (H - dh) / 2, dw, dh);
   ctx2d.restore();
 }
 
