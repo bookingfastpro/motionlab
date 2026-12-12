@@ -342,11 +342,27 @@ function typeOf(file) {
   return null;
 }
 
-function once(el, ev) {
+// Attend un événement, avec une limite de temps : sur iOS, un lecteur vidéo peut ne jamais répondre
+// (trop de lecteurs actifs à la fois), et l'import restait alors bloqué sans rien afficher.
+function once(el, ev, ms = 20000) {
   return new Promise((res, rej) => {
-    el.addEventListener(ev, res, { once: true });
-    el.addEventListener('error', () => rej(new Error('Fichier illisible')), { once: true });
+    const t = setTimeout(() => rej(new Error('Délai dépassé')), ms);
+    el.addEventListener(ev, (e) => { clearTimeout(t); res(e); }, { once: true });
+    el.addEventListener('error', () => { clearTimeout(t); rej(new Error('Fichier illisible')); }, { once: true });
   });
+}
+
+/** Vrai si l'image dessinée est (presque) entièrement noire : signe d'une image pas encore décodée. */
+function looksBlack(g, cv) {
+  const d = g.getImageData(0, 0, cv.width, cv.height).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) { sum += d[i] + d[i + 1] + d[i + 2]; n++; }
+  return sum / (n * 3) < 4;
+}
+
+/** Libère le lecteur (et le décodeur matériel d'iOS) dès qu'on n'en a plus besoin. */
+function release(el) {
+  try { el.pause?.(); el.removeAttribute('src'); el.load?.(); } catch {}
 }
 
 async function probe(url, type) {
@@ -359,31 +375,57 @@ async function probe(url, type) {
   const el = document.createElement(type === 'video' ? 'video' : 'audio');
   el.preload = 'auto';
   el.muted = true;
+  el.playsInline = true;
   el.src = url;
-  await once(el, 'loadedmetadata');
-  let duration = el.duration;
-  if (!isFinite(duration)) {
-    // certains WebM n'annoncent pas leur durée : on force la lecture jusqu'au bout
-    el.currentTime = 1e9;
-    await once(el, 'seeked');
-    duration = el.duration;
-    el.currentTime = 0;
+  try {
+    await once(el, 'loadedmetadata');
+    let duration = el.duration;
+    if (!isFinite(duration)) {
+      // certains WebM n'annoncent pas leur durée : on force la lecture jusqu'au bout
+      el.currentTime = 1e9;
+      await once(el, 'seeked');
+      duration = el.duration;
+      el.currentTime = 0;
+    }
+    if (type === 'audio') return { duration, width: 0, height: 0, thumb: null };
+    const width = el.videoWidth, height = el.videoHeight;
+    // la vignette est un plus : si iOS ne la fournit pas à temps, on importe quand même la vidéo
+    let thumb = null;
+    try {
+      el.currentTime = Math.min(0.5, duration / 3);
+      await once(el, 'seeked', 8000);
+      if (el.readyState < 2) await once(el, 'loadeddata', 4000).catch(() => {});
+      const cv = document.createElement('canvas');
+      cv.height = 180;
+      cv.width = Math.round((width / height) * 180) || 320;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(el, 0, 0, cv.width, cv.height);
+      if (looksBlack(g, cv)) {
+        // iOS : aucune image décodée tant que la vidéo n'a pas été lancée. On la lance en muet un instant.
+        await el.play().catch(() => {});
+        await new Promise((r) => (el.requestVideoFrameCallback ? el.requestVideoFrameCallback(() => r()) : setTimeout(r, 250)));
+        await new Promise((r) => setTimeout(r, 60));
+        el.pause();
+        g.drawImage(el, 0, 0, cv.width, cv.height);
+      }
+      thumb = cv.toDataURL('image/jpeg', 0.7);
+    } catch (e) {
+      console.warn('Vignette indisponible', e);
+    }
+    return { duration, width, height, thumb };
+  } finally {
+    release(el);
   }
-  if (type === 'audio') return { duration, width: 0, height: 0, thumb: null };
-  el.currentTime = Math.min(0.5, duration / 3);
-  await once(el, 'seeked');
-  const cv = document.createElement('canvas');
-  cv.height = 180;
-  cv.width = Math.round((el.videoWidth / el.videoHeight) * 180) || 320;
-  cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height);
-  return { duration, width: el.videoWidth, height: el.videoHeight, thumb: cv.toDataURL('image/jpeg', 0.7) };
 }
 
 export async function importFiles(files) {
   const ids = [];
-  for (const file of files) {
+  const list = [...files].filter((f) => typeOf(f));
+  let n = 0;
+  for (const file of list) {
     const type = typeOf(file);
-    if (!type) continue;
+    n++;
+    if (list.length > 1) toast(`Import ${n} / ${list.length} : ${file.name}`, 'info', 2500);
     const url = URL.createObjectURL(file);
     try {
       const info = await probe(url, type);

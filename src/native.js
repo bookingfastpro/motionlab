@@ -3,6 +3,8 @@ import { Capacitor } from '@capacitor/core';
 
 export const isNative = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'ios', 'android' ou 'web'
+/** iPhone / iPad, dans l'app comme dans Safari (les iPad récents se présentent comme un Mac tactile). */
+export const isIOS = platform === 'ios' || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // Les plugins ne sont chargés que dans l'app : la version web reste légère.
 const lazy = (load) => { let p; return () => (p ||= load()); };
@@ -15,6 +17,8 @@ const awake = lazy(() => import('@capacitor-community/keep-awake'));
 /** Préparation au lancement : classes CSS, barre d'état, écran de démarrage. */
 export async function initNative() {
   document.documentElement.classList.add(`platform-${platform}`);
+  // iOS coupe le son de Web Audio en mode silencieux : on se déclare comme lecteur média
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (!isNative) return;
   document.documentElement.classList.add('native');
   // pas de zoom à deux doigts ni au double-tap dans l'app : l'interface est déjà adaptée à l'écran

@@ -1,5 +1,6 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit } from './state.js';
+import { isIOS } from './native.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
@@ -57,7 +58,7 @@ export function ensureAudio() {
     monitor.connect(audioCtx.destination);
     for (const e of els.values()) connect(e);
   }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); // iOS : « suspended » ou « interrupted »
   return audioCtx;
 }
 function connect(e) {
@@ -134,12 +135,28 @@ function getEl(clip) {
     el.playsInline = true;
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
+    if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
   e = { el, kind, mediaId: clip.mediaId };
   els.set(clip.id, e);
   connect(e);
   return e;
 }
+/**
+ * iOS ne décode aucune image d'une vidéo jamais lancée : la copier dans le canvas donne du noir.
+ * On la lance une fraction de seconde en muet pour obtenir une vraie image, puis on la remet en pause.
+ */
+function primeFrame(el) {
+  const wasMuted = el.muted;
+  el.muted = true;
+  el.play().then(() => {
+    if (!state.playing) el.pause();
+    el.muted = wasMuted;
+    sync();
+    requestDraw();
+  }).catch(() => { el.muted = wasMuted; });
+}
+
 function dispose(id) {
   const e = els.get(id);
   if (!e) return;
@@ -164,7 +181,7 @@ function sync() {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
     } else el.volume = Math.min(1, vol);
-    el.playbackRate = c.speed;
+    if (el.playbackRate !== c.speed) el.playbackRate = c.speed;
 
     if (isActive(c, t)) {
       // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
@@ -404,10 +421,32 @@ export function refresh() {
 }
 
 // ---------- transport ----------
+/**
+ * Position donnée par la vidéo (ou l'audio) en cours de lecture. Elle sert d'horloge :
+ * sur iPhone, un média démarre avec un temps de retard, et le forcer à rattraper une horloge
+ * séparée provoquait des sauts en boucle (lecture saccadée).
+ */
+function mediaClock(t) {
+  for (const c of state.clips) {
+    if (c.text != null || !isActive(c, t)) continue;
+    const e = els.get(c.id);
+    if (!e || e.kind === 'image') continue;
+    const el = e.el;
+    if (el.paused || el.seeking || el.readyState < 3) continue;
+    const mt = c.start + (el.currentTime - c.in) / c.speed;
+    if (mt >= c.start && mt < clipEnd(c)) return mt;
+  }
+  return null;
+}
+
 function loop() {
   if (!state.playing) return;
   const end = projectDuration();
-  state.time = playStartT + (performance.now() - playStartPerf) / 1000;
+  const now = performance.now();
+  let t = playStartT + (now - playStartPerf) / 1000;
+  const m = mediaClock(t);
+  if (m != null && Math.abs(m - t) > 0.04) { playStartT = m; playStartPerf = now; t = m; }
+  state.time = t;
   if (state.time >= end) {
     state.time = end;
     pause();

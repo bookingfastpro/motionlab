@@ -95,7 +95,7 @@ export function render() {
   }).join('');
 
   contentEl.style.width = width + 'px';
-  contentEl.innerHTML = `<div class="ruler" id="ruler">${ticks}</div>${rows}<div class="playhead" id="playhead"></div>`;
+  contentEl.innerHTML = `<div class="ruler" id="ruler">${ticks}</div>${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
   playheadEl = $('playhead');
   updatePlayhead();
   bind();
@@ -141,13 +141,37 @@ let lastSnap = null, lastBuzz = 0;
 
 function bind() {
   // règle : déplacer la tête de lecture (clic ou glisser)
-  const ruler = $('ruler');
-  ruler.onpointerdown = (e) => {
-    ruler.setPointerCapture(e.pointerId);
-    player.seek(timeFromEvent(e));
-    ruler.onpointermove = (ev) => player.seek(timeFromEvent(ev));
-    ruler.onpointerup = () => { ruler.onpointermove = null; };
+  // Au doigt (iOS), la règle et la poignée jaune ne doivent jamais faire défiler la timeline :
+  // touch-action: none en CSS, et défilement automatique quand on approche d'un bord.
+  const dragPlayhead = (el, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    if (state.playing) player.pause();
+    let lastX = e.clientX, raf = 0;
+    const seekAt = (x) => player.seek(timeFromEvent({ clientX: x }));
+    const edgeScroll = () => {
+      const r = scrollEl.getBoundingClientRect();
+      const edge = 36;
+      const v = lastX < r.left + edge ? -(r.left + edge - lastX) : lastX > r.right - edge ? lastX - (r.right - edge) : 0;
+      if (v) { scrollEl.scrollLeft += v * 0.35; seekAt(lastX); }
+      raf = requestAnimationFrame(edgeScroll);
+    };
+    seekAt(e.clientX);
+    playheadEl?.classList.add('dragging');
+    raf = requestAnimationFrame(edgeScroll);
+    el.onpointermove = (ev) => { lastX = ev.clientX; seekAt(ev.clientX); };
+    el.onpointerup = el.onpointercancel = () => {
+      el.onpointermove = el.onpointerup = el.onpointercancel = null;
+      cancelAnimationFrame(raf);
+      playheadEl?.classList.remove('dragging');
+      haptic('select');
+    };
   };
+  const ruler = $('ruler');
+  ruler.onpointerdown = (e) => dragPlayhead(ruler, e);
+  const grab = playheadEl?.querySelector('.ph-grab');
+  if (grab) grab.onpointerdown = (e) => dragPlayhead(grab, e);
 
   // clic sur une zone vide d'une piste : désélectionne et place le curseur
   contentEl.querySelectorAll('.track-row').forEach((row) => {

@@ -780,3 +780,16 @@ html.native input[type="text"], html.native input[type="search"], html.native in
 /* retour visuel au toucher, comme une app native */
 html.native button:active:not(:disabled) { transform: scale(.96); transition: transform .06s; }
 html.native .hide-native { display: none !important; }
+
+/* ---------- tête de lecture : déplaçable au doigt ---------- */
+.ruler { touch-action: none; }
+.playhead .ph-grab {
+  position: absolute; top: 0; left: -20px; width: 42px; height: 30px; pointer-events: auto; cursor: ew-resize; touch-action: none;
+}
+/* écran tactile : on peut aussi attraper la ligne jaune elle-même */
+@media (pointer: coarse) {
+  .playhead .ph-grab { height: 100%; }
+  .playhead .ph-grab::after { content: ""; position: absolute; inset: 30px 13px 0; }
+}
+.playhead.dragging::before { transform: scale(1.25); transform-origin: 50% 0; }
+.playhead::before { transition: transform .12s; }
