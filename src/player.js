@@ -110,8 +110,13 @@ export function ensureAudio() {
   if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); // iOS : « suspended » ou « interrupted »
   return audioCtx;
 }
+// iPhone / iPad : brancher une vidéo sur le moteur audio de la vue web donne du silence dans l'app.
+// Le son sort donc directement du lecteur. iOS ignore le volume d'une vidéo : on peut seulement la couper.
+// (L'export n'est pas concerné : son mixage est calculé à part, avec les volumes et les fondus exacts.)
+const DIRECT_AUDIO = isIOS;
+
 function connect(e) {
-  if (!audioCtx || e.kind === 'image' || e.gain) return;
+  if (DIRECT_AUDIO || !audioCtx || e.kind === 'image' || e.gain) return;
   e.el.volume = 1; // le volume est géré par le nœud de gain à partir d'ici
   e.src = audioCtx.createMediaElementSource(e.el);
   e.gain = audioCtx.createGain();
@@ -253,7 +258,12 @@ function sync() {
     if (e.gain) {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
-    } else el.volume = Math.min(1, vol);
+    } else {
+      if (!DIRECT_AUDIO) el.volume = Math.min(1, vol * previewVol);
+      // son direct : couper les clips muets, ceux qui ne jouent pas encore (préchauffage) et l'écoute à 0
+      const mute = vol < 0.02 || previewVol < 0.02;
+      if (el.muted !== mute) el.muted = mute;
+    }
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing)) e.activeSince = 0;
@@ -537,9 +547,10 @@ export function debugState() {
       src: String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
       ready: el.readyState, net: el.networkState, paused: el.paused, t: el.currentTime != null ? +el.currentTime.toFixed(2) : null,
       w: el.videoWidth || el.naturalWidth || 0, err: el.error ? el.error.code : null, proxy: m?.proxyState || (m?.previewUrl ? 'ok' : '-'),
+      sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), els: list };
+  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', els: list };
 }
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
