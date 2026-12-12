@@ -62,6 +62,7 @@ function thumbnail() {
 export async function saveNow() {
   if (!current.id) return;
   const now = Date.now();
+  if (deletedIds.has(current.id)) return; // projet supprimé : on ne le recrée pas
   const old = await tx('projects', 'readonly', (s) => req(s.get(current.id)));
   const rec = {
     id: current.id, name: current.name, template: current.template,
@@ -183,7 +184,14 @@ export async function renameProject(id, name) {
 }
 
 /** Supprime un projet et les fichiers médias que plus aucun projet n'utilise. */
+const deletedIds = new Set();
 export async function deleteProject(id) {
+  deletedIds.add(id);
+  // projet ouvert supprimé : il ne doit plus jamais être réenregistré (sinon il réapparaît à l'ouverture d'un autre)
+  if (current.id === id) {
+    clearTimeout(timer);
+    current.id = null;
+  }
   await tx('projects', 'readwrite', (s) => { s.delete(id); });
   const all = await tx('projects', 'readonly', (s) => req(s.getAll()));
   const used = new Set(all.flatMap((p) => p.data.media.map((m) => m.id)));

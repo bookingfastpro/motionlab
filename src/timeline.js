@@ -361,8 +361,16 @@ function bindPan() {
     if (!g.moved) {
       g.moved = true;
       clearTimeout(g.timer);
-      touching = true;
       if (state.playing) player.pause();
+      // clip déjà sélectionné : glisser le déplace directement (pas besoin d'appui long)
+      if (g.clipEl && g.clipEl.dataset.id === state.selectedId) {
+        g.dragging = true;
+        liftedId = g.clipEl.dataset.id;
+        haptic('light');
+        startDrag({ clientX: g.x0, clientY: g.y0, target: g.clipEl, preventDefault() {}, stopPropagation() {} }, g.clipEl);
+        return;
+      }
+      touching = true;
     }
     const now = performance.now();
     g.v = (e.clientX - g.lx) / Math.max(1, now - g.lt); // px/ms, pour l'élan
@@ -463,8 +471,12 @@ function startDrag(e, el) {
   const onUp = () => {
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
     if (changed) emit();
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  // iOS peut interrompre un geste (pointercancel) : on termine proprement le déplacement en cours
+  window.addEventListener('pointercancel', onUp);
 }

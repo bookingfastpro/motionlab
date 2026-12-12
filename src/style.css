@@ -894,3 +894,5 @@ body.tl-centered .ruler { cursor: grab; }
 @media (prefers-reduced-motion: reduce) { .vwave.loading { animation: none; } }
 @media (max-width: 900px) { .track-row.vsound, .tl-label.vsound { height: 26px; } }
 .media-item .opt.fail { color: #ffb4b4; }
+/* timeline : jamais de sélection de texte ni de menu d'appui long (iOS) */
+.tl-scroll, .tl-scroll * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

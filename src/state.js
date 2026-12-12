@@ -308,11 +308,24 @@ export function replaceMedia(c, mediaId) {
   emit();
 }
 
+/** Piste vidéo principale : la plus basse des pistes vidéo (celle où arrivent les médias). */
+export function mainVideoTrackId() {
+  const v = state.tracks.filter((t) => t.kind === 'video');
+  return v[v.length - 1]?.id;
+}
+
 export function deleteSelected() {
   const c = selectedClip();
   if (!c) return;
   checkpoint();
   state.clips = state.clips.filter((x) => x !== c);
+  // piste principale magnétique : les clips suivants reculent pour combler le vide (comme dans les apps de montage)
+  if (c.track === mainVideoTrackId()) {
+    const end = clipEnd(c), shift = end - c.start;
+    for (const x of state.clips) {
+      if (x.track === c.track && x.start >= end - 0.01) x.start = Math.max(0, x.start - shift);
+    }
+  }
   state.selectedId = null;
   emit();
 }
