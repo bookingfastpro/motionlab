@@ -220,7 +220,7 @@ $('scrim').onclick = () => closeSheet();
   slider.onchange = () => { localStorage.setItem(VOL_KEY, vol); };
   slider.ondblclick = () => { vol = 100; muted = false; apply(); localStorage.setItem(VOL_KEY, vol); };
   const box = muteBtn.closest('.pvol');
-  const compact = () => document.querySelector('.transport').clientWidth < 440;
+  const compact = () => getComputedStyle(box).getPropertyValue('--compact-volume').trim() === '1';
   document.addEventListener('pointerdown', (e) => { if (box.classList.contains('open') && !box.contains(e.target)) box.classList.remove('open'); }, true);
   muteBtn.onclick = () => {
     if (compact()) { box.classList.toggle('open'); return; } // place réduite : le bouton ouvre le slider flottant
@@ -531,11 +531,10 @@ function updateButtons() {
   $('dupBtn').disabled = !c;
   updateSplitButton();
   $('exportBtn').disabled = projectDuration() <= 0;
-  // on ne redessine l'icône que si l'état change : la remplacer à chaque image empêchait le clic d'être pris en compte
+  // Les deux icônes restent en place pendant la transition lecture/pause.
   const pb = $('playBtn');
   if (pb.dataset.state !== String(state.playing)) {
     pb.dataset.state = String(state.playing);
-    pb.innerHTML = icon(state.playing ? 'pause' : 'play');
     pb.title = state.playing ? 'Pause (Espace)' : 'Lecture (Espace)';
     pb.setAttribute('aria-label', state.playing ? 'Pause' : 'Lecture');
   }
@@ -550,6 +549,7 @@ function updateButtons() {
   document.body.classList.toggle('is-empty', empty);
   $('playBtn').disabled = projectDuration() <= 0;
   $('toStart').disabled = projectDuration() <= 0;
+  $('toLastFrame').disabled = projectDuration() <= 0;
 }
 function updateTimecode(positionOnly = false) {
   const el = $('timecode');
@@ -597,6 +597,10 @@ $('undo').onclick = undo;
 $('redo').onclick = redo;
 $('playBtn').onclick = player.toggle;
 $('toStart').onclick = () => player.seek(0);
+$('toLastFrame').onclick = () => {
+  player.pause();
+  player.seek(Math.max(0, projectDuration() - 0.001));
+};
 $('splitBtn').onclick = () => { haptic('medium'); splitSelected(); };
 $('deleteBtn').onclick = () => { haptic('medium'); deleteSelected(); };
 $('dupBtn').onclick = () => { const c = selectedClip(); if (c) { haptic('light'); pasteClip(c, clipEnd(c)); } };

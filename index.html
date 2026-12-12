@@ -31,9 +31,9 @@
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
       <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
-      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 5.8v12.4a1 1 0 0 0 1.5.86l10-6.2a1 1 0 0 0 0-1.72l-10-6.2a1 1 0 0 0-1.5.86z" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 6.5v11a.8.8 0 0 1-1.2.7l-8.5-5.5a.8.8 0 0 1 0-1.4l8.5-5.5a.8.8 0 0 1 1.2.7z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 5.6C6 3.9 7.7 3 9.2 3.9l10.5 6.4c1.4.8 1.4 2.6 0 3.4L9.2 20.1C7.7 21 6 20.1 6 18.4Z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></g></symbol>
+      <symbol id="i-start" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="3.5" y="4" width="3" height="16" rx="1.5"/><path d="M20 6.4c0-1.6-1.5-2.4-2.9-1.5l-8.6 5.6c-1.1.7-1.1 2.3 0 3l8.6 5.6c1.4.9 2.9.1 2.9-1.5Z"/></g></symbol>
       <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
       <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/></symbol>
@@ -239,9 +239,13 @@
       </div>
       <div class="transport">
         <span id="timecode" class="timecode"><b>00:00.00</b><span>00:00.00</span></span>
-        <div class="transport-btns">
-          <button id="toStart" class="icon-btn" title="Revenir au début (Début)"><svg><use href="#i-start"/></svg></button>
-          <button id="playBtn" class="play" title="Lecture (Espace)"><svg><use href="#i-play"/></svg></button>
+        <div class="transport-btns" role="group" aria-label="Commandes de lecture">
+          <button id="toStart" class="jump" aria-label="Revenir au début" title="Revenir au début (Début)"><svg aria-hidden="true"><use href="#i-start"/></svg></button>
+          <button id="playBtn" class="play" aria-label="Lecture" title="Lecture (Espace)">
+            <svg aria-hidden="true"><use href="#i-play"/></svg>
+            <svg aria-hidden="true"><use href="#i-pause"/></svg>
+          </button>
+          <button id="toLastFrame" class="jump" aria-label="Aller à la dernière image" title="Aller à la dernière image"><svg aria-hidden="true"><use href="#i-start"/></svg></button>
         </div>
         <span class="transport-right">
           <span class="pvol" title="Volume de l'aperçu (n'influence pas l'export)">
