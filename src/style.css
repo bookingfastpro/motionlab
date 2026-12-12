@@ -914,3 +914,10 @@ body.is-empty #videoLayer { visibility: hidden; }
   background: rgba(12, 12, 16, .75); color: #fff; font-size: 10px; font-weight: 600; pointer-events: none; white-space: nowrap; }
 .clip .prep .spin { width: 9px; height: 9px; border-width: 1.5px; }
 @media (prefers-reduced-motion: reduce) { .prep-note .spin, .clip .prep .spin { animation-duration: 2.4s; } }
+
+/* téléphone : modèles de texte et médias plus petits, à la taille des filtres (3 par ligne) */
+@media (max-width: 900px) {
+  .tpl-grid, .media-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+  .tpl-card span { font-size: 11px; }
+  .media-list .media-item .name, .media-list .media-item .meta { font-size: 11px; }
+}
