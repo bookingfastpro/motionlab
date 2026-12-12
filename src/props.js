@@ -2,7 +2,7 @@
 import { toast, icon } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
 import {
-  state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, setClipText, mediaOf,
+  state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf,
   extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip,
 } from './state.js';
 import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
@@ -641,6 +641,9 @@ export function renderProps() {
       const keepDur = c.trans && Math.abs((c.trans.dur ?? 0.5) - prevDef) > 0.01;
       c.trans = id === 'none' ? null : { type: id, dur: keepDur ? c.trans.dur : (TRANS[id].dur ?? 0.5) };
       emit();
+      // l'aperçu joue tout de suite le passage, pour voir la transition en direct
+      const d = c.trans ? Math.min(c.trans.dur, clipDuration(c)) : 0;
+      player.playRange(c.start - d - 0.7, c.start + 0.7);
     };
   });
 

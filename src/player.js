@@ -926,6 +926,14 @@ function loop() {
   // l'horloge ne recule jamais pendant la lecture : plus de petits retours en arrière visibles
   if (t < state.time && state.time - t < 0.25) { playStartT += state.time - t; t = state.time; }
   state.time = t;
+  if (stopAt != null && state.time >= stopAt) {
+    // fin d'un passage joué en aperçu (transition qu'on vient de choisir)
+    state.time = stopAt;
+    stopAt = null;
+    pause();
+    tickListeners.forEach((fn) => fn(true));
+    return;
+  }
   if (state.time >= end) {
     state.time = end;
     pause();
@@ -955,6 +963,7 @@ export function play() {
 }
 
 export function pause() {
+  stopAt = null;
   if (!state.playing) return;
   state.playing = false;
   lastLoopAt = 0;
@@ -968,7 +977,17 @@ export function pause() {
 
 export const toggle = () => (state.playing ? pause() : play());
 
+let stopAt = null;
+/** Joue le passage [a, b] puis s'arrête à b (aperçu d'une transition). */
+export function playRange(a, b) {
+  if (state.playing) pause();
+  seek(Math.max(0, a));
+  stopAt = Math.min(b, projectDuration());
+  play();
+}
+
 export function seek(t) {
+  if (!state.playing) stopAt = null;
   state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
   if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }
   sync();
