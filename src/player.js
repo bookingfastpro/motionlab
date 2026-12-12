@@ -187,6 +187,9 @@ function getEl(clip) {
     el.playsInline = true;
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
+    // « live » : la lecture a réellement démarré (sur iPhone, play() met un moment à produire des images)
+    el.addEventListener('playing', () => { const x = els.get(clip.id); if (x && x.el === el) x.live = true; });
+    for (const ev of ['pause', 'waiting', 'seeking', 'emptied']) el.addEventListener(ev, () => { const x = els.get(clip.id); if (x && x.el === el) x.live = false; });
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
   e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
@@ -218,6 +221,12 @@ function dispose(id) {
 }
 
 /** Met chaque média dans le bon état (lecture/pause, position) pour le temps courant. */
+// Préchauffage : sur iPhone, un lecteur vidéo met jusqu'à une seconde à démarrer. Le lecteur du clip suivant
+// démarre donc un peu avant son début, très lentement et sans son, puis passe à vitesse normale au raccord.
+const PREROLL = 0.8;      // secondes avant le début du clip
+const PREROLL_RATE = 0.1; // vitesse pendant le préchauffage (avance de 0,08 s au plus)
+const START_HOLD = 1200;  // ms : au plus, l'horloge attend qu'une vidéo qui vient de démarrer tourne vraiment
+
 function sync() {
   const t = state.time;
   const ids = new Set(state.clips.map((c) => c.id));
@@ -228,14 +237,20 @@ function sync() {
     const e = getEl(c);
     if (e.kind === 'image') continue;
     const el = e.el;
-    const vol = clipGain(c, t);
+    const active = isActive(c, t);
+    const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < PREROLL;
+    const vol = active ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
     if (e.gain) {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
     } else el.volume = Math.min(1, vol);
-    if (el.playbackRate !== c.speed) el.playbackRate = c.speed;
+    if (active && e.prerolling) e.prerolling = false; // raccord : on passe à vitesse normale
+    const rate = e.prerolling ? PREROLL_RATE : c.speed;
+    if (el.playbackRate !== rate) { try { el.playbackRate = rate; } catch { /* vitesse refusée : tant pis */ } }
+    if (!(active && state.playing)) e.activeSince = 0;
 
-    if (isActive(c, t)) {
+    if (active) {
+      if (state.playing && !e.activeSince) e.activeSince = performance.now();
       // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
       const target = mediaTimeAt(c, t) + (precise ? 0.0008 : 0);
       if (state.playing) {
@@ -249,7 +264,15 @@ function sync() {
         if (!el.paused) el.pause();
         if (Math.abs(el.currentTime - target) > (precise ? 0.002 : 0.02)) el.currentTime = target;
       }
+    } else if (preroll) {
+      if (!e.prerolling) {
+        e.prerolling = true;
+        if (Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
+        try { el.playbackRate = PREROLL_RATE; } catch { /* ignore */ }
+        el.play().catch(() => {});
+      }
     } else {
+      e.prerolling = false;
       if (!el.paused) el.pause();
       // pré-chargement (et première image pour les transitions) : le clip démarre bientôt
       if (t < c.start && c.start - t < 2.5 && Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
@@ -509,10 +532,30 @@ export function debugState() {
   return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), els: list };
 }
 
+/** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
+function waitingForMedia(now) {
+  for (const c of state.clips) {
+    if (c.text != null || !isActive(c, state.time)) continue;
+    const e = els.get(c.id);
+    if (!e || e.kind === 'image' || e.live) continue;
+    if (e.activeSince && now - e.activeSince < START_HOLD) return true;
+  }
+  return false;
+}
+
 function loop() {
   if (!state.playing) return;
   const end = projectDuration();
   const now = performance.now();
+  if (!precise && !exporting && waitingForMedia(now)) {
+    // l'image reste sur le début du clip au lieu de laisser filer le temps sur une image figée
+    playStartT = state.time;
+    playStartPerf = now;
+    sync();
+    draw();
+    raf = requestAnimationFrame(loop);
+    return;
+  }
   if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
   lastLoopAt = now;
   let t = playStartT + (now - playStartPerf) / 1000;
