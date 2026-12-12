@@ -1,0 +1,114 @@
+// Pont vers les fonctions natives d'iOS (app Capacitor). Dans un navigateur, tout retombe sur le comportement web.
+import { Capacitor } from '@capacitor/core';
+
+export const isNative = Capacitor.isNativePlatform();
+export const platform = Capacitor.getPlatform(); // 'ios', 'android' ou 'web'
+
+// Les plugins ne sont chargés que dans l'app : la version web reste légère.
+const lazy = (load) => { let p; return () => (p ||= load()); };
+const haptics = lazy(() => import('@capacitor/haptics'));
+const fs = lazy(() => import('@capacitor/filesystem'));
+const share = lazy(() => import('@capacitor/share'));
+const media = lazy(() => import('@capacitor-community/media'));
+const awake = lazy(() => import('@capacitor-community/keep-awake'));
+
+/** Préparation au lancement : classes CSS, barre d'état, écran de démarrage. */
+export async function initNative() {
+  document.documentElement.classList.add(`platform-${platform}`);
+  if (!isNative) return;
+  document.documentElement.classList.add('native');
+  // pas de zoom à deux doigts ni au double-tap dans l'app : l'interface est déjà adaptée à l'écran
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  try {
+    const { StatusBar, Style } = await import('@capacitor/status-bar');
+    await StatusBar.setStyle({ style: Style.Dark });
+  } catch {}
+  try {
+    const { Keyboard } = await import('@capacitor/keyboard');
+    Keyboard.setAccessoryBarVisible?.({ isVisible: true });
+  } catch {}
+  try {
+    const { SplashScreen } = await import('@capacitor/splash-screen');
+    requestAnimationFrame(() => SplashScreen.hide({ fadeOutDuration: 200 }));
+  } catch {}
+}
+
+/** Petite vibration : 'light' (aimantation, sélection), 'medium' (couper, supprimer), 'success', 'warning'. */
+export function haptic(kind = 'light') {
+  if (!isNative) return;
+  haptics().then(({ Haptics, ImpactStyle, NotificationType }) => {
+    if (kind === 'success') return Haptics.notification({ type: NotificationType.Success });
+    if (kind === 'warning') return Haptics.notification({ type: NotificationType.Warning });
+    if (kind === 'select') return Haptics.selectionChanged();
+    return Haptics.impact({ style: kind === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light });
+  }).catch(() => {});
+}
+
+/** Garde l'écran allumé (export, rendu long). */
+export function keepAwake(on) {
+  if (!isNative) return;
+  awake().then(({ KeepAwake }) => (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep())).catch(() => {});
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Écrit un fichier dans le cache de l'app par morceaux (évite de tout garder en double en mémoire). */
+async function writeCacheFile(blob, name, onProgress) {
+  const { Filesystem, Directory } = await fs();
+  const CHUNK = 3 * 1024 * 1024; // multiple de 3 : chaque morceau donne un base64 complet
+  await Filesystem.writeFile({ path: name, directory: Directory.Cache, data: '' });
+  for (let o = 0; o < blob.size; o += CHUNK) {
+    const data = await blobToBase64(blob.slice(o, o + CHUNK));
+    await Filesystem.appendFile({ path: name, directory: Directory.Cache, data });
+    onProgress?.(Math.min(1, (o + CHUNK) / blob.size));
+  }
+  const { uri } = await Filesystem.getUri({ path: name, directory: Directory.Cache });
+  return uri;
+}
+
+/**
+ * Livre un fichier produit par l'app.
+ * - Navigateur : téléchargement classique.
+ * - iOS : vidéo enregistrée dans Photos ; autre fichier ouvert dans la feuille Partager.
+ * Renvoie { savedToPhotos, uri } pour proposer ensuite « Partager ».
+ */
+export async function deliverFile(blob, name, { video = false, onProgress } = {}) {
+  if (!isNative) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return { savedToPhotos: false, url };
+  }
+  const uri = await writeCacheFile(blob, name, onProgress);
+  if (video) {
+    try {
+      const { Media } = await media();
+      await Media.saveVideo({ path: uri });
+      return { savedToPhotos: true, uri };
+    } catch (err) {
+      console.warn('Enregistrement dans Photos impossible', err);
+    }
+  }
+  await shareFile(uri, name);
+  return { savedToPhotos: false, uri };
+}
+
+/** Ouvre la feuille Partager d'iOS avec un fichier déjà écrit. */
+export async function shareFile(uri, title = 'MotionLab') {
+  const { Share } = await share();
+  try {
+    await Share.share({ title, files: [uri] });
+  } catch (err) {
+    if (!/cancel/i.test(String(err?.message))) throw err; // fermer la feuille n'est pas une erreur
+  }
+}

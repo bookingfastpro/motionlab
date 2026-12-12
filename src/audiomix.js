@@ -1,0 +1,108 @@
+// Mixage audio hors temps réel pour l'export : tous les sons du projet, avec volumes, fondus,
+// vitesse (sans changer la hauteur de la voix) et amélioration de la voix.
+import { state, mediaOf, clipType, clipEnd } from './state.js';
+
+export const SR = 48000;
+const decoded = new Map(); // mediaId -> AudioBuffer | null
+
+async function decodeStereo(media) {
+  if (decoded.has(media.id)) return decoded.get(media.id);
+  let buf = null;
+  try {
+    const data = await (await fetch(media.url)).arrayBuffer();
+    buf = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
+  } catch { buf = null; } // pas de piste son
+  decoded.set(media.id, buf);
+  return buf;
+}
+
+/**
+ * Change la durée d'un son sans changer sa hauteur (WSOLA) : utile pour les clips accélérés ou ralentis.
+ * `rate` > 1 = plus rapide.
+ */
+function timeStretch(channels, rate) {
+  const N = 1024, Hs = N / 2, Ha = Hs * rate, delta = 128;
+  const len = channels[0].length;
+  const outLen = Math.floor(len / rate);
+  const out = channels.map(() => new Float32Array(outLen + N));
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  const ref = channels[0];
+  let prev = 0;
+  for (let k = 0; k * Hs < outLen; k++) {
+    const nominal = Math.round(k * Ha);
+    let pos = Math.min(Math.max(0, nominal), Math.max(0, len - N));
+    if (k > 0) {
+      // on cherche, près de la position théorique, le morceau qui prolonge le mieux le précédent
+      const nat = prev + Hs;
+      let best = -Infinity;
+      for (let d = -delta; d <= delta; d += 4) {
+        const p = nominal + d;
+        if (p < 0 || p + N >= len || nat + N >= len) continue;
+        let c = 0;
+        for (let i = 0; i < N; i += 8) c += ref[p + i] * ref[nat + i];
+        if (c > best) { best = c; pos = p; }
+      }
+    }
+    const o = k * Hs;
+    for (let ch = 0; ch < channels.length; ch++) {
+      const src = channels[ch], dst = out[ch];
+      for (let i = 0; i < N && pos + i < len; i++) dst[o + i] += src[pos + i] * win[i];
+    }
+    prev = pos;
+  }
+  return out.map((a) => a.subarray(0, outLen));
+}
+
+/** Chaîne « Améliorer la voix » identique à celle de la lecture. */
+function enhanceChain(ctx, input) {
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = 0.7;
+  const mud = ctx.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = 300; mud.gain.value = -3; mud.Q.value = 1;
+  const pres = ctx.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3500; pres.gain.value = 4; pres.Q.value = 0.9;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 12000;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -26; comp.ratio.value = 3.5; comp.attack.value = 0.005; comp.release.value = 0.15; comp.knee.value = 8;
+  const makeup = ctx.createGain(); makeup.gain.value = 1.5;
+  input.connect(hp).connect(mud).connect(pres).connect(lp).connect(comp).connect(makeup);
+  return makeup;
+}
+
+/** Mixe tout le son du projet sur `duration` secondes. Retourne un AudioBuffer stéréo à 48 kHz (ou null si silence). */
+export async function mixProject(duration, onProgress) {
+  const clips = state.clips.filter((c) => {
+    const t = clipType(c);
+    return (t === 'video' || t === 'audio') && c.volume > 0;
+  });
+  if (!clips.length) return null;
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(duration * SR)), SR);
+  let any = false;
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i];
+    onProgress?.(i / clips.length);
+    const buf = await decodeStereo(mediaOf(c));
+    if (!buf) continue;
+    // extrait [in, out] du média, accéléré ou ralenti sans changer la hauteur
+    const a = Math.floor(c.in * SR), b = Math.min(buf.length, Math.ceil(c.out * SR));
+    if (b - a < 10) continue;
+    let chans = [0, 1].map((ch) => buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)).subarray(a, b));
+    if (Math.abs(c.speed - 1) > 0.01) chans = timeStretch(chans, c.speed);
+    const seg = ctx.createBuffer(2, chans[0].length, SR);
+    seg.copyToChannel(chans[0], 0);
+    seg.copyToChannel(chans[1], 1);
+    const src = ctx.createBufferSource();
+    src.buffer = seg;
+    const gain = ctx.createGain();
+    const start = c.start, end = clipEnd(c), vol = c.volume;
+    const g = gain.gain;
+    if (c.fadeIn > 0) { g.setValueAtTime(0, start); g.linearRampToValueAtTime(vol, Math.min(end, start + c.fadeIn)); }
+    else g.setValueAtTime(vol, start);
+    if (c.fadeOut > 0) { g.setValueAtTime(vol, Math.max(start, end - c.fadeOut)); g.linearRampToValueAtTime(0, end); }
+    const head = c.enhance ? enhanceChain(ctx, src) : src;
+    head.connect(gain).connect(ctx.destination);
+    src.start(start, 0, end - start);
+    any = true;
+  }
+  if (!any) return null;
+  onProgress?.(1);
+  return ctx.startRendering();
+}

@@ -1,0 +1,516 @@
+// Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
+import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit } from './state.js';
+import { drawText } from './text.js';
+import { personMask, loadSegmenter } from './vision.js';
+import { stabAt } from './quality.js';
+import { renderTransition } from './transitions.js';
+import { propsAt, animFx, transitionFx, colorOf, cssFilter, needsPixels, postProcess, maskPath, COLOR_DEF } from './effects.js';
+
+let canvas, ctx2d;
+let audioCtx = null;
+let monitor = null; // volume d'écoute de l'aperçu (n'affecte pas l'export)
+let previewVol = 1;
+let exportDest = null;
+const els = new Map(); // clipId -> { el, kind, gain?, mediaId }
+let raf = 0;
+let playStartT = 0;
+let playStartPerf = 0;
+let drawQueued = false;
+const tickListeners = new Set();
+let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), dans l'ordre de dessin
+let exporting = false;
+let precise = false; // export image par image : on cale chaque vidéo exactement
+export const setExporting = (v) => { exporting = v; draw(); };
+export const onTick = (fn) => tickListeners.add(fn);
+
+const ASPECTS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] };
+
+export function canvasSize(aspect, shortSide) {
+  const [w, h] = ASPECTS[aspect] || [9, 16];
+  const k = shortSide / Math.min(w, h);
+  // dimensions paires (obligatoire pour la plupart des encodeurs)
+  return [Math.round((w * k) / 2) * 2, Math.round((h * k) / 2) * 2];
+}
+
+export function init(c) {
+  canvas = c;
+  ctx2d = canvas.getContext('2d');
+  setResolution(720);
+}
+
+export function setResolution(shortSide) {
+  const [w, h] = canvasSize(state.aspect, shortSide);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  draw();
+}
+
+// ---------- audio ----------
+export function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    exportDest = audioCtx.createMediaStreamDestination();
+    monitor = audioCtx.createGain();
+    monitor.gain.value = previewVol;
+    monitor.connect(audioCtx.destination);
+    for (const e of els.values()) connect(e);
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function connect(e) {
+  if (!audioCtx || e.kind === 'image' || e.gain) return;
+  e.el.volume = 1; // le volume est géré par le nœud de gain à partir d'ici
+  e.src = audioCtx.createMediaElementSource(e.el);
+  e.gain = audioCtx.createGain();
+  e.enhanced = false;
+  e.src.connect(e.gain);
+  e.gain.connect(monitor);
+  e.gain.connect(exportDest);
+}
+
+/** Volume d'écoute de l'aperçu, de 0 à 1,5 : agit seulement sur les haut-parleurs, jamais sur l'export. */
+export function setPreviewVolume(v) {
+  previewVol = Math.max(0, Math.min(1.5, v));
+  if (monitor) monitor.gain.setTargetAtTime(previewVol, audioCtx.currentTime, 0.02);
+}
+
+/** « Améliorer la voix » : coupe les basses parasites, renforce la clarté, compresse un peu. */
+function setEnhance(e, on) {
+  if (!e.gain || e.enhanced === on) return;
+  e.src.disconnect();
+  if (on) {
+    if (!e.fx) {
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = 0.7;
+      const mud = audioCtx.createBiquadFilter();
+      mud.type = 'peaking'; mud.frequency.value = 300; mud.gain.value = -3; mud.Q.value = 1;
+      const pres = audioCtx.createBiquadFilter();
+      pres.type = 'peaking'; pres.frequency.value = 3500; pres.gain.value = 4; pres.Q.value = 0.9;
+      const lp = audioCtx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 12000;
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -26; comp.ratio.value = 3.5; comp.attack.value = 0.005; comp.release.value = 0.15; comp.knee.value = 8;
+      const makeup = audioCtx.createGain();
+      makeup.gain.value = 1.5;
+      hp.connect(mud).connect(pres).connect(lp).connect(comp).connect(makeup).connect(e.gain);
+      e.fx = hp;
+    }
+    e.src.connect(e.fx);
+  } else {
+    e.src.connect(e.gain);
+  }
+  e.enhanced = on;
+}
+
+/** Volume du clip à l'instant t, fondus compris. */
+function clipGain(c, t) {
+  let f = 1;
+  if (c.fadeIn > 0) f = Math.min(f, (t - c.start) / c.fadeIn);
+  if (c.fadeOut > 0) f = Math.min(f, (clipEnd(c) - t) / c.fadeOut);
+  return c.volume * Math.max(0, Math.min(1, f));
+}
+export const audioStream = () => (ensureAudio(), exportDest.stream);
+export const canvasEl = () => canvas;
+
+// ---------- éléments média ----------
+function getEl(clip) {
+  let e = els.get(clip.id);
+  const m = mediaOf(clip);
+  const kind = clip.audioOnly ? 'audio' : m.type;
+  if (e && e.mediaId === clip.mediaId && e.kind === kind) return e;
+  if (e) dispose(clip.id);
+  let el;
+  if (kind === 'image') {
+    el = new Image();
+    el.src = m.url;
+    el.onload = requestDraw;
+  } else {
+    el = document.createElement(kind === 'video' ? 'video' : 'audio');
+    el.src = m.url;
+    el.preload = 'auto';
+    el.playsInline = true;
+    el.addEventListener('seeked', requestDraw);
+    el.addEventListener('loadeddata', requestDraw);
+  }
+  e = { el, kind, mediaId: clip.mediaId };
+  els.set(clip.id, e);
+  connect(e);
+  return e;
+}
+function dispose(id) {
+  const e = els.get(id);
+  if (!e) return;
+  if (e.kind !== 'image') { e.el.pause(); e.el.removeAttribute('src'); e.el.load(); }
+  if (e.gain) e.gain.disconnect();
+  els.delete(id);
+}
+
+/** Met chaque média dans le bon état (lecture/pause, position) pour le temps courant. */
+function sync() {
+  const t = state.time;
+  const ids = new Set(state.clips.map((c) => c.id));
+  for (const id of [...els.keys()]) if (!ids.has(id)) dispose(id);
+
+  for (const c of state.clips) {
+    if (c.text != null) continue;
+    const e = getEl(c);
+    if (e.kind === 'image') continue;
+    const el = e.el;
+    const vol = clipGain(c, t);
+    if (e.gain) {
+      setEnhance(e, !!c.enhance);
+      e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
+    } else el.volume = Math.min(1, vol);
+    el.playbackRate = c.speed;
+
+    if (isActive(c, t)) {
+      // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
+      const target = mediaTimeAt(c, t) + (precise ? 0.0008 : 0);
+      if (state.playing) {
+        if (el.paused) {
+          if (Math.abs(el.currentTime - target) > 0.1) el.currentTime = target;
+          el.play().catch(() => {});
+        } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed) {
+          el.currentTime = target; // rattrapage si le média a dérivé
+        }
+      } else {
+        if (!el.paused) el.pause();
+        if (Math.abs(el.currentTime - target) > (precise ? 0.002 : 0.02)) el.currentTime = target;
+      }
+    } else {
+      if (!el.paused) el.pause();
+      // pré-chargement (et première image pour les transitions) : le clip démarre bientôt
+      if (t < c.start && c.start - t < 2.5 && Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
+    }
+  }
+}
+
+// ---------- rendu ----------
+let off = null, offCtx = null; // canvas de travail pour les traitements pixel (fond vert, température, vignette)
+
+function mediaSize(e) {
+  const el = e.el;
+  if (e.kind === 'video') return el.readyState >= 2 ? [el.videoWidth, el.videoHeight] : null;
+  if (e.kind === 'image') return el.complete && el.naturalWidth ? [el.naturalWidth, el.naturalHeight] : null;
+  return null;
+}
+
+/** Dessine l'image d'un média (sans transformation d'animation : elle est déjà appliquée au contexte). */
+function drawMediaFx(c, e, v, blurExtra) {
+  const size = mediaSize(e);
+  if (!size) return null;
+  const [w, h] = size;
+  const W = canvas.width, H = canvas.height, S = Math.min(W, H);
+  const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
+  const dw = w * fit, dh = h * fit;
+  const x = W / 2 + v.x * W - dw / 2;
+  const y = H / 2 + v.y * H - dh / 2;
+  const col = colorOf(c);
+  if (c.mask && c.mask !== 'none') { maskPath(ctx2d, c.mask, x, y, dw, dh); ctx2d.clip(); }
+  if (c.stab && e.kind === 'video') {
+    // stabilisation : on compense le tremblement et on agrandit un peu pour cacher les bords
+    const s = stabAt(c.stab, e.el.currentTime);
+    const z = c.stab.zoom || 1.08;
+    ctx2d.beginPath();
+    ctx2d.rect(x, y, dw, dh);
+    ctx2d.clip();
+    ctx2d.translate(x + dw / 2 + s.dx * dw * z, y + dh / 2 + s.dy * dh * z);
+    ctx2d.rotate(s.da);
+    ctx2d.scale(z, z);
+    ctx2d.translate(-(x + dw / 2), -(y + dh / 2));
+  }
+  if (needsPixels(c) || c.removeBg) {
+    const k = Math.min(1, 960 / Math.max(dw, dh));
+    const ow = Math.max(1, Math.round(dw * k)), oh = Math.max(1, Math.round(dh * k));
+    if (!off) { off = document.createElement('canvas'); offCtx = off.getContext('2d', { willReadFrequently: true }); }
+    if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
+    offCtx.clearRect(0, 0, ow, oh);
+    offCtx.filter = cssFilter({ ...col, blur: 0 }, 0, S);
+    offCtx.drawImage(e.el, 0, 0, ow, oh);
+    offCtx.filter = 'none';
+    if (needsPixels(c)) postProcess(offCtx, ow, oh, c, state.time);
+    if (c.removeBg) {
+      const key = `${c.id}:${e.kind === 'video' ? e.el.currentTime.toFixed(3) : 'img'}`;
+      const mask = personMask(e.el, w, h, key);
+      if (mask) {
+        offCtx.globalCompositeOperation = 'destination-in';
+        offCtx.drawImage(mask, 0, 0, ow, oh);
+        offCtx.globalCompositeOperation = 'source-over';
+      } else {
+        loadSegmenter(requestDraw).catch(() => {});
+      }
+    }
+    ctx2d.filter = cssFilter({ ...COLOR_DEF, blur: col.blur }, blurExtra, S);
+    ctx2d.drawImage(off, x, y, dw, dh);
+  } else {
+    ctx2d.filter = cssFilter(col, blurExtra, S);
+    ctx2d.drawImage(e.el, x, y, dw, dh);
+  }
+  ctx2d.filter = 'none';
+  return { x, y, w: dw, h: dh };
+}
+
+/** Arrière-plan flou : le même média agrandi et flouté derrière (utile pour une vidéo 16:9 en 9:16). */
+function drawBlurFill(c, e, alpha) {
+  const size = mediaSize(e);
+  if (!size) return;
+  const W = canvas.width, H = canvas.height;
+  const k = Math.max(W / size[0], H / size[1]) * 1.15;
+  const dw = size[0] * k, dh = size[1] * k;
+  ctx2d.save();
+  ctx2d.globalAlpha = alpha;
+  ctx2d.filter = `blur(${Math.round(Math.min(W, H) * 0.035)}px) brightness(0.75)`;
+  ctx2d.drawImage(e.el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  ctx2d.restore();
+}
+
+/**
+ * Dessine un clip visuel à l'instant t avec ses images clés, animations et un effet de transition `extra`.
+ * `frozen` : dessiné en dehors de sa plage (plan entrant d'une transition), sans animation d'entrée.
+ */
+function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
+  const W = canvas.width, H = canvas.height;
+  const v = propsAt(c, t);
+  let f = frozen ? animFx({ ...c, animIn: null }, t) : animFx(c, t);
+  if (extra) f = { alpha: f.alpha * extra.alpha, dx: f.dx + extra.dx, dy: f.dy + extra.dy, scale: f.scale * extra.scale, rot: f.rot + extra.rot, blur: f.blur + extra.blur };
+  const alpha = Math.max(0, Math.min(1, v.opacity * f.alpha));
+  if (alpha <= 0.001) return null;
+  const isText = c.text != null;
+  const e = isText ? null : getEl(c);
+  ctx2d.save();
+  if (clipIn) {
+    ctx2d.beginPath();
+    if (clipIn.kind === 'rect') ctx2d.rect(0, 0, W * clipIn.p, H);
+    else ctx2d.arc(W / 2, H / 2, Math.hypot(W, H) / 2 * clipIn.p, 0, Math.PI * 2);
+    ctx2d.clip();
+  }
+  if (!isText && c.bgFill === 'blur') drawBlurFill(c, e, alpha);
+  ctx2d.globalCompositeOperation = c.blend || 'source-over';
+  ctx2d.globalAlpha = alpha;
+  const cx = W / 2 + v.x * W, cy = H / 2 + v.y * H;
+  ctx2d.translate(f.dx * W, f.dy * H);
+  ctx2d.translate(cx, cy);
+  ctx2d.rotate(((v.rot + f.rot) * Math.PI) / 180);
+  ctx2d.scale(f.scale * (!isText && c.flip ? -1 : 1), f.scale);
+  ctx2d.translate(-cx, -cy);
+  let box;
+  if (isText) {
+    if (f.blur > 0) ctx2d.filter = `blur(${(f.blur * Math.min(W, H)) / 1000}px)`;
+    box = drawText(ctx2d, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, mediaTimeAt(c, t), W, H);
+  } else {
+    box = drawMediaFx(c, e, v, f.blur);
+  }
+  ctx2d.restore();
+  if (box) box = { ...box, x: box.x + f.dx * W, y: box.y + f.dy * H };
+  return box;
+}
+
+const clipLen = (c) => (c.out - c.in) / c.speed;
+// calques des transitions
+const layers = [];
+function layer(i, W, H) {
+  let c = layers[i];
+  if (!c) { c = document.createElement('canvas'); c.ctx = c.getContext('2d'); layers[i] = c; }
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  c.ctx.clearRect(0, 0, W, H);
+  return c;
+}
+/** Dessine dans un calque au lieu du canvas principal. */
+function onLayer(cv, fn) {
+  const prev = ctx2d;
+  ctx2d = cv.ctx;
+  try { return fn(); } finally { ctx2d = prev; }
+}
+
+/** Clip entrant avec transition qui commence pendant que `c` est à l'écran. */
+function incomingFor(c, trackClips, t) {
+  const end = clipEnd(c);
+  for (const n of trackClips) {
+    if (n === c || !n.trans || n.trans.type === 'none' || Math.abs(n.start - end) > 0.05) continue;
+    const d = Math.min(n.trans.dur, clipLen(c), clipLen(n));
+    if (t >= n.start - d && t < n.start) return { n, p: (t - (n.start - d)) / d };
+  }
+  return null;
+}
+
+export function draw() {
+  if (!ctx2d) return;
+  const W = canvas.width, H = canvas.height;
+  ctx2d.fillStyle = state.background;
+  ctx2d.fillRect(0, 0, W, H);
+  boxes = [];
+  const t = state.time;
+  const videoTracks = state.tracks.filter((tr) => tr.kind === 'video').reverse(); // du bas vers le haut
+  for (const tr of videoTracks) {
+    const trackClips = state.clips.filter((c) => c.track === tr.id);
+    const active = trackClips.filter((c) => isActive(c, t)).sort((a, b) => a.start - b.start);
+    for (const c of active) {
+      const inc = incomingFor(c, trackClips, t);
+      let box;
+      if (inc) {
+        // les deux plans sont rendus chacun dans un calque, puis la transition les mélange
+        const A = layer(0, W, H), B = layer(1, W, H);
+        box = onLayer(A, () => drawClip(c, t));
+        onLayer(B, () => drawClip(inc.n, inc.n.start, null, null, true));
+        ctx2d.save();
+        renderTransition(inc.n.trans.type, ctx2d, A, B, inc.p, W, H, t);
+        ctx2d.restore();
+      } else {
+        box = drawClip(c, t);
+      }
+      if (box) boxes.push({ id: c.id, ...box });
+    }
+  }
+  const sel = boxes.find((b) => b.id === state.selectedId);
+  if (sel && !exporting) {
+    const lw = Math.max(2, W / 400);
+    ctx2d.save();
+    ctx2d.strokeStyle = '#22d3c5';
+    ctx2d.lineWidth = lw;
+    ctx2d.setLineDash([lw * 4, lw * 3]);
+    ctx2d.strokeRect(sel.x, sel.y, sel.w, sel.h);
+    ctx2d.restore();
+  }
+}
+
+/** Clip visible le plus haut sous le point (coordonnées du canvas). */
+export function hitTest(x, y) {
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b.id;
+  }
+  return null;
+}
+
+function requestDraw() {
+  if (state.playing || drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; draw(); });
+}
+
+/** Vide tous les médias chargés (changement de projet). */
+export function resetAll() {
+  if (state.playing) pause();
+  for (const id of [...els.keys()]) dispose(id);
+}
+
+/** Après toute modification du projet. */
+export function refresh() {
+  sync();
+  draw();
+}
+
+// ---------- transport ----------
+function loop() {
+  if (!state.playing) return;
+  const end = projectDuration();
+  state.time = playStartT + (performance.now() - playStartPerf) / 1000;
+  if (state.time >= end) {
+    state.time = end;
+    pause();
+    tickListeners.forEach((fn) => fn(true));
+    return;
+  }
+  sync();
+  draw();
+  tickListeners.forEach((fn) => fn(false));
+  raf = requestAnimationFrame(loop);
+}
+
+export function play() {
+  if (state.playing) return;
+  const end = projectDuration();
+  if (end <= 0) return;
+  ensureAudio();
+  if (state.time >= end - 0.01) state.time = 0;
+  state.playing = true;
+  playStartT = state.time;
+  playStartPerf = performance.now();
+  sync();
+  emit('transport');
+  raf = requestAnimationFrame(loop);
+}
+
+export function pause() {
+  if (!state.playing) return;
+  state.playing = false;
+  cancelAnimationFrame(raf);
+  sync();
+  draw();
+  emit('transport');
+}
+
+export const toggle = () => (state.playing ? pause() : play());
+
+export function seek(t) {
+  state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
+  if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }
+  sync();
+  draw();
+  tickListeners.forEach((fn) => fn(false));
+}
+
+/** Attend que toutes les vidéos actives à l'instant t soient prêtes (utilisé avant l'export). */
+/**
+ * Dessine l'image exacte de l'instant t (pour l'export image par image) :
+ * cale chaque vidéo visible, attend qu'elle ait décodé l'image, puis dessine.
+ */
+export async function renderAt(t) {
+  precise = true;
+  state.time = t;
+  sync();
+  const waits = [];
+  for (const c of state.clips) {
+    if (c.text != null) continue;
+    const e = els.get(c.id);
+    if (!e || e.kind !== 'video') continue;
+    const near = isActive(c, t) || (t < c.start && c.start - t < 2.5);
+    if (!near) continue;
+    const el = e.el;
+    if (el.seeking) {
+      // « seeked » arrive parfois avant que la nouvelle image soit décodée : on vérifie l'horodatage de l'image disponible
+      waits.push(new Promise((r) => el.addEventListener('seeked', r, { once: true })).then(() => frameAt(el, el.currentTime)));
+    } else if (el.readyState < 2) {
+      waits.push(new Promise((r) => el.addEventListener('loadeddata', r, { once: true })));
+    }
+  }
+  if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 3000))]);
+  draw();
+}
+export const endPrecise = () => { precise = false; };
+
+/** Attend que l'image affichable de la vidéo soit celle de l'instant `t` (max ~0,4 s). */
+async function frameAt(el, t) {
+  if (typeof VideoFrame === 'undefined') return;
+  let last = null, stable = 0;
+  for (let i = 0; i < 80; i++) {
+    let ts = null, dur = null;
+    try { const f = new VideoFrame(el); ts = f.timestamp / 1e6; dur = f.duration ? f.duration / 1e6 : null; f.close(); } catch { /* pas encore prête */ }
+    if (ts != null) {
+      // l'image doit couvrir exactement l'instant t : début ≤ t < fin
+      if (dur && ts <= t + 0.0005 && t < ts + dur - 0.0002) return;
+      // durée inconnue : on accepte une image proche, ou stable depuis quelques essais
+      if (!dur && ts <= t + 0.0005 && t - ts < 0.012) return;
+      stable = ts === last ? stable + 1 : 0;
+      last = ts;
+      if (!dur && stable >= 6) return;
+    }
+    await new Promise((r) => setTimeout(r, 4));
+  }
+}
+
+
+export async function waitReady(timeoutMs = 4000) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < timeoutMs) {
+    const pending = state.clips.filter((c) => c.text == null && isActive(c, state.time)).map((c) => els.get(c.id))
+      .filter((e) => e && e.kind !== 'image' && (e.el.readyState < 3 || e.el.seeking));
+    if (!pending.length) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+export { clipEnd };

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#17161d" />
+  <meta name="application-name" content="MotionLab" />
+  <meta name="apple-mobile-web-app-title" content="MotionLab" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>MotionLab — montage vidéo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Anton&family=Bangers&family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,800;1,400;1,800&family=Permanent+Marker&family=Poppins:ital,wght@0,400;0,600;0,800;1,400;1,800&family=Archivo+Black&family=Playfair+Display:ital,wght@0,700;1,700&family=Cinzel:wght@700&family=DM+Serif+Display&family=Syne:wght@800&family=Unbounded:wght@800&family=Bowlby+One&family=Monoton&family=Righteous&family=Pacifico&family=Orbitron:wght@900&family=Press+Start+2P&family=Abril+Fatface&family=Shrikhand&family=Fredoka:wght@600;700&family=Bungee&family=Caveat:wght@700&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@700&family=Oswald:wght@600&display=swap" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- Icônes -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-4.5-4.5L8 20"/></symbol>
+      <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+      <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h3M13 12h4M7 15.5h6M15.5 15.5H17"/></symbol>
+      <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V6.5l10-2.5v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7z"/><path d="M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+      <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8.2 8.4L20 17.5M8.2 15.6L20 6.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 5.8v12.4a1 1 0 0 0 1.5.86l10-6.2a1 1 0 0 0 0-1.72l-10-6.2a1 1 0 0 0-1.5.86z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 6.5v11a.8.8 0 0 1-1.2.7l-8.5-5.5a.8.8 0 0 1 0-1.4l8.5-5.5a.8.8 0 0 1 1.2.7z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4M8.5 11h5M11 8.5v5"/></symbol>
+      <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4M8.5 11h5"/></symbol>
+      <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+      <symbol id="i-layer-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><circle cx="9" cy="9.5" r="5.5"/><circle cx="15" cy="9.5" r="5.5"/><circle cx="12" cy="14.5" r="5.5"/></symbol>
+      <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></symbol>
+      <symbol id="i-anim" viewBox="0 0 24 24"><circle cx="15" cy="12" r="5"/><path d="M3 9h5M2 12h6M3 15h5"/></symbol>
+      <symbol id="i-trans" viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="12" rx="2"/><rect x="11" y="6" width="10" height="12" rx="2" opacity=".55"/></symbol>
+      <symbol id="i-fx" viewBox="0 0 24 24"><path d="M4 20l11-11M13 5l1-2 1 2 2 1-2 1-1 2-1-2-2-1zM18 11l.6-1.2L19.8 9l-1.2-.6L18 7l-.6 1.4-1.4.6 1.4.8z"/><path d="M15 9l-1-1"/></symbol>
+      <symbol id="i-hd" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M7 9v6M11 9v6M7 12h4M14 9v6h1.5a3 3 0 0 0 0-6z"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 5v5h5"/><path d="M5.5 15a7 7 0 1 0 1.2-7.3L4 10"/></symbol>
+      <symbol id="i-al-left" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></symbol>
+      <symbol id="i-al-center" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></symbol>
+      <symbol id="i-al-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
+      <symbol id="i-diamond" viewBox="0 0 24 24"><path d="M12 3l9 9-9 9-9-9z"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-vol-off" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></symbol>
+      <symbol id="i-vol-low" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/></symbol>
+      <symbol id="i-vol-mid" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+      <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="topbar">
+    <a class="brand" title="MotionLab" aria-label="MotionLab"><img src="/icon.svg" alt="" width="30" height="30" /><span>Motion<b>Lab</b></span></a>
+    <div class="project">
+      <button id="projectsBtn" class="icon-btn" title="Mes projets"><svg><use href="#i-folder"/></svg></button>
+      <input id="projectName" class="project-name" value="Projet sans titre" aria-label="Nom du projet" spellcheck="false" />
+      <span id="saveState" class="save-state" title="Sauvegarde automatique dans ce navigateur">Enregistré</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="top-actions">
+      <button id="projSettingsBtn" class="icon-btn" title="Réglages du projet (format, fond)" aria-haspopup="dialog"><svg><use href="#i-gear"/></svg></button>
+      <button id="helpBtn" class="icon-btn hide-sm" title="Raccourcis clavier (?)"><svg><use href="#i-keys"/></svg></button>
+      <button id="undo" class="icon-btn" title="Annuler (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+      <button id="redo" class="icon-btn" title="Rétablir (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
+      <button id="exportBtn" class="btn-export"><svg><use href="#i-export"/></svg><span>Exporter</span></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="rail" aria-label="Outils">
+      <button data-tool="media" class="active"><svg><use href="#i-media"/></svg><span>Médias</span></button>
+      <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
+      <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
+      <button data-tool="audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
+      <button data-tool="filters"><svg><use href="#i-filter"/></svg><span>Filtres</span></button>
+      <button data-tool="props" class="mobile-only"><svg><use href="#i-sliders"/></svg><span>Réglages</span></button>
+    </nav>
+
+    <section class="drawer" id="drawer">
+      <!-- Médias -->
+      <div class="tool-panel" data-panel="media">
+        <h2 class="panel-h">Médias</h2>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*" hidden />
+          <svg><use href="#i-upload"/></svg>
+          <strong>Importer des fichiers</strong>
+          <span>ou glisse-les ici : vidéos, photos, musiques</span>
+        </label>
+        <div id="mediaList" class="media-list"></div>
+        <p class="hint" id="mediaHint" hidden>Glisse un média sur la timeline, ou clique sur + pour l'ajouter à la fin.</p>
+      </div>
+
+      <!-- Texte -->
+      <div class="tool-panel" data-panel="text" hidden>
+        <h2 class="panel-h">Texte</h2>
+        <button id="addTextBtn" class="btn-wide"><svg><use href="#i-plus"/></svg>Ajouter un texte simple</button>
+        <p class="hint">Ou choisis un modèle : il s'ajoute au curseur de lecture. Survole-le pour voir son animation.</p>
+        <div class="cat-chips" id="textCats"></div>
+        <div id="textStyles"></div>
+      </div>
+
+      <!-- Sous-titres -->
+      <div class="tool-panel" data-panel="captions" hidden>
+        <h2 class="panel-h">Sous-titres automatiques</h2>
+        <p class="lead">MotionLab écoute la voix de ta vidéo et écrit les sous-titres, calés mot par mot. Tout se passe dans ton navigateur.</p>
+        <div class="form">
+          <label>Voix à transcrire
+            <select id="capSource">
+              <option value="video" selected>Le son des clips vidéo</option>
+              <option value="audio">Les pistes audio (voix off)</option>
+              <option value="all">Tout</option>
+            </select>
+          </label>
+          <label>Langue
+            <select id="capLang">
+              <option value="french" selected>Français</option>
+              <option value="english">Anglais</option>
+              <option value="spanish">Espagnol</option>
+              <option value="arabic">Arabe</option>
+              <option value="portuguese">Portugais</option>
+              <option value="german">Allemand</option>
+              <option value="italian">Italien</option>
+              <option value="">Détection auto</option>
+            </select>
+          </label>
+          <label>Précision
+            <select id="capModel">
+              <option value="onnx-community/whisper-tiny_timestamped">Rapide (40 Mo à télécharger)</option>
+              <option value="onnx-community/whisper-base_timestamped" selected>Équilibrée (80 Mo)</option>
+              <option value="onnx-community/whisper-small_timestamped">Précise (250 Mo, plus lente)</option>
+            </select>
+          </label>
+          <div class="two">
+            <label>Style<select id="capStyle"></select></label>
+            <label>Mots à l'écran<input type="number" id="capWords" min="1" max="12" value="3" /></label>
+          </div>
+        </div>
+        <button id="capStart" class="btn-primary btn-wide"><svg><use href="#i-spark"/></svg>Générer les sous-titres</button>
+        <div class="progress"><div id="capBar"></div></div>
+        <p id="capStatus" class="status"></p>
+      </div>
+
+      <!-- Filtres -->
+      <div class="tool-panel" data-panel="filters" hidden>
+        <h2 class="panel-h">Filtres</h2>
+        <p class="hint" id="filterTarget"></p>
+        <div class="filter-amount" id="filterAmountRow" hidden>
+          <div class="prop"><label><span>Intensité</span><span id="filterAmountVal">100 %</span></label>
+            <input type="range" id="filterAmount" min="0" max="100" step="1" value="100" /></div>
+          <div class="row">
+            <button id="filterAll" class="chip-btn">Appliquer à tous les clips</button>
+            <button id="filterRemove" class="chip-btn">Retirer le filtre</button>
+          </div>
+        </div>
+        <div class="cat-chips" id="filterCats"></div>
+        <div id="filterGrid"></div>
+      </div>
+
+      <!-- Audio -->
+      <div class="tool-panel" data-panel="audio" hidden>
+        <h2 class="panel-h">Audio</h2>
+        <label class="tile">
+          <input type="file" id="musicInput" accept="audio/*" hidden />
+          <span class="tile-icon"><svg><use href="#i-audio"/></svg></span>
+          <span><strong>Ajouter une musique</strong><small>Importe un fichier audio, il se place au curseur.</small></span>
+        </label>
+        <button class="tile" id="voiceBtn">
+          <span class="tile-icon rec"><svg><use href="#i-mic"/></svg></span>
+          <span><strong id="voiceLabel">Enregistrer une voix off</strong><small>La vidéo défile pendant que tu parles. Mets un casque.</small></span>
+        </button>
+        <h3 class="sub-h">Voix IA</h3>
+        <p class="hint">Écris un texte, MotionLab le lit à voix haute.</p>
+        <textarea id="ttsText" rows="4" placeholder="Ce que la voix doit dire…"></textarea>
+        <div class="two">
+          <label>Langue<select id="ttsLang"><option value="fr" selected>Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option></select></label>
+          <label>Débit<select id="ttsSpeed"><option value="0.9">Lent</option><option value="1" selected>Normal</option><option value="1.15">Rapide</option><option value="1.3">Très rapide</option></select></label>
+        </div>
+        <button id="ttsGen" class="btn-wide"><svg><use href="#i-voice"/></svg>Générer la voix</button>
+        <div class="progress"><div id="ttsBar"></div></div>
+        <p id="ttsStatus" class="status"></p>
+        <audio id="ttsAudio" controls hidden></audio>
+        <button id="ttsAdd" class="btn-primary btn-wide" disabled>Ajouter à la timeline</button>
+      </div>
+    </section>
+
+    <section class="viewer">
+      <div class="stage" id="stage">
+        <canvas id="canvas"></canvas>
+        <div class="stage-empty" id="stageEmpty" hidden>
+          <svg><use href="#i-layer-video"/></svg>
+          <h2>Commence ton montage</h2>
+          <p>Importe une vidéo ou des photos, elles apparaîtront ici.</p>
+          <label class="btn-primary"><input type="file" id="fileInput2" multiple accept="video/*,image/*,audio/*" hidden />Importer des fichiers</label>
+        </div>
+      </div>
+      <div class="transport">
+        <span id="timecode" class="timecode"><b>00:00.00</b><span>00:00.00</span></span>
+        <div class="transport-btns">
+          <button id="toStart" class="icon-btn" title="Revenir au début (Début)"><svg><use href="#i-start"/></svg></button>
+          <button id="playBtn" class="play" title="Lecture (Espace)"><svg><use href="#i-play"/></svg></button>
+        </div>
+        <span class="transport-right">
+          <span class="pvol" title="Volume de l'aperçu (n'influence pas l'export)">
+            <button id="pvolMute" class="icon-btn" aria-label="Couper le son de l'aperçu"><svg><use href="#i-vol-mid"/></svg></button>
+            <input id="pvolSlider" type="range" min="0" max="150" step="1" value="100" aria-label="Volume de l'aperçu" />
+            <span id="pvolVal" class="pvol-val">100</span>
+          </span>
+        </span>
+      </div>
+    </section>
+
+    <aside class="inspector props" id="inspector">
+      <div id="propsBody"></div>
+    </aside>
+  </main>
+
+  <section class="timeline">
+    <div class="tl-toolbar">
+      <div class="tool-group">
+        <button id="splitBtn" class="icon-btn" title="Couper au curseur (S)"><svg><use href="#i-cut"/></svg></button>
+        <button id="dupBtn" class="icon-btn" title="Dupliquer (Ctrl+D)"><svg><use href="#i-copy"/></svg></button>
+        <button id="deleteBtn" class="icon-btn" title="Supprimer (Suppr)"><svg><use href="#i-trash"/></svg></button>
+      </div>
+      <div class="tool-group">
+        <button id="addVideoTrack" class="chip-btn" title="Ajouter une piste vidéo"><svg><use href="#i-plus"/></svg>Piste vidéo</button>
+        <button id="addAudioTrack" class="chip-btn" title="Ajouter une piste audio"><svg><use href="#i-plus"/></svg>Piste audio</button>
+      </div>
+      <div class="spacer"></div>
+      <div class="tool-group zoom">
+        <button id="zoomOut" class="icon-btn" title="Dézoomer (−)"><svg><use href="#i-zoom-out"/></svg></button>
+        <input type="range" id="zoom" min="10" max="300" value="60" aria-label="Zoom de la timeline" />
+        <button id="zoomIn" class="icon-btn" title="Zoomer (+)"><svg><use href="#i-zoom-in"/></svg></button>
+      </div>
+    </div>
+    <div class="tl-body">
+      <div class="tl-labels" id="tlLabels"></div>
+      <div class="tl-scroll" id="tlScroll">
+        <div class="tl-content" id="tlContent"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal" id="exportModal" hidden>
+    <div class="modal-box export-box">
+      <div class="modal-head">
+        <h2>Exporter la vidéo</h2>
+      </div>
+      <div id="exportOptions">
+        <div class="ctl"><div class="ctl-label">Résolution</div><div class="seg" id="expRes"></div></div>
+        <div class="ctl"><div class="ctl-label">Images par seconde</div><div class="seg" id="expFps"></div></div>
+        <div class="ctl ctl-range">
+          <div class="ctl-head"><span class="ctl-label">Débit</span>
+            <button class="chip-btn" id="expRec"></button>
+            <label class="num"><input type="number" class="num-in" id="expRateVal" min="5" max="100" step="1" /><span>Mb/s</span></label></div>
+          <input type="range" class="slider" id="expRate" min="5" max="100" step="1" aria-label="Débit en mégabits par seconde" />
+          <div class="rate-scale"><span>5 · plus léger</span><span>100 · qualité maximale</span></div>
+        </div>
+        <div class="exp-info" id="expInfo"></div>
+        <p class="hint" id="expNote" hidden></p>
+      </div>
+      <div id="exportProgress" hidden>
+        <div class="progress big"><div id="exportBar"></div></div>
+      </div>
+      <p id="exportStatus" class="status"></p>
+      <div class="modal-actions">
+        <button id="exportShare" hidden><svg><use href="#i-share"/></svg>Partager</button>
+        <button id="exportCancel">Fermer</button>
+        <button id="exportStart" class="btn-primary">Lancer l'export</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="projectsModal" hidden>
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h2>Mes projets</h2>
+        <button id="projClose" class="icon-btn" title="Fermer"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="row">
+        <button id="projNew" class="btn-primary"><svg><use href="#i-plus"/></svg>Nouveau projet</button>
+        <button id="projSaveTpl">Enregistrer comme modèle</button>
+        <button id="projExport">Exporter ce projet (.motionlab)</button>
+        <label class="btn-like">Importer un projet<input type="file" id="projImport" accept=".motionlab,.studio" hidden /></label>
+      </div>
+      <p class="hint">Tes projets sont enregistrés automatiquement dans ce navigateur. Pour les ouvrir sur un autre appareil, exporte le fichier .motionlab et importe-le là-bas. <span id="storageUse"></span></p>
+      <div id="projList" class="proj-grid"></div>
+      <h3 class="sub-h">Modèles</h3>
+      <div id="tplList" class="proj-grid"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="helpModal" hidden>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2>Raccourcis clavier</h2>
+        <button id="helpClose" class="icon-btn" title="Fermer"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <table class="keys">
+        <tr><td><kbd>Espace</kbd></td><td>Lecture ou pause</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Image précédente ou suivante (avec Maj : une seconde)</td></tr>
+        <tr><td><kbd>Début</kbd> <kbd>Fin</kbd></td><td>Aller au début ou à la fin</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Couper au curseur</td></tr>
+        <tr><td><kbd>T</kbd></td><td>Ajouter un texte</td></tr>
+        <tr><td><kbd>Suppr</kbd></td><td>Supprimer le clip</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>V</kbd></td><td>Copier, puis coller au curseur</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>D</kbd></td><td>Dupliquer le clip</td></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Y</kbd></td><td>Annuler ou rétablir</td></tr>
+        <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>Zoomer la timeline</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="popover" id="projPopover" hidden role="dialog" aria-label="Réglages du projet">
+    <div class="pop-head"><strong>Réglages du projet</strong><button class="icon-btn" id="projPopClose" title="Fermer"><svg><use href="#i-close"/></svg></button></div>
+    <div class="proj-settings"></div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="drop-overlay" id="dropOverlay" hidden><div><svg><use href="#i-upload"/></svg>Dépose tes fichiers pour les importer</div></div>
+  <div class="scrim" id="scrim"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

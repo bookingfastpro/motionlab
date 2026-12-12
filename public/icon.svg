@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="116" fill="#212029"/>
+  <!-- traits de vitesse -->
+  <g stroke="#ffd54a" stroke-width="22" stroke-linecap="round" opacity=".9">
+    <path d="M78 300h70"/><path d="M58 352h82"/><path d="M92 404h52"/>
+  </g>
+  <!-- flacon -->
+  <path d="M222 96h96M236 96v104L152 360a38 38 0 0 0 34 56h168a38 38 0 0 0 34-56L304 200V96"
+        fill="none" stroke="#ecebf2" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- liquide -->
+  <path d="M174 330h192l24 46a22 22 0 0 1-20 32H170a22 22 0 0 1-20-32z" fill="#ffd54a"/>
+  <!-- bouton lecture -->
+  <path d="M252 346v46a4 4 0 0 0 6 3.4l38-23a4 4 0 0 0 0-6.8l-38-23a4 4 0 0 0-6 3.4z" fill="#241d05"/>
+  <!-- bulles -->
+  <circle cx="286" cy="282" r="14" fill="#ffd54a"/>
+  <circle cx="258" cy="236" r="9" fill="#ffd54a" opacity=".85"/>
+</svg>

@@ -1,0 +1,247 @@
+// Sauvegarde des projets dans le navigateur (IndexedDB) : projets, modèles et fichiers médias.
+import { deliverFile } from './native.js';
+import { toast } from './ui.js';
+import { state, newId, emit, resetHistory, setMediaHook, getHistory, setHistory } from './state.js';
+
+const DB_NAME = 'studio';
+let dbp = null;
+function db() {
+  dbp ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      d.createObjectStore('projects', { keyPath: 'id' });
+      d.createObjectStore('blobs', { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    let result;
+    Promise.resolve(fn(s)).then((r) => { result = r; });
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Stockage du navigateur indisponible ou plein'));
+  });
+}
+const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+// ---------- fichiers médias ----------
+export const saveBlob = (id, blob) => tx('blobs', 'readwrite', (s) => { s.put({ id, blob }); });
+export const getBlob = (id) => tx('blobs', 'readonly', (s) => req(s.get(id))).then((r) => r?.blob || null);
+setMediaHook((media, file) => saveBlob(media.id, file).catch((e) => console.warn('Média non sauvegardé', e)));
+
+// ---------- projet courant ----------
+export const current = { id: null, name: 'Projet sans titre', template: false };
+const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips'];
+
+function serialize() {
+  const data = Object.fromEntries(PROJECT_FIELDS.map((k) => [k, state[k]]));
+  data.media = state.media.map(({ url, ...m }) => ({ ...m, duration: isFinite(m.duration) ? m.duration : null }));
+  data.pps = state.pps;
+  return JSON.parse(JSON.stringify(data));
+}
+
+function thumbnail() {
+  const src = document.getElementById('canvas');
+  if (!src || !src.width) return null;
+  const c = document.createElement('canvas');
+  const k = 160 / Math.max(src.width, src.height);
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+
+export async function saveNow() {
+  if (!current.id) return;
+  const now = Date.now();
+  const old = await tx('projects', 'readonly', (s) => req(s.get(current.id)));
+  const rec = {
+    id: current.id, name: current.name, template: current.template,
+    createdAt: old?.createdAt || now, updatedAt: now, thumb: thumbnail(), data: serialize(),
+  };
+  await tx('projects', 'readwrite', (s) => { s.put(rec); });
+  localStorage.setItem('studio.last', current.id);
+  saveHistory();
+  setSaved(true);
+}
+
+let timer = null;
+let savedListener = null;
+export const onSaved = (fn) => { savedListener = fn; };
+function setSaved(v) { savedListener?.(v); }
+/** Sauvegarde automatique, une seconde après la dernière modification. */
+export function scheduleSave() {
+  setSaved(false);
+  clearTimeout(timer);
+  timer = setTimeout(() => saveNow().catch((e) => { console.error(e); toast(`Sauvegarde impossible : ${e.message}`, 'error'); }), 1000);
+}
+
+// ---------- liste des projets ----------
+export const listProjects = () => tx('projects', 'readonly', (s) => req(s.getAll()))
+  .then((all) => all.map(({ data, ...meta }) => ({ ...meta, clips: data.clips.length, duration: data.clips.reduce((m, c) => Math.max(m, c.start + (c.out - c.in) / c.speed), 0) }))
+    .sort((a, b) => b.updatedAt - a.updatedAt));
+
+let resetPlayer = () => {};
+export const setPlayerReset = (fn) => { resetPlayer = fn; };
+
+/** Charge les données d'un projet dans l'éditeur (médias recréés depuis le stockage). */
+async function applyData(data) {
+  for (const m of state.media) URL.revokeObjectURL(m.url);
+  resetPlayer();
+  const media = [];
+  for (const m of data.media) {
+    const blob = await getBlob(m.id);
+    const url = blob ? URL.createObjectURL(blob) : '';
+    // la miniature d'une photo est son adresse temporaire : on la recrée avec le fichier
+    media.push({ ...m, duration: m.duration ?? Infinity, url, thumb: m.type === 'image' ? url : m.thumb, missing: !blob });
+  }
+  // ancien ajustement auto (écrit dans l'onglet Couleur) : on le range dans son propre réglage
+  for (const c of data.clips) {
+    if (c.quality?.wb && !c.quality.auto) {
+      const col = c.color || {};
+      c.quality.auto = { on: true, amount: 100, brightness: col.brightness || 0, contrast: col.contrast || 0, saturation: col.saturation || 0, wb: c.quality.wb };
+      delete c.quality.wb;
+      for (const k of ['brightness', 'contrast', 'saturation', 'temperature', 'tint']) delete col[k];
+    }
+  }
+  Object.assign(state, {
+    aspect: data.aspect, background: data.background, tracks: data.tracks, clips: data.clips,
+    media, pps: data.pps || 60, time: 0, playing: false, selectedId: null,
+  });
+  resetHistory();
+  emit('media');
+  emit();
+}
+
+/** L'historique d'annulation survit au rechargement de la page (dans cet onglet du navigateur). */
+function saveHistory() {
+  if (!current.id) return;
+  try { sessionStorage.setItem(`ml.hist.${current.id}`, JSON.stringify(getHistory(40))); } catch { /* place insuffisante : tant pis */ }
+}
+function restoreHistory() {
+  try {
+    const h = JSON.parse(sessionStorage.getItem(`ml.hist.${current.id}`) || 'null');
+    if (h) setHistory(h);
+  } catch { /* ignore */ }
+}
+window.addEventListener('pagehide', saveHistory);
+
+export async function openProject(id) {
+  if (current.id) await saveNow();
+  const rec = await tx('projects', 'readonly', (s) => req(s.get(id)));
+  if (!rec) throw new Error('Projet introuvable');
+  Object.assign(current, { id: rec.id, name: rec.name, template: !!rec.template });
+  await applyData(rec.data);
+  restoreHistory();
+  emit('history');
+  localStorage.setItem('studio.last', id);
+  setSaved(true);
+}
+
+const EMPTY = {
+  aspect: '9:16', background: '#000000', media: [], clips: [], pps: 60,
+  tracks: [{ id: 'V2', kind: 'video' }, { id: 'V1', kind: 'video' }, { id: 'A1', kind: 'audio' }],
+};
+
+export async function newProject(name = 'Projet sans titre') {
+  if (current.id) await saveNow();
+  Object.assign(current, { id: newId('p'), name, template: false });
+  await applyData(JSON.parse(JSON.stringify(EMPTY)));
+  await saveNow();
+}
+
+/** Copie d'un projet (les fichiers médias sont partagés, pas dupliqués). Retourne l'id de la copie. */
+export async function duplicateProject(id, { name, template = false } = {}) {
+  if (id === current.id) await saveNow();
+  const rec = await tx('projects', 'readonly', (s) => req(s.get(id)));
+  const copy = { ...rec, id: newId('p'), name: name || `${rec.name} (copie)`, template, createdAt: Date.now(), updatedAt: Date.now() };
+  await tx('projects', 'readwrite', (s) => { s.put(copy); });
+  return copy.id;
+}
+
+export async function renameProject(id, name) {
+  if (id === current.id) { current.name = name; await saveNow(); return; }
+  const rec = await tx('projects', 'readonly', (s) => req(s.get(id)));
+  rec.name = name;
+  await tx('projects', 'readwrite', (s) => { s.put(rec); });
+}
+
+/** Supprime un projet et les fichiers médias que plus aucun projet n'utilise. */
+export async function deleteProject(id) {
+  await tx('projects', 'readwrite', (s) => { s.delete(id); });
+  const all = await tx('projects', 'readonly', (s) => req(s.getAll()));
+  const used = new Set(all.flatMap((p) => p.data.media.map((m) => m.id)));
+  if (current.id && current.id !== id) for (const m of state.media) used.add(m.id);
+  const keys = await tx('blobs', 'readonly', (s) => req(s.getAllKeys()));
+  const orphans = keys.filter((k) => !used.has(k));
+  if (orphans.length) await tx('blobs', 'readwrite', (s) => { orphans.forEach((k) => s.delete(k)); });
+}
+
+/** Au démarrage : rouvre le dernier projet, sinon en crée un. */
+export async function boot() {
+  const last = localStorage.getItem('studio.last');
+  const list = await listProjects();
+  const target = list.find((p) => p.id === last && !p.template) || list.find((p) => !p.template);
+  if (target) await openProject(target.id);
+  else await newProject();
+}
+
+// ---------- fichier projet (.motionlab) : tout le projet + ses médias en un seul fichier ----------
+const MAGIC = 'STUDIO1\n';
+
+export async function exportProjectFile() {
+  await saveNow();
+  const data = serialize();
+  const blobs = [];
+  const files = [];
+  for (const m of data.media) {
+    const b = await getBlob(m.id);
+    if (!b) continue;
+    files.push({ id: m.id, size: b.size, type: b.type });
+    blobs.push(b);
+  }
+  const header = new TextEncoder().encode(JSON.stringify({ name: current.name, data, files }));
+  const len = new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0, header.length, true);
+  const out = new Blob([MAGIC, len, header, ...blobs], { type: 'application/octet-stream' });
+  // navigateur : téléchargement ; app iOS : feuille Partager (Fichiers, AirDrop, iCloud…)
+  await deliverFile(out, `${current.name.replace(/[\\/:*?"<>|]/g, '_') || 'projet'}.motionlab`);
+  return out;
+}
+
+export async function importProjectFile(file) {
+  const magic = await file.slice(0, MAGIC.length).text();
+  if (magic !== MAGIC) throw new Error("Ce fichier n'est pas un projet MotionLab (.motionlab)");
+  const hlen = new DataView(await file.slice(MAGIC.length, MAGIC.length + 4).arrayBuffer()).getUint32(0, true);
+  const start = MAGIC.length + 4;
+  const { name, data, files } = JSON.parse(await file.slice(start, start + hlen).text());
+  // nouveaux identifiants de médias pour ne jamais écraser ceux d'un autre projet
+  const remap = new Map(data.media.map((m) => [m.id, newId('m')]));
+  let off = start + hlen;
+  for (const f of files) {
+    await saveBlob(remap.get(f.id), file.slice(off, off + f.size, f.type));
+    off += f.size;
+  }
+  data.media = data.media.map((m) => ({ ...m, id: remap.get(m.id) }));
+  data.clips = data.clips.map((c) => (c.mediaId ? { ...c, mediaId: remap.get(c.mediaId) } : c));
+  const id = newId('p');
+  await tx('projects', 'readwrite', (s) => {
+    s.put({ id, name: `${name} (importé)`, template: false, createdAt: Date.now(), updatedAt: Date.now(), thumb: null, data });
+  });
+  await openProject(id);
+}
+
+/** Place utilisée par le site dans le navigateur. */
+export async function usage() {
+  if (!navigator.storage?.estimate) return null;
+  const { usage: u, quota } = await navigator.storage.estimate();
+  return { used: u, quota };
+}
+export const persist = () => navigator.storage?.persist?.();

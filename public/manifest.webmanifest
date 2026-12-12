@@ -1,0 +1,12 @@
+{
+  "name": "MotionLab — montage vidéo",
+  "short_name": "MotionLab",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17161d",
+  "theme_color": "#17161d",
+  "lang": "fr",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

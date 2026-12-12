@@ -1,0 +1,402 @@
+// État du projet, historique (annuler/rétablir) et import des médias.
+import { toast } from './ui.js';
+
+const listeners = new Set();
+let uid = 1;
+const SESSION = Math.random().toString(36).slice(2, 7);
+// identifiants uniques même entre projets et sessions (les caches audio/vidéo sont indexés par id)
+export const newId = (p) => `${p}${SESSION}${(uid++).toString(36)}`;
+
+let mediaHook = null;
+/** Appelé à chaque import avec (média, fichier) : sert à enregistrer le fichier dans le navigateur. */
+export const setMediaHook = (fn) => { mediaHook = fn; };
+
+export const state = {
+  aspect: '9:16',
+  background: '#000000',
+  media: [], // { id, name, type: 'video'|'image'|'audio', url, duration, width, height, thumb }
+  tracks: [
+    { id: 'V2', kind: 'video' },
+    { id: 'V1', kind: 'video' },
+    { id: 'A1', kind: 'audio' },
+  ], // ordre d'affichage, de haut en bas ; les pistes vidéo du bas sont dessinées en premier
+  clips: [], // { id, mediaId, track, start, in, out, speed, volume, scale, x, y, opacity }
+  selectedId: null,
+  time: 0,
+  playing: false,
+  pps: 60, // pixels par seconde sur la timeline
+};
+
+export function onChange(fn) { listeners.add(fn); }
+export function emit(what = 'all') { listeners.forEach((fn) => fn(what)); }
+
+// ---------- helpers de clip ----------
+export const mediaOf = (clip) => state.media.find((m) => m.id === clip.mediaId);
+/** 'video' | 'image' | 'audio' | 'text' */
+export const clipType = (clip) => (clip.text != null ? 'text' : clip.audioOnly ? 'audio' : mediaOf(clip)?.type);
+/** Durée maximale de la source (Infinity pour les images et les textes). */
+export const sourceDuration = (clip) => (clip.text != null ? Infinity : mediaOf(clip)?.duration ?? Infinity);
+export const clipLabel = (clip) => (clip.text != null ? clip.text || 'Texte' : mediaOf(clip)?.name || '?');
+export const clipDuration = (c) => (c.out - c.in) / c.speed;
+export const clipEnd = (c) => c.start + clipDuration(c);
+export const mediaTimeAt = (c, t) => c.in + (t - c.start) * c.speed;
+export const isActive = (c, t) => t >= c.start && t < clipEnd(c);
+export const trackOf = (id) => state.tracks.find((t) => t.id === id);
+export const selectedClip = () => state.clips.find((c) => c.id === state.selectedId) || null;
+export const projectDuration = () => state.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+export const kindFor = (mediaType) => (mediaType === 'audio' ? 'audio' : 'video');
+
+// ---------- historique ----------
+const undoStack = [];
+const redoStack = [];
+const snapshot = () => JSON.stringify({ clips: state.clips, tracks: state.tracks, aspect: state.aspect, background: state.background });
+function restore(json) {
+  const s = JSON.parse(json);
+  Object.assign(state, s);
+  if (!state.clips.some((c) => c.id === state.selectedId)) state.selectedId = null;
+}
+/** À appeler juste AVANT une modification. */
+export function checkpoint() {
+  undoStack.push(snapshot());
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+}
+export function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  restore(undoStack.pop());
+  emit();
+}
+export function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  restore(redoStack.pop());
+  emit();
+}
+export const canUndo = () => undoStack.length > 0;
+export function resetHistory() { undoStack.length = 0; redoStack.length = 0; }
+export const getHistory = (max = 40) => ({ undo: undoStack.slice(-max), redo: redoStack.slice(-max) });
+export function setHistory(h) {
+  undoStack.length = 0; redoStack.length = 0;
+  undoStack.push(...(h.undo || [])); redoStack.push(...(h.redo || []));
+}
+export const canRedo = () => redoStack.length > 0;
+
+// ---------- actions ----------
+export function addClip(mediaId, trackId, start) {
+  const m = state.media.find((x) => x.id === mediaId);
+  if (!m) return;
+  const kind = kindFor(m.type);
+  let track = trackId && trackOf(trackId);
+  if (!track || track.kind !== kind) {
+    // piste principale : la plus basse des pistes vidéo, ou la première piste audio
+    const candidates = state.tracks.filter((t) => t.kind === kind);
+    track = kind === 'video' ? candidates[candidates.length - 1] : candidates[0];
+  }
+  if (start == null) {
+    start = state.clips.filter((c) => c.track === track.id).reduce((mx, c) => Math.max(mx, clipEnd(c)), 0);
+  }
+  checkpoint();
+  const clip = {
+    id: newId('c'), mediaId, track: track.id, start: Math.max(0, start),
+    in: 0, out: m.type === 'image' ? 5 : m.duration,
+    speed: 1, volume: 1, scale: 1, x: 0, y: 0, opacity: 1,
+  };
+  state.clips.push(clip);
+  state.selectedId = clip.id;
+  emit();
+}
+
+/** Piste vidéo la plus haute qui est libre sur [start, end] ; en crée une si besoin. */
+function freeTopVideoTrack(start, end, avoidCaptions = true) {
+  for (const t of state.tracks.filter((x) => x.kind === 'video')) {
+    const busy = state.clips.some((c) => c.track === t.id && c.start < end && clipEnd(c) > start);
+    const hasCaptions = avoidCaptions && state.clips.some((c) => c.track === t.id && c.caption);
+    if (!busy && !hasCaptions) return t.id;
+  }
+  const n = state.tracks.filter((x) => x.kind === 'video').length + 1;
+  const id = 'V' + n;
+  state.tracks.unshift({ id, kind: 'video' });
+  return id;
+}
+
+const baseClip = (extra) => ({
+  id: newId('c'), mediaId: null, in: 0, speed: 1, volume: 0, scale: 1, x: 0, y: 0, opacity: 1, ...extra,
+});
+
+export function addText(text = 'Ton texte', style = {}, extra = {}) {
+  checkpoint();
+  const start = state.time;
+  const len = extra.out || 3;
+  const clip = baseClip({ text, style: JSON.parse(JSON.stringify(style)), words: null, start, out: len, ...extra });
+  clip.track = freeTopVideoTrack(start, start + len);
+  state.clips.push(clip);
+  state.selectedId = clip.id;
+  emit();
+}
+
+/** Remplace les sous-titres existants par `segments` ({ start, end, words }) sur une piste dédiée. */
+export function setCaptions(segments, style, y = 0.3) {
+  checkpoint();
+  const old = state.clips.find((c) => c.caption);
+  state.clips = state.clips.filter((c) => !c.caption);
+  let track = old?.track;
+  if (!track || !trackOf(track)) {
+    const n = state.tracks.filter((x) => x.kind === 'video').length + 1;
+    track = 'V' + n;
+    state.tracks.unshift({ id: track, kind: 'video' });
+  }
+  for (const s of segments) {
+    state.clips.push(baseClip({
+      caption: true, track, start: s.start, out: s.end - s.start, y,
+      text: s.words.map((w) => w.text).join(' '), words: s.words, style: { ...style },
+    }));
+  }
+  state.selectedId = null;
+  emit();
+}
+
+/** Change le texte d'un clip ; garde les timings des mots si possible, sinon les répartit. */
+export function setClipText(c, text) {
+  c.text = text;
+  if (!c.words) return;
+  const toks = text.split(/\s+/).filter(Boolean);
+  if (toks.length === c.words.length) {
+    c.words = c.words.map((w, i) => ({ ...w, text: toks[i] }));
+  } else {
+    const d = (c.out - c.in) / Math.max(1, toks.length);
+    c.words = toks.map((t, i) => ({ text: t, start: c.in + i * d, end: c.in + (i + 1) * d }));
+  }
+}
+
+// ---------- audio ----------
+/** Sépare le son d'un clip vidéo sur une piste audio (le clip vidéo devient muet). */
+export function extractAudio(c) {
+  if (clipType(c) !== 'video') return;
+  checkpoint();
+  const end = clipEnd(c);
+  let track = state.tracks.find((t) => t.kind === 'audio' &&
+    !state.clips.some((o) => o.track === t.id && o.start < end && clipEnd(o) > c.start));
+  if (!track) {
+    track = { id: 'A' + (state.tracks.filter((t) => t.kind === 'audio').length + 1), kind: 'audio' };
+    state.tracks.push(track);
+  }
+  const a = { ...c, id: newId('c'), track: track.id, audioOnly: true };
+  c.volume = 0;
+  state.clips.push(a);
+  state.selectedId = a.id;
+  emit();
+}
+
+/**
+ * Remplace un clip par les morceaux `ranges` (temps du média) mis bout à bout,
+ * et recule les clips suivants de la même piste pour combler le trou.
+ */
+export function replaceWithRanges(c, ranges) {
+  checkpoint();
+  const oldEnd = clipEnd(c);
+  let t = c.start;
+  const parts = ranges.map(([a, b], i) => {
+    const p = { ...c, id: i === 0 ? c.id : newId('c'), start: t, in: a, out: b };
+    t += (b - a) / c.speed;
+    return p;
+  });
+  const removed = oldEnd - t;
+  for (const o of state.clips) if (o !== c && o.track === c.track && o.start >= oldEnd - 1e-6) o.start -= removed;
+  state.clips = state.clips.filter((o) => o !== c).concat(parts);
+  state.selectedId = parts[0]?.id ?? null;
+  emit();
+  return removed;
+}
+
+/** Temps forts d'un clip musique, en temps de la timeline. */
+export function beatTimes(c) {
+  if (!c.beats) return [];
+  return c.beats.filter((b) => b >= c.in && b <= c.out).map((b) => c.start + (b - c.in) / c.speed);
+}
+
+/**
+ * Recale les clips visuels de la piste principale sur les temps forts de la musique `music`
+ * (un changement de plan tous les `every` temps).
+ */
+export function fitToBeats(music, every = 2) {
+  const beats = beatTimes(music);
+  const main = state.tracks.filter((t) => t.kind === 'video').at(-1);
+  const clips = state.clips.filter((c) => c.track === main.id && c.text == null).sort((a, b) => a.start - b.start);
+  if (beats.length < 2 || !clips.length) return 0;
+  checkpoint();
+  let bi = 0;
+  let cursor = beats[0];
+  for (const c of clips) {
+    if (bi >= beats.length - 1) { c.start = cursor; cursor = clipEnd(c); continue; } // plus de temps forts : à la suite
+    const start = beats[bi];
+    const maxDur = (sourceDuration(c) - c.in) / c.speed;
+    let nb = Math.min(bi + every, beats.length - 1);
+    while (nb > bi + 1 && beats[nb] - start > maxDur) nb--; // clip trop court : moins de temps
+    let dur = beats[nb] - start;
+    if (dur > maxDur) dur = maxDur;
+    c.start = start;
+    c.out = c.in + dur * c.speed;
+    cursor = start + dur;
+    bi = nb;
+  }
+  emit();
+  return clips.length;
+}
+
+export function splitSelected() {
+  const c = selectedClip();
+  const t = state.time;
+  if (!c || !(t > c.start + 0.05 && t < clipEnd(c) - 0.05)) return false;
+  checkpoint();
+  const cut = mediaTimeAt(c, t);
+  const right = { ...JSON.parse(JSON.stringify(c)), id: newId('c'), start: t, in: cut };
+  if (c.words) right.words = c.words; // tableau partagé : mêmes horodatages
+  // l'animation d'entrée reste au début, celle de sortie passe à la fin ; pas de transition à la nouvelle coupe
+  right.animIn = null;
+  right.trans = null;
+  c.animOut = null;
+  right.fadeIn = 0;
+  c.fadeOut = 0;
+  c.out = cut;
+  state.clips.push(right);
+  state.selectedId = right.id;
+  emit();
+  return true;
+}
+
+/** Colle une copie de `src` (objet clip) à `start`, sur sa piste si elle est libre, sinon sur une piste libre. */
+export function pasteClip(src, start) {
+  const copy = { ...JSON.parse(JSON.stringify(src)), id: newId('c'), start: Math.max(0, start) };
+  if (src.words) copy.words = src.words;
+  if (copy.mediaId && !state.media.some((m) => m.id === copy.mediaId)) return null;
+  const len = (copy.out - copy.in) / copy.speed;
+  const kind = trackOf(copy.track)?.kind || kindFor(clipType(copy));
+  const free = (tid) => !state.clips.some((o) => o.track === tid && o.start < copy.start + len - 1e-6 && clipEnd(o) > copy.start + 1e-6);
+  checkpoint();
+  if (!trackOf(copy.track) || !free(copy.track)) {
+    let t = state.tracks.find((x) => x.kind === kind && free(x.id));
+    if (!t) {
+      t = { id: (kind === 'video' ? 'V' : 'A') + (state.tracks.filter((x) => x.kind === kind).length + 1), kind };
+      if (kind === 'video') state.tracks.unshift(t); else state.tracks.push(t);
+    }
+    copy.track = t.id;
+  }
+  copy.caption = src.caption && copy.track === src.track ? src.caption : copy.caption;
+  state.clips.push(copy);
+  state.selectedId = copy.id;
+  emit();
+  return copy;
+}
+
+/** Remplace le média d'un clip en gardant ses réglages et sa durée (si le nouveau média est assez long). */
+export function replaceMedia(c, mediaId) {
+  const m = state.media.find((x) => x.id === mediaId);
+  if (!m) return;
+  checkpoint();
+  const len = (c.out - c.in) / c.speed;
+  c.mediaId = mediaId;
+  c.in = 0;
+  c.out = Math.min(m.type === 'image' ? Infinity : m.duration, len * c.speed);
+  if (m.type === 'image') c.out = len;
+  emit();
+}
+
+export function deleteSelected() {
+  const c = selectedClip();
+  if (!c) return;
+  checkpoint();
+  state.clips = state.clips.filter((x) => x !== c);
+  state.selectedId = null;
+  emit();
+}
+
+export function addTrack(kind) {
+  checkpoint();
+  const n = state.tracks.filter((t) => t.kind === kind).length + 1;
+  const id = (kind === 'video' ? 'V' : 'A') + n;
+  if (kind === 'video') state.tracks.unshift({ id, kind });
+  else state.tracks.push({ id, kind });
+  emit();
+}
+
+export function removeTrack(id) {
+  const t = trackOf(id);
+  if (!t || state.tracks.filter((x) => x.kind === t.kind).length <= 1) return;
+  checkpoint();
+  state.tracks = state.tracks.filter((x) => x !== t);
+  state.clips = state.clips.filter((c) => c.track !== id);
+  if (!selectedClip()) state.selectedId = null;
+  emit();
+}
+
+// ---------- import ----------
+function typeOf(file) {
+  if (file.type.startsWith('video/')) return 'video';
+  if (file.type.startsWith('image/')) return 'image';
+  if (file.type.startsWith('audio/')) return 'audio';
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (['mp4', 'mov', 'webm', 'mkv', 'm4v'].includes(ext)) return 'video';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'image';
+  if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)) return 'audio';
+  return null;
+}
+
+function once(el, ev) {
+  return new Promise((res, rej) => {
+    el.addEventListener(ev, res, { once: true });
+    el.addEventListener('error', () => rej(new Error('Fichier illisible')), { once: true });
+  });
+}
+
+async function probe(url, type) {
+  if (type === 'image') {
+    const img = new Image();
+    img.src = url;
+    await once(img, 'load');
+    return { duration: Infinity, width: img.naturalWidth, height: img.naturalHeight, thumb: url };
+  }
+  const el = document.createElement(type === 'video' ? 'video' : 'audio');
+  el.preload = 'auto';
+  el.muted = true;
+  el.src = url;
+  await once(el, 'loadedmetadata');
+  let duration = el.duration;
+  if (!isFinite(duration)) {
+    // certains WebM n'annoncent pas leur durée : on force la lecture jusqu'au bout
+    el.currentTime = 1e9;
+    await once(el, 'seeked');
+    duration = el.duration;
+    el.currentTime = 0;
+  }
+  if (type === 'audio') return { duration, width: 0, height: 0, thumb: null };
+  el.currentTime = Math.min(0.5, duration / 3);
+  await once(el, 'seeked');
+  const cv = document.createElement('canvas');
+  cv.height = 180;
+  cv.width = Math.round((el.videoWidth / el.videoHeight) * 180) || 320;
+  cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height);
+  return { duration, width: el.videoWidth, height: el.videoHeight, thumb: cv.toDataURL('image/jpeg', 0.7) };
+}
+
+export async function importFiles(files) {
+  const ids = [];
+  for (const file of files) {
+    const type = typeOf(file);
+    if (!type) continue;
+    const url = URL.createObjectURL(file);
+    try {
+      const info = await probe(url, type);
+      const id = newId('m');
+      const media = { id, name: file.name, type, url, ...info };
+      state.media.push(media);
+      await mediaHook?.(media, file);
+      ids.push(id);
+      emit('media');
+    } catch (e) {
+      URL.revokeObjectURL(url);
+      toast(`Ce navigateur ne sait pas lire « ${file.name} ». Essaie un fichier MP4, MOV, JPG, PNG ou MP3.`, 'error');
+    }
+  }
+  return ids;
+}

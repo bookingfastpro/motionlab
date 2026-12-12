@@ -1,0 +1,30 @@
+{
+  "appId": "com.motionlab.app",
+  "appName": "MotionLab",
+  "webDir": "dist",
+  "backgroundColor": "#17161d",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#17161d",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false,
+    "limitsNavigationsToAppBoundDomains": false,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "launchAutoHide": true,
+      "backgroundColor": "#17161d",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#17161d",
+      "overlaysWebView": true
+    },
+    "Keyboard": {
+      "resize": "none"
+    }
+  }
+}
