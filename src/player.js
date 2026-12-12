@@ -21,7 +21,12 @@ const tickListeners = new Set();
 let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), dans l'ordre de dessin
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
-export const setExporting = (v) => { exporting = v; draw(); };
+export const setExporting = (v) => {
+  exporting = v;
+  // l'export lit les originaux, l'aperçu les copies de travail : on recrée les lecteurs
+  for (const id of [...els.keys()]) dispose(id);
+  draw();
+};
 export const onTick = (fn) => tickListeners.add(fn);
 
 const ASPECTS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] };
@@ -165,23 +170,24 @@ function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
   const kind = clip.audioOnly ? 'audio' : m.type;
-  if (e && e.mediaId === clip.mediaId && e.kind === kind) return e;
+  const src = exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
+  if (e && e.mediaId === clip.mediaId && e.kind === kind && e.src === src) return e;
   if (e) dispose(clip.id);
   let el;
   if (kind === 'image') {
     el = new Image();
-    el.src = m.url;
+    el.src = src;
     el.onload = requestDraw;
   } else {
     el = document.createElement(kind === 'video' ? 'video' : 'audio');
-    el.src = m.url;
+    el.src = src;
     el.preload = 'auto';
     el.playsInline = true;
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
-  e = { el, kind, mediaId: clip.mediaId };
+  e = { el, kind, mediaId: clip.mediaId, src };
   els.set(clip.id, e);
   connect(e);
   return e;

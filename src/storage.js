@@ -1,5 +1,5 @@
 // Sauvegarde des projets dans le navigateur (IndexedDB) : projets, modèles et fichiers médias.
-import { deliverFile } from './native.js';
+import { deliverFile, mediaFileUrl } from './native.js';
 import { toast } from './ui.js';
 import { state, newId, emit, resetHistory, setMediaHook, getHistory, setHistory } from './state.js';
 
@@ -43,7 +43,8 @@ const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips'];
 
 function serialize() {
   const data = Object.fromEntries(PROJECT_FIELDS.map((k) => [k, state[k]]));
-  data.media = state.media.filter((m) => !m.pending).map(({ url, ...m }) => ({ ...m, duration: isFinite(m.duration) ? m.duration : null }));
+  // adresses temporaires (blob:, fichiers natifs) non enregistrées : elles sont recréées à l'ouverture
+  data.media = state.media.filter((m) => !m.pending).map(({ url, previewUrl, proxyState, ...m }) => ({ ...m, thumb: m.native && m.type === 'image' ? null : m.thumb, duration: isFinite(m.duration) ? m.duration : null }));
   data.pps = state.pps;
   return JSON.parse(JSON.stringify(data));
 }
@@ -97,6 +98,13 @@ async function applyData(data) {
   resetPlayer();
   const media = [];
   for (const m of data.media) {
+    if (m.native) {
+      // média importé par l'app iOS : fichier dans le dossier de l'app, copie de travail à côté
+      const url = (await mediaFileUrl(m.file).catch(() => null)) || '';
+      const previewUrl = m.proxyFile ? (await mediaFileUrl(m.proxyFile).catch(() => null)) || undefined : undefined;
+      media.push({ ...m, duration: m.duration ?? Infinity, url, previewUrl, thumb: m.type === 'image' ? url : m.thumb, missing: !url });
+      continue;
+    }
     const blob = await getBlob(m.id);
     const url = blob ? URL.createObjectURL(blob) : '';
     // la miniature d'une photo est son adresse temporaire : on la recrée avec le fichier
@@ -202,7 +210,9 @@ export async function exportProjectFile() {
   const blobs = [];
   const files = [];
   for (const m of data.media) {
-    const b = await getBlob(m.id);
+    // média natif (app iOS) : pas dans la base, on lit le fichier d'origine
+    const live = state.media.find((x) => x.id === m.id);
+    const b = (await getBlob(m.id)) || (m.native && live?.url ? await fetch(live.url).then((r) => r.blob()).catch(() => null) : null);
     if (!b) continue;
     files.push({ id: m.id, size: b.size, type: b.type });
     blobs.push(b);
@@ -229,7 +239,8 @@ export async function importProjectFile(file) {
     await saveBlob(remap.get(f.id), file.slice(off, off + f.size, f.type));
     off += f.size;
   }
-  data.media = data.media.map((m) => ({ ...m, id: remap.get(m.id) }));
+  // les médias du fichier sont désormais dans la base : on oublie leur ancien emplacement natif
+  data.media = data.media.map(({ native, file: f0, proxyFile, ...m }) => ({ ...m, id: remap.get(m.id) }));
   data.clips = data.clips.map((c) => (c.mediaId ? { ...c, mediaId: remap.get(c.mediaId) } : c));
   const id = newId('p');
   await tx('projects', 'readwrite', (s) => {

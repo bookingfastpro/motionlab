@@ -1,5 +1,5 @@
 // Pont vers les fonctions natives d'iOS (app Capacitor). Dans un navigateur, tout retombe sur le comportement web.
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const isNative = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'ios', 'android' ou 'web'
@@ -70,6 +70,43 @@ async function watchKeyboard() {
   const update = () => setKeyboardHeight(window.innerHeight - vv.height - vv.offsetTop);
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);
+}
+
+// ---------- import natif (app iOS) ----------
+// Module Swift de l'app (ios/App/App/MediaImportPlugin.swift) : sélecteur Photos sans conversion,
+// infos et vignette par AVFoundation, copie de travail 720p pour un aperçu fluide.
+const MediaImport = registerPlugin('MediaImport');
+export const hasNativeImport = isNative && platform === 'ios';
+
+/** Ouvre la photothèque. onStart(n) est appelé dès la sélection, avant la copie des fichiers. */
+export async function nativePick(onStart) {
+  const sub = await MediaImport.addListener('pickStart', (d) => onStart?.(d.count));
+  try {
+    const { items } = await MediaImport.pick({ limit: 0 });
+    return items || [];
+  } finally {
+    sub.remove();
+  }
+}
+/** Copie de travail légère d'une vidéo ; renvoie null si l'original est déjà assez léger. */
+export async function nativeProxy(path) {
+  const r = await MediaImport.makeProxy({ path, maxSide: 1280 });
+  return r.skipped ? null : r;
+}
+
+/** Adresse lisible par la vue web d'un fichier du dossier des médias de l'app (les chemins changent à chaque mise à jour). */
+export async function mediaFileUrl(file) {
+  const { Filesystem, Directory } = await fs();
+  const { uri } = await Filesystem.getUri({ directory: Directory.Library, path: `Application Support/media/${file}` });
+  try { await Filesystem.stat({ path: uri }); } catch { return null; }
+  return Capacitor.convertFileSrc(uri);
+}
+
+/** Chemin natif d'un fichier du dossier des médias (pour fabriquer sa copie de travail). */
+export async function mediaFilePath(file) {
+  const { Filesystem, Directory } = await fs();
+  const { uri } = await Filesystem.getUri({ directory: Directory.Library, path: `Application Support/media/${file}` });
+  return decodeURIComponent(new URL(uri).pathname);
 }
 
 /** Petite vibration : 'light' (aimantation, sélection), 'medium' (couper, supprimer), 'success', 'warning'. */

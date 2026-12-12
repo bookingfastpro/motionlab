@@ -1,0 +1,242 @@
+import Foundation
+import UIKit
+import Capacitor
+import PhotosUI
+import AVFoundation
+import UniformTypeIdentifiers
+
+/// Import natif des médias pour MotionLab.
+///
+/// - `pick` : sélecteur Photos d'iOS, **sans conversion** (la vidéo HEVC 4K reste telle quelle, alors que le
+///   sélecteur web la convertit, ce qui prend de longues secondes). Le fichier est copié dans l'app
+///   (copie instantanée sur APFS), puis on lit sa durée, sa taille et une vignette avec AVFoundation.
+/// - `makeProxy` : copie de travail légère (720p, 30 i/s, H.264) pour un aperçu fluide. L'original sert à l'export.
+@objc(MediaImportPlugin)
+public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate {
+    public let identifier = "MediaImportPlugin"
+    public let jsName = "MediaImport"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var pickCall: CAPPluginCall?
+    private let work = DispatchQueue(label: "motionlab.media", qos: .userInitiated)
+    private let proxyQueue = DispatchQueue(label: "motionlab.proxy", qos: .utility)
+
+    // MARK: - Dossiers et adresses
+
+    private func mediaDir() throws -> URL {
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let dir = base.appendingPathComponent("media", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Adresse lisible par la vue web (capacitor://localhost/_capacitor_file_/…), lecture par morceaux comprise.
+    private func webURL(_ url: URL) -> String {
+        return bridge?.portablePath(fromLocalURL: url)?.absoluteString ?? url.absoluteString
+    }
+
+    // MARK: - Sélecteur Photos
+
+    @objc func pick(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            var config = PHPickerConfiguration()
+            config.selectionLimit = call.getInt("limit") ?? 0 // 0 = illimité
+            config.preferredAssetRepresentationMode = .current // pas de conversion de format
+            config.selection = .ordered
+            config.filter = .any(of: [.videos, .images])
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = self
+            self.pickCall = call
+            guard let vc = self.bridge?.viewController else {
+                call.reject("Impossible d'ouvrir la photothèque")
+                return
+            }
+            vc.present(picker, animated: true)
+        }
+    }
+
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let call = pickCall else { return }
+        pickCall = nil
+        if results.isEmpty {
+            call.resolve(["items": []])
+            return
+        }
+        // Prévient la page tout de suite : elle affiche les cartes « Import… » sans attendre.
+        notifyListeners("pickStart", data: ["count": results.count])
+
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var copied = [Int: [String: Any]]()
+
+        for (index, result) in results.enumerated() {
+            let provider = result.itemProvider
+            let isVideo = provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+            let typeId = isVideo ? UTType.movie.identifier : UTType.image.identifier
+            let baseName = provider.suggestedName ?? (isVideo ? "Vidéo" : "Photo")
+            group.enter()
+            provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
+                defer { group.leave() }
+                guard let url = url else { return }
+                // Le fichier fourni est temporaire : on le copie dans l'app avant la fin de ce bloc.
+                do {
+                    let dir = try self.mediaDir()
+                    let id = UUID().uuidString
+                    var dest: URL
+                    if isVideo {
+                        let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()
+                        dest = dir.appendingPathComponent("\(id).\(ext)")
+                        try FileManager.default.copyItem(at: url, to: dest)
+                    } else {
+                        // photos (souvent HEIC) : on enregistre en JPEG, lisible partout
+                        dest = dir.appendingPathComponent("\(id).jpg")
+                        if let img = UIImage(contentsOfFile: url.path), let data = img.jpegData(compressionQuality: 0.92) {
+                            try data.write(to: dest)
+                        } else {
+                            dest = dir.appendingPathComponent("\(id).\(url.pathExtension.lowercased())")
+                            try FileManager.default.copyItem(at: url, to: dest)
+                        }
+                    }
+                    let item: [String: Any] = [
+                        "name": "\(baseName).\(dest.pathExtension)",
+                        "type": isVideo ? "video" : "image",
+                        "path": dest.path,
+                        "url": self.webURL(dest)
+                    ]
+                    lock.lock(); copied[index] = item; lock.unlock()
+                } catch {
+                    CAPLog.print("MediaImport: copie impossible", error.localizedDescription)
+                }
+            }
+        }
+
+        group.notify(queue: work) {
+            var items: [[String: Any]] = []
+            for index in 0..<results.count {
+                guard var item = copied[index] else { continue }
+                let url = URL(fileURLWithPath: item["path"] as? String ?? "")
+                if item["type"] as? String == "video" {
+                    item.merge(self.videoInfo(url)) { $1 }
+                } else {
+                    item.merge(self.imageInfo(url)) { $1 }
+                }
+                items.append(item)
+            }
+            call.resolve(["items": items])
+        }
+    }
+
+    // MARK: - Infos et vignettes
+
+    private func videoInfo(_ url: URL) -> [String: Any] {
+        let asset = AVURLAsset(url: url)
+        let duration = CMTimeGetSeconds(asset.duration)
+        var width: CGFloat = 0, height: CGFloat = 0, fps: Float = 0
+        if let track = asset.tracks(withMediaType: .video).first {
+            let size = track.naturalSize.applying(track.preferredTransform)
+            width = abs(size.width)
+            height = abs(size.height)
+            fps = track.nominalFrameRate
+        }
+        let hasAudio = !asset.tracks(withMediaType: .audio).isEmpty
+        var thumb = ""
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 360, height: 360)
+        generator.requestedTimeToleranceBefore = .positiveInfinity
+        generator.requestedTimeToleranceAfter = .positiveInfinity
+        let at = CMTime(seconds: duration.isFinite ? min(0.5, duration / 3) : 0, preferredTimescale: 600)
+        if let cg = try? generator.copyCGImage(at: at, actualTime: nil),
+           let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.7) {
+            thumb = "data:image/jpeg;base64," + data.base64EncodedString()
+        }
+        return [
+            "duration": duration.isFinite ? duration : 0,
+            "width": Double(width),
+            "height": Double(height),
+            "fps": Double(fps),
+            "hasAudio": hasAudio,
+            "thumb": thumb
+        ]
+    }
+
+    private func imageInfo(_ url: URL) -> [String: Any] {
+        guard let img = UIImage(contentsOfFile: url.path) else { return ["width": 0, "height": 0] }
+        return ["width": Double(img.size.width * img.scale), "height": Double(img.size.height * img.scale)]
+    }
+
+    // MARK: - Copie de travail (proxy)
+
+    @objc func makeProxy(_ call: CAPPluginCall) {
+        guard let path = call.getString("path") else {
+            call.reject("Chemin manquant")
+            return
+        }
+        let maxSide = call.getInt("maxSide") ?? 1280
+        let src = URL(fileURLWithPath: path)
+        let dest = src.deletingPathExtension().appendingPathExtension("proxy.mp4")
+        if FileManager.default.fileExists(atPath: dest.path) {
+            call.resolve(["path": dest.path, "url": webURL(dest), "skipped": false])
+            return
+        }
+        proxyQueue.async {
+            let asset = AVURLAsset(url: src)
+            guard let track = asset.tracks(withMediaType: .video).first else {
+                call.resolve(["skipped": true])
+                return
+            }
+            let size = track.naturalSize.applying(track.preferredTransform)
+            let longSide = max(abs(size.width), abs(size.height))
+            // déjà léger (720p, 30 i/s ou moins) : la vidéo d'origine suffit
+            if longSide <= CGFloat(maxSide) && track.nominalFrameRate <= 31 {
+                call.resolve(["skipped": true])
+                return
+            }
+            let preset = maxSide <= 960 ? AVAssetExportPreset960x540 : AVAssetExportPreset1280x720
+            guard let export = AVAssetExportSession(asset: asset, presetName: preset) else {
+                call.reject("Copie de travail impossible")
+                return
+            }
+            let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
+            export.outputURL = tmp
+            export.outputFileType = .mp4
+            export.shouldOptimizeForNetworkUse = true
+            let composition = AVMutableVideoComposition(propertiesOf: asset)
+            composition.frameDuration = CMTime(value: 1, timescale: 30) // 30 i/s : deux fois moins d'images à décoder
+            export.videoComposition = composition
+            export.exportAsynchronously {
+                if export.status == .completed {
+                    do {
+                        try? FileManager.default.removeItem(at: dest)
+                        try FileManager.default.moveItem(at: tmp, to: dest)
+                        call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false])
+                    } catch {
+                        call.reject("Copie de travail impossible : \(error.localizedDescription)")
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: tmp)
+                    call.reject("Copie de travail impossible : \(export.error?.localizedDescription ?? "erreur inconnue")")
+                }
+            }
+        }
+    }
+
+    /// Supprime les fichiers d'un média (original et copie de travail).
+    @objc func remove(_ call: CAPPluginCall) {
+        let paths = call.getArray("paths", String.self) ?? []
+        for p in paths { try? FileManager.default.removeItem(atPath: p) }
+        call.resolve()
+    }
+}
+
+/// Contrôleur Capacitor de l'app : enregistre les modules natifs propres à MotionLab.
+class MotionLabViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(MediaImportPlugin())
+    }
+}

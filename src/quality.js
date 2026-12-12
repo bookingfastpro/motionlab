@@ -14,7 +14,7 @@ async function openVideo(media) {
   v.muted = true;
   v.playsInline = true; // iOS : jamais en plein écran
   v.preload = 'auto';
-  v.src = media.url;
+  v.src = media.previewUrl || media.url;
   await once(v, 'loadeddata');
   return v;
 }

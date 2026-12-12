@@ -8,7 +8,7 @@ export function decodeMono(media, sr = 16000) {
   if (!cache.has(key)) {
     cache.set(key, (async () => {
       try {
-        const buf = await (await fetch(media.url)).arrayBuffer();
+        const buf = await (await fetch(media.previewUrl || media.url)).arrayBuffer();
         const ab = await new OfflineAudioContext(1, 1, sr).decodeAudioData(buf);
         const mono = new Float32Array(ab.length);
         for (let ch = 0; ch < ab.numberOfChannels; ch++) {

@@ -514,6 +514,59 @@ export async function importFiles(files) {
   return ids;
 }
 
+/**
+ * Import par le module natif de l'app iOS (sans conversion, vignette immédiate), puis copie de travail
+ * 720p en arrière-plan pour un aperçu fluide. L'original (souvent 4K 60 i/s) ne sert qu'à l'export.
+ */
+export async function importNative(pick) {
+  let placeholders = [];
+  const items = await pick((count) => {
+    placeholders = Array.from({ length: count }, (_, i) => ({ id: newId('m'), name: `Import ${i + 1}…`, type: 'video', url: '', duration: NaN, thumb: null, pending: true }));
+    state.media.push(...placeholders);
+    emit('media');
+  });
+  state.media = state.media.filter((m) => !placeholders.includes(m));
+  const ids = [];
+  for (const it of items) {
+    const media = {
+      id: newId('m'), name: it.name, type: it.type, url: it.url, native: true,
+      file: it.path.split('/').pop(),
+      duration: it.type === 'video' ? it.duration : Infinity,
+      width: it.width, height: it.height, fps: it.fps,
+      thumb: it.type === 'image' ? it.url : it.thumb || null,
+    };
+    state.media.push(media);
+    ids.push(media.id);
+  }
+  emit('media');
+  for (const id of ids) queueProxy(state.media.find((m) => m.id === id));
+  return ids;
+}
+
+let proxyChain = Promise.resolve();
+let proxyMaker = null;
+/** Fournit la fonction native qui fabrique les copies de travail (branchée par main.js dans l'app iOS). */
+export const setProxyMaker = (fn) => { proxyMaker = fn; };
+/** Met en file la copie de travail d'une vidéo native (une à la fois). */
+export function queueProxy(m) {
+  if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.previewUrl || m.proxyState) return;
+  m.proxyState = 'making';
+  emit('media');
+  proxyChain = proxyChain.then(async () => {
+    try {
+      const r = await proxyMaker(m);
+      if (r) { m.previewUrl = r.url; m.proxyFile = r.path.split('/').pop(); }
+      m.proxyState = 'done';
+    } catch (e) {
+      console.warn('Copie de travail impossible', e);
+      m.proxyState = 'failed';
+    }
+    emit('media');
+  });
+}
+/** Adresse à utiliser pour l'aperçu et les analyses : la copie de travail si elle existe. */
+export const previewUrlOf = (m) => m.previewUrl || m.url;
+
 /** Retire un média de la bibliothèque, avec les clips qui l'utilisent. Annulable. */
 export function deleteMedia(id) {
   const m = state.media.find((x) => x.id === id);

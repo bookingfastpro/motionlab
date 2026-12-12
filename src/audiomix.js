@@ -9,7 +9,7 @@ async function decodeStereo(media) {
   if (decoded.has(media.id)) return decoded.get(media.id);
   let buf = null;
   try {
-    const data = await (await fetch(media.url)).arrayBuffer();
+    const data = await (await fetch(media.previewUrl || media.url)).arrayBuffer();
     buf = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
   } catch { buf = null; } // pas de piste son
   decoded.set(media.id, buf);

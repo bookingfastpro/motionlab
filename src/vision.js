@@ -119,7 +119,7 @@ export async function trackFace(media, from, to, step = 0.5, onProgress) {
   v.muted = true;
   v.playsInline = true; // iOS : jamais en plein écran
   v.preload = 'auto';
-  v.src = media.url;
+  v.src = media.previewUrl || media.url;
   await once(v, 'loadeddata');
   const cv = document.createElement('canvas');
   const k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));

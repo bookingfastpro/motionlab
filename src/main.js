@@ -18,7 +18,7 @@ import { renderGallery, repaintGallery, setOnPick } from './textgallery.js';
 import { renderFilters, refreshFilters } from './filtergallery.js';
 import { icon, toast } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
-import { initNative, haptic } from './native.js';
+import { initNative, haptic, hasNativeImport, nativePick, nativeProxy, mediaFilePath } from './native.js';
 import { onLayoutChange, placeGutters } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -170,13 +170,14 @@ function renderLibrary() {
     const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${m.thumb}" alt="" onerror="this.remove()" />` : '');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
-      <div class="thumb">${vis}<span class="dur">${dur}</span></div>
+      <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? '<span class="opt" title="Préparation d\'une copie légère pour un aperçu fluide">Optimisation…</span>' : ''}</div>
       <div class="name">${esc(m.name)}</div>
       <button class="del" data-del="${m.id}" title="Supprimer ce média" aria-label="Supprimer ${esc(m.name)}">${icon('trash')}</button>
       <button class="add" data-add="${m.id}" title="Ajouter à la fin de la timeline" aria-label="Ajouter ${esc(m.name)}">${icon('plus')}</button></div>`;
   }).join('');
   $('mediaHint').hidden = !state.media.length;
   stateMod.repairThumbs(); // vignettes manquantes : refaites en arrière-plan
+  for (const m of state.media) stateMod.queueProxy(m); // app iOS : copies de travail manquantes
   list.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -207,6 +208,33 @@ async function importAndReport(files) {
   return ids;
 }
 $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.target.value = ''; };
+
+// ---------- app iOS : import natif (sans conversion) + copies de travail ----------
+if (hasNativeImport) {
+  stateMod.setProxyMaker(async (m) => nativeProxy(await mediaFilePath(m.file)));
+  const nativeImport = async (toTimeline) => {
+    try {
+      const ids = await stateMod.importNative(nativePick);
+      if (ids.length) toast(ids.length > 1 ? `${ids.length} médias importés` : 'Média importé');
+      if (toTimeline) for (const id of ids) addClip(id);
+    } catch (err) {
+      toast(`Import impossible : ${err.message}`, 'error');
+    }
+  };
+  $('dropzone').addEventListener('click', (e) => {
+    if (e.target.closest('.from-files')) return;
+    e.preventDefault();
+    nativeImport(false);
+  }, true);
+  $('fileInput2').closest('label').addEventListener('click', (e) => { e.preventDefault(); nativeImport(true); }, true);
+  // musique et autres fichiers : le sélecteur Fichiers classique reste disponible
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'link-btn from-files';
+  more.textContent = 'Depuis Fichiers (musique, autres)';
+  more.onclick = (e) => { e.preventDefault(); e.stopPropagation(); $('fileInput').click(); };
+  $('dropzone').after(more);
+}
 $('fileInput2').onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
