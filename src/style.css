@@ -958,3 +958,10 @@ body.is-empty #videoLayer { visibility: hidden; }
   /* les onglets sont dans la barre du bas : inutile de les répéter en haut du panneau */
   body.ctx-on .inspector .itabs { display: none; }
 }
+
+@media (max-width: 900px) {
+  /* flèche de retour : premier bouton de la barre du clip, discret */
+  .ctx-bar .ctx-back { min-width: 40px; width: 40px; padding: 0; margin-right: 2px; color: var(--text); position: relative; }
+  .ctx-bar .ctx-back svg { width: 20px; height: 20px; }
+  .ctx-bar .ctx-back::after { content: ''; position: absolute; right: -2px; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
+}

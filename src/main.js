@@ -62,7 +62,7 @@ function showTool(name) {
 
 // ---------- téléphone : barre d'outils du clip sélectionné ----------
 // Quand un clip est sélectionné, la barre du bas montre SES outils (vidéo, son, texte…), à faire glisser s'il y en a
-// beaucoup. Toucher un outil ouvre le panneau correspondant ; le retoucher le referme. Toucher le vide de la timeline revient aux outils généraux.
+// beaucoup. Toucher un outil ouvre le panneau correspondant ; le retoucher le referme. La flèche « ← » (ou toucher le vide de la timeline) revient aux outils généraux.
 let ctxKey = '';
 function renderCtxBar() {
   const bar = $('ctxBar');
@@ -114,7 +114,8 @@ function renderCtxBar() {
   const sameClip = ctxKey.split('|').slice(0, 3).join('|') === `${c.id}|${type}|${soundOnly}`;
   const scroll = sameClip ? bar.scrollLeft : 0;
   ctxKey = key;
-  bar.innerHTML = items.map((it) => `<button data-act="${it.act}" class="${it.cls || ''}${it.act === active ? ' on' : ''}"><svg><use href="#i-${it.icon}"/></svg><span>${it.label}</span></button>`).join('');
+  bar.innerHTML = '<button class="ctx-back" data-act="back" aria-label="Revenir aux outils" title="Revenir aux outils"><svg><use href="#i-back"/></svg></button>'
+    + items.map((it) => `<button data-act="${it.act}" class="${it.cls || ''}${it.act === active ? ' on' : ''}"><svg><use href="#i-${it.icon}"/></svg><span>${it.label}</span></button>`).join('');
   bar.classList.toggle('sound', soundOnly || type === 'audio');
   bar.scrollLeft = scroll;
   bar.hidden = false;
@@ -125,6 +126,7 @@ $('ctxBar').addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   const c = state.clips.find((x) => x.id === state.selectedId);
+  if (act === 'back') { document.body.classList.remove('sheet-open'); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
   if (!c) return;
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
