@@ -318,6 +318,8 @@ function bind() {
       state.soundSel = null;
       openTab('trans');
       emit();
+      // téléphone et tablette : le panneau de réglage de la transition s'ouvre directement
+      window.dispatchEvent(new CustomEvent('studio:tool', { detail: 'props' }));
     };
   });
   contentEl.querySelectorAll('.vwave').forEach((el) => {

@@ -161,8 +161,9 @@ export function hoverAnimate(cv, draw) {
   };
   const stop = () => { cancelAnimationFrame(raf); draw(ctx, null); };
   const host = cv.closest('button') || cv;
-  host.addEventListener('pointerenter', start);
+  // souris seulement : au doigt, « survoler » = toucher, et l'animation tournait en boucle sur la vignette touchée
+  host.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') start(); });
   host.addEventListener('pointerleave', stop);
-  host.addEventListener('focus', start);
+  host.addEventListener('focus', () => { if (host.matches(':focus-visible')) start(); }); // clavier
   host.addEventListener('blur', stop);
 }
