@@ -325,20 +325,38 @@ export function mainVideoTrackId() {
   return v[v.length - 1]?.id;
 }
 
+function removeClips(matches) {
+  const main = mainVideoTrackId();
+  const rushes = state.clips.filter(c => c.track === main && c.text == null && !c.audioOnly)
+    .sort((a, b) => a.start - b.start);
+  const before = state.clips.length;
+  state.clips = state.clips.filter(c => !matches(c));
+  // Décaler tout le bloc restant du même intervalle, y compris si le premier plan
+  // était rogné ou séparé du suivant par un espace. Les pistes indépendantes restent en place.
+  const firstRemoved = rushes.length > 0 && matches(rushes[0]);
+  let shift = 0, anchored = !firstRemoved;
+  for (const clip of rushes) {
+    if (matches(clip)) {
+      if (anchored) shift += clipDuration(clip);
+      continue;
+    }
+    if (!anchored) {
+      shift = clip.start;
+      anchored = true;
+    }
+    clip.start = Math.max(0, clip.start - shift);
+  }
+  if (!selectedClip()) state.selectedId = state.soundSel = null;
+  state.time = firstRemoved ? 0 : Math.min(state.time, projectDuration());
+  return before - state.clips.length;
+}
+
 export function deleteSelected() {
   const c = selectedClip();
   if (!c) return;
   checkpoint();
-  state.clips = state.clips.filter((x) => x !== c);
-  // piste principale magnétique : les clips suivants reculent pour combler le vide (comme dans les apps de montage)
-  if (c.track === mainVideoTrackId()) {
-    const end = clipEnd(c), shift = end - c.start;
-    for (const x of state.clips) {
-      if (x.track === c.track && x.start >= end - 0.01) x.start = Math.max(0, x.start - shift);
-    }
-  }
-  state.selectedId = null;
-  emit();
+  removeClips(x => x === c);
+  emit('remove');
 }
 
 export function addTrack(kind) {
@@ -738,11 +756,9 @@ export function deleteMedia(id) {
   const m = state.media.find((x) => x.id === id);
   if (!m || m.pending) return 0;
   checkpoint();
-  const removed = state.clips.filter((c) => c.mediaId === id).length;
-  state.clips = state.clips.filter((c) => c.mediaId !== id);
+  const removed = removeClips(c => c.mediaId === id);
   state.media = state.media.filter((x) => x.id !== id);
   mediaTrash.set(id, m);
-  if (!state.clips.some((c) => c.id === state.selectedId)) state.selectedId = null;
-  emit();
+  emit('remove');
   return removed;
 }

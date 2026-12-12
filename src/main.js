@@ -744,8 +744,10 @@ onChange((what, detail) => {
   const libKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   if (libKey !== lastLibKey) renderLibrary();
   if (what !== 'transport') {
-    player.refreshPreview(720);
+    if (what === 'remove' && state.playing) player.seek(state.time);
+    else player.refreshPreview(720);
     timeline.render();
+    if (what === 'remove' && state.time === 0) timeline.updatePlayhead(true);
     renderProps();
   }
   // sur téléphone, on montre le bouton Réglages actif quand un clip est sélectionné
