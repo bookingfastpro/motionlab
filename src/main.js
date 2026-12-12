@@ -32,6 +32,36 @@ player.init($('canvas'));
 timeline.init();
 preloadFonts(() => { player.draw(); repaintGallery(); });
 
+// ---------- téléphone : ouverture et fermeture fluides des panneaux ----------
+// Le panneau glisse depuis le bas (CSS). L'aperçu, lui, change de taille quand le panneau prend la place de la
+// timeline : au lieu de sauter, il glisse et se redimensionne au même rythme (technique « FLIP » : on mesure
+// avant et après, puis on anime l'écart, en transform seulement, donc fluide aussi sur iPhone).
+const SHEET_EASE = 'cubic-bezier(.32, .72, 0, 1)'; // courbe des feuilles d'iOS
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function sheetChange(fn) {
+  if (!isPhone() || reduceMotion()) { fn(); return; }
+  const cv = $('canvas'), tr = document.querySelector('.transport');
+  const b0 = cv.getBoundingClientRect(), t0 = tr?.getBoundingClientRect();
+  const wasOpen = document.body.classList.contains('sheet-open');
+  fn();
+  const isOpen = document.body.classList.contains('sheet-open');
+  if (wasOpen === isOpen) return; // simple changement de panneau : l'aperçu ne bouge pas
+  const b1 = cv.getBoundingClientRect(), t1 = tr?.getBoundingClientRect();
+  if (!b1.width || !b0.width) return;
+  const k = b0.width / b1.width;
+  const dx = b0.left + b0.width / 2 - (b1.left + b1.width / 2), dy = b0.top + b0.height / 2 - (b1.top + b1.height / 2);
+  const opts = { duration: isOpen ? 380 : 300, easing: SHEET_EASE };
+  const from = `translate(${dx}px, ${dy}px) scale(${k})`;
+  cv.animate([{ transform: from }, { transform: 'none' }], opts);
+  const layer = $('videoLayer');
+  if (layer) layer.animate([{ transform: from }, { transform: 'none' }], opts);
+  if (tr && t0 && t1) tr.animate([{ transform: `translateY(${t0.top - t1.top}px)` }, { transform: 'none' }], opts);
+  // la timeline réapparaît en fondu à la fermeture (le panneau descend devant elle)
+  if (!isOpen) document.querySelector('.timeline')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+}
+/** Referme le panneau du bas (téléphone), en douceur. */
+export function closeSheet() { sheetChange(() => document.body.classList.remove('sheet-open')); }
+
 // ---------- barre d'outils (rail) ----------
 let tool = 'media';
 function openTool(name) {
@@ -39,9 +69,11 @@ function openTool(name) {
   if (isPhone()) {
     const sheet = name === 'props' ? 'sheet-props' : 'sheet-tool';
     const isOpen = body.classList.contains('sheet-open') && tool === name;
-    body.classList.remove('sheet-tool', 'sheet-props');
-    body.classList.toggle('sheet-open', !isOpen);
-    if (!isOpen) body.classList.add(sheet);
+    sheetChange(() => {
+      body.classList.remove('sheet-tool', 'sheet-props');
+      body.classList.toggle('sheet-open', !isOpen);
+      if (!isOpen) body.classList.add(sheet);
+    });
   } else {
     if (name === 'props') return;
     if (tool === name && !body.classList.contains('drawer-closed')) { body.classList.add('drawer-closed'); return; }
@@ -74,7 +106,7 @@ function renderCtxBar() {
     if (ctxKey) {
       ctxKey = ''; bar.hidden = true; bar.innerHTML = ''; body.classList.remove('ctx-on');
       // plus rien de sélectionné (toucher dans le vide) : les réglages du clip se referment
-      if (tool === 'props' || tool === 'filters') body.classList.remove('sheet-open');
+      if (tool === 'props' || tool === 'filters') closeSheet();
     }
     return;
   }
@@ -128,11 +160,11 @@ $('ctxBar').addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   const c = state.clips.find((x) => x.id === state.selectedId);
-  if (act === 'back') { document.body.classList.remove('sheet-open'); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
+  if (act === 'back') { closeSheet(); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
   if (!c) return;
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
-  if (act === 'del') { document.body.classList.remove('sheet-open'); $('deleteBtn').click(); return; }
+  if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }
   if (act === 'detach') {
     haptic('medium');
     stateMod.extractAudio(c); // le son passe sur sa propre piste, et c'est lui qui est sélectionné
@@ -147,7 +179,7 @@ $('ctxBar').addEventListener('click', (e) => {
     emit();
     return;
   }
-  if (b.classList.contains('on')) { document.body.classList.remove('sheet-open'); renderCtxBar(); return; } // retoucher = refermer
+  if (b.classList.contains('on')) { closeSheet(); renderCtxBar(); return; } // retoucher = refermer
   if (act === 'filters') { showTool('filters'); renderCtxBar(); return; }
   if (act.startsWith('tab:')) { setPropsTab(c, act.slice(4)); showTool('props'); renderCtxBar(); }
 });
@@ -157,7 +189,7 @@ window.addEventListener('studio:tool', (e) => {
   if (tool !== e.detail || document.body.classList.contains('drawer-closed') || (isPhone() && !document.body.classList.contains('sheet-open'))) openTool(e.detail);
 });
 document.querySelectorAll('.rail [data-tool]').forEach((b) => { b.onclick = () => openTool(b.dataset.tool); });
-$('scrim').onclick = () => document.body.classList.remove('sheet-open');
+$('scrim').onclick = () => closeSheet();
 
 // ---------- volume d'écoute de l'aperçu (n'influence pas l'export) ----------
 {
@@ -221,7 +253,7 @@ for (const host of [$('drawer'), $('inspector')]) {
     grab.onpointerup = () => {
       grab.onpointermove = null; grab.onpointerup = null;
       document.body.classList.remove('sheet-resizing');
-      if (!moved) { document.body.classList.remove('sheet-open'); return; }
+      if (!moved) { closeSheet(); return; }
       localStorage.setItem(SHEET_KEY, parseInt(getComputedStyle(document.body).getPropertyValue('--sheet-h'), 10) || '');
     };
   });
@@ -339,7 +371,7 @@ function renderLibrary() {
     el.ondblclick = () => addClip(el.dataset.id);
   });
   list.querySelectorAll('[data-add]').forEach((b) => {
-    b.onclick = () => { addClip(b.dataset.add); if (isPhone()) document.body.classList.remove('sheet-open'); };
+    b.onclick = () => { addClip(b.dataset.add); if (isPhone()) closeSheet(); };
   });
 }
 
@@ -629,7 +661,7 @@ window.addEventListener('keydown', (e) => {
   else if (!mod && (e.key === '+' || e.key === '=')) { e.preventDefault(); setZoom(state.pps * 1.25); }
   else if (!mod && (e.key === '-' || e.key === '_')) { e.preventDefault(); setZoom(state.pps / 1.25); }
   else if (e.key === '?') { e.preventDefault(); $('helpModal').hidden = false; }
-  else if (e.key === 'Escape') { document.querySelectorAll('.modal').forEach((m) => { m.hidden = true; }); $('projPopover').hidden = true; document.body.classList.remove('sheet-open'); }
+  else if (e.key === 'Escape') { document.querySelectorAll('.modal').forEach((m) => { m.hidden = true; }); $('projPopover').hidden = true; closeSheet(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); player.seek(state.time - (e.shiftKey ? 1 : 1 / 30)); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); player.seek(state.time + (e.shiftKey ? 1 : 1 / 30)); }

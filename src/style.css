@@ -1082,3 +1082,24 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
   .sheet-grab:active::before { background: rgba(255, 255, 255, .6); }
   .inspector .itabs { top: 22px; }
 }
+
+/* ---------- téléphone : mouvement des panneaux (courbe des feuilles d'iOS) ---------- */
+@media (max-width: 900px) {
+  .drawer, .inspector {
+    transition: transform .38s cubic-bezier(.32, .72, 0, 1), bottom .25s ease, height .25s ease;
+    will-change: transform;
+  }
+  /* fermeture un peu plus vive que l'ouverture */
+  body:not(.sheet-open) .drawer, body:not(.sheet-open) .inspector,
+  body.sheet-open.sheet-props .drawer, body.sheet-open.sheet-tool .inspector {
+    transition: transform .28s cubic-bezier(.4, 0, .6, 1), bottom .25s ease, height .25s ease;
+  }
+  /* changement de panneau (Texte → Audio…) : le contenu arrive en fondu léger */
+  .drawer > .tool-panel:not([hidden]) { animation: sheet-content-in .24s ease-out; }
+  @keyframes sheet-content-in { from { opacity: 0; transform: translateY(6px); } }
+  body.sheet-resizing .drawer, body.sheet-resizing .inspector { transition: none; }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .drawer, .inspector { transition: none !important; }
+  .drawer > .tool-panel:not([hidden]) { animation: none; }
+}
