@@ -25,7 +25,7 @@ Il est réglé pour l'instant sur **`com.motionlab.app`** (provisoire). Il est �
 ## 3. Côté Codemagic
 
 1. **Mets le projet sur un dépôt Git** (GitHub, GitLab ou Bitbucket), puis ajoute-le dans Codemagic (**Add application**, type *Capacitor*, configuration par `codemagic.yaml`).
-2. **Team settings → Team integrations → Developer Portal → Connect** : ajoute la clé API (Issuer ID, Key ID, fichier `.p8`). Donne-lui exactement le nom **`MotionLab`**, ou change `app_store_connect:` dans `codemagic.yaml`.
+2. **Team settings → Team integrations → Developer Portal → Connect** : ajoute la clé API (Issuer ID, Key ID, fichier `.p8`). Déjà fait : la clé existante **« Hevogame account »** est utilisée (`app_store_connect:` dans `codemagic.yaml`).
 3. **Team settings → codemagic.yaml settings → Code signing identities** :
    - onglet *iOS certificates* → **Generate certificate** (type *Apple Distribution*), avec la clé ajoutée juste avant ;
    - onglet *iOS provisioning profiles* → **Fetch profiles**. Il faut un profil *App Store* pour ton identifiant. S'il n'existe pas encore, crée-le sur developer.apple.com (*Profiles → + → App Store Connect*, avec le certificat généré), puis refais *Fetch profiles*.

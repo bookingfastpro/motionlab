@@ -6,9 +6,9 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     integrations:
-      # Nom exact de la clé API App Store Connect ajoutée dans Codemagic
-      # (Team settings > Team integrations > Developer Portal).
-      app_store_connect: MotionLab
+      # Nom exact de la clé API App Store Connect dans Codemagic
+      # (Settings > Integrations > Developer Portal > Manage keys).
+      app_store_connect: Hevogame account
     environment:
       ios_signing:
         distribution_type: app_store
