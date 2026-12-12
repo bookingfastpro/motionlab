@@ -1,5 +1,5 @@
 // Timeline multipiste : règle, pistes, clips (déplacer, rogner), tête de lecture, dépôt de médias.
-import { haptic } from './native.js';
+import { haptic, isIOS } from './native.js';
 import {
   state, emit, checkpoint, mediaOf, clipDuration, clipEnd, projectDuration, trackOf, kindFor, addClip, removeTrack,
   clipType, sourceDuration, clipLabel, beatTimes,
@@ -24,10 +24,39 @@ export function fmt(t, withCs = true) {
 let openTab = () => {};
 export const setTabOpener = (fn) => { openTab = fn; };
 
+// ---------- tête de lecture centrée (téléphone et tablette) ----------
+// La ligne jaune reste au milieu ; on fait glisser la timeline pour avancer ou reculer.
+const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+export const isCentered = () => isIOS || !!coarse?.matches; // iPhone et iPad, même avec un trackpad
+let centerLine = null;
+let pad = 0;           // marge avant 0 s et après la fin : permet de centrer n'importe quel instant
+let appScroll = -1;    // dernière position imposée par l'app (lecture), à ne pas confondre avec le doigt
+let touching = false;  // un doigt fait défiler la timeline
+let liftedId = null;   // clip soulevé par un appui long (garde son effet visuel pendant le déplacement)
+
+let onQuickAdd = () => {};
+/** Action du bouton « + » au bout de la piste vidéo (branchée par main.js). */
+export const setQuickAdd = (fn) => { onQuickAdd = fn; };
+
 export function init() {
   labelsEl = $('tlLabels');
   scrollEl = $('tlScroll');
   contentEl = $('tlContent');
+  centerLine = document.createElement('div');
+  centerLine.className = 'center-playhead';
+  centerLine.setAttribute('aria-hidden', 'true');
+  scrollEl.parentElement.appendChild(centerLine);
+  const apply = () => { document.body.classList.toggle('tl-centered', isCentered()); render(); };
+  coarse?.addEventListener?.('change', apply);
+  document.body.classList.toggle('tl-centered', isCentered());
+  // le doigt fait défiler : la position au centre devient le temps courant
+  scrollEl.addEventListener('scroll', () => {
+    if (!isCentered()) return;
+    if (Math.abs(scrollEl.scrollLeft - appScroll) < 1.5) return;
+    const t = Math.max(0, Math.min(projectDuration(), scrollEl.scrollLeft / state.pps));
+    if (Math.abs(t - state.time) > 1e-4) player.seek(t);
+  }, { passive: true });
+  bindPan();
   render();
 }
 
@@ -38,7 +67,10 @@ function tickStep(pps) {
 
 export function render() {
   const pps = state.pps;
-  const total = Math.max(projectDuration() + 10, scrollEl.clientWidth / pps);
+  const centered = isCentered();
+  pad = centered ? Math.round(scrollEl.clientWidth / 2) : 0;
+  // en mode centré, la timeline s'arrête à la fin du projet (+ place pour le bouton « + »)
+  const total = centered ? projectDuration() + 1.5 : Math.max(projectDuration() + 10, scrollEl.clientWidth / pps);
   const width = Math.ceil(total * pps);
 
   // libellés
@@ -78,7 +110,7 @@ export function render() {
         (c.fadeOut > 0 ? `<i class="fade out" style="width:${(c.fadeOut * pps)}px"></i>` : '');
       const badge = c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '';
       const icon = '';
-      return `<div class="clip ${type}${sel}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
+      return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${icon}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
     let joins = '';
@@ -91,14 +123,32 @@ export function render() {
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;
       }
     }
-    return `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}</div>`;
+    // bouton « + » au bout de la piste vidéo principale : ajouter vite plusieurs médias, dans l'ordre
+    let add = '';
+    if (t.id === mainVideoTrack()?.id) {
+      const end = state.clips.filter((c) => c.track === t.id).reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+      add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ajouter des vidéos ou photos à la fin" aria-label="Ajouter des médias à la fin de la piste">${'<svg><use href="#i-plus"/></svg>'}</button>`;
+    }
+    return `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
   }).join('');
 
-  contentEl.style.width = width + 'px';
+  contentEl.style.width = width + 2 * pad + 'px';
+  contentEl.style.paddingLeft = pad + 'px';
+  contentEl.style.paddingRight = pad + 'px';
   contentEl.innerHTML = `<div class="ruler" id="ruler">${ticks}</div>${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
   playheadEl = $('playhead');
+  if (centerLine) {
+    centerLine.hidden = !centered;
+    centerLine.style.left = `${scrollEl.offsetLeft + scrollEl.clientWidth / 2}px`;
+  }
   updatePlayhead();
   bind();
+}
+
+/** Piste vidéo principale : la plus basse des pistes vidéo (celle où arrivent les médias). */
+function mainVideoTrack() {
+  const v = state.tracks.filter((t) => t.kind === 'video');
+  return v[v.length - 1];
 }
 
 function escapeHtml(s) {
@@ -108,6 +158,14 @@ function escapeHtml(s) {
 export function updatePlayhead(follow = false) {
   if (!playheadEl) return;
   const x = state.time * state.pps;
+  if (isCentered()) {
+    // la ligne reste au centre : c'est la timeline qui se déplace
+    if (!touching) {
+      const target = Math.round(x);
+      if (Math.abs(scrollEl.scrollLeft - target) >= 1) { scrollEl.scrollLeft = target; appScroll = scrollEl.scrollLeft; }
+    }
+    return;
+  }
   playheadEl.style.left = x + 'px';
   if (follow) {
     const { scrollLeft, clientWidth } = scrollEl;
@@ -117,7 +175,7 @@ export function updatePlayhead(follow = false) {
 
 const timeFromEvent = (e) => {
   const r = contentEl.getBoundingClientRect();
-  return Math.max(0, (e.clientX - r.left) / state.pps);
+  return Math.max(0, (e.clientX - r.left - pad) / state.pps);
 };
 
 function snapPoints(excludeId) {
@@ -168,15 +226,21 @@ function bind() {
       haptic('select');
     };
   };
+  const centered = isCentered();
   const ruler = $('ruler');
-  ruler.onpointerdown = (e) => dragPlayhead(ruler, e);
+  // mode centré : la règle défile avec le reste (géré par bindPan), pas de tête de lecture à attraper
+  ruler.onpointerdown = centered ? null : (e) => dragPlayhead(ruler, e);
   const grab = playheadEl?.querySelector('.ph-grab');
-  if (grab) grab.onpointerdown = (e) => dragPlayhead(grab, e);
+  if (grab) grab.onpointerdown = centered ? null : (e) => dragPlayhead(grab, e);
+  contentEl.querySelectorAll('[data-quickadd]').forEach((b) => {
+    b.onpointerdown = (e) => e.stopPropagation();
+    b.onclick = () => onQuickAdd();
+  });
 
   // clic sur une zone vide d'une piste : désélectionne et place le curseur
   contentEl.querySelectorAll('.track-row').forEach((row) => {
     row.onpointerdown = (e) => {
-      if (e.target !== row) return;
+      if (e.target !== row || centered) return; // mode centré : toucher le vide désélectionne (bindPan)
       state.selectedId = null;
       player.seek(timeFromEvent(e));
       emit('selection');
@@ -208,8 +272,93 @@ function bind() {
     };
   });
   contentEl.querySelectorAll('.clip').forEach((el) => {
-    el.onpointerdown = (e) => startDrag(e, el);
+    // mode centré : seules les poignées agissent tout de suite ; glisser fait défiler, appui long déplace
+    el.onpointerdown = (e) => { if (!centered || e.target.classList.contains('h')) startDrag(e, el); };
   });
+}
+
+/**
+ * Gestes du mode centré, sur toute la timeline :
+ * - glisser : fait défiler (avec élan), le temps courant suit le centre ;
+ * - toucher un clip : le sélectionne ; toucher le vide : désélectionne ;
+ * - appui long sur un clip : on peut le déplacer (petite vibration au moment où il « se détache »).
+ */
+function bindPan() {
+  let g = null; // geste en cours
+  let inertia = 0;
+  const body = scrollEl.parentElement; // .tl-body, défilement vertical des pistes
+  const LONG_PRESS = 380, SLOP = 7;
+
+  scrollEl.addEventListener('pointerdown', (e) => {
+    if (!isCentered() || e.button > 0) return;
+    if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
+    cancelAnimationFrame(inertia);
+    const clipEl = e.target.closest('.clip');
+    g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
+    try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+    if (clipEl) {
+      g.timer = setTimeout(() => {
+        if (!g || g.moved) return;
+        g.dragging = true;
+        haptic('medium');
+        clipEl.classList.add('lifted');
+        liftedId = clipEl.dataset.id;
+        // on bascule sur le déplacement classique d'un clip, à partir de la position actuelle du doigt
+        startDrag({ clientX: g.lx, clientY: g.y0, target: clipEl, preventDefault() {}, stopPropagation() {} }, clipEl);
+      }, LONG_PRESS);
+    }
+  });
+
+  scrollEl.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id || g.dragging) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (!g.moved && Math.hypot(dx, dy) < SLOP) return;
+    if (!g.moved) {
+      g.moved = true;
+      clearTimeout(g.timer);
+      touching = true;
+      if (state.playing) player.pause();
+    }
+    const now = performance.now();
+    g.v = (e.clientX - g.lx) / Math.max(1, now - g.lt); // px/ms, pour l'élan
+    g.lx = e.clientX;
+    g.lt = now;
+    scrollEl.scrollLeft = g.sl - dx;
+    body.scrollTop = g.st - dy;
+  });
+
+  const end = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.timer);
+    const gesture = g;
+    g = null;
+    touching = false;
+    gesture.clipEl?.classList.remove('lifted');
+    if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
+    if (gesture.dragging) return; // startDrag termine lui-même le déplacement
+    if (!gesture.moved) {
+      // simple toucher : sélection
+      const id = gesture.clipEl?.dataset.id || null;
+      if (state.selectedId !== id) { state.selectedId = id; emit('selection'); }
+      return;
+    }
+    // élan : la timeline continue un peu sur sa lancée
+    let v = Math.max(-2.5, Math.min(2.5, gesture.v)); // px/ms, plafonné : un lancer reste maîtrisable
+    if (performance.now() - gesture.lt > 80) v = 0; // doigt arrêté avant d'être levé
+    let last = performance.now();
+    const step = (now) => {
+      const dt = now - last;
+      last = now;
+      v *= Math.pow(0.992, dt);
+      if (Math.abs(v) < 0.02) { touching = false; return; }
+      touching = true;
+      scrollEl.scrollLeft -= v * dt;
+      inertia = requestAnimationFrame(step);
+    };
+    if (Math.abs(v) > 0.05) inertia = requestAnimationFrame(step);
+  };
+  scrollEl.addEventListener('pointerup', end);
+  scrollEl.addEventListener('pointercancel', end);
 }
 
 function startDrag(e, el) {

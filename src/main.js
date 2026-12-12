@@ -236,6 +236,32 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
   });
 }
 
+// ---------- bouton « + » au bout de la piste vidéo : plusieurs médias d'un coup, ajoutés dans l'ordre ----------
+{
+  const quickInput = document.createElement('input');
+  quickInput.type = 'file';
+  quickInput.multiple = true;
+  quickInput.accept = 'video/*,image/*';
+  quickInput.hidden = true;
+  document.body.appendChild(quickInput);
+  const appendAll = (ids) => {
+    for (const id of ids) addClip(id); // chaque média se place à la suite du précédent
+    if (ids.length) toast(ids.length > 1 ? `${ids.length} médias ajoutés à la suite` : 'Média ajouté à la suite');
+  };
+  quickInput.onchange = async () => {
+    const files = [...quickInput.files];
+    quickInput.value = '';
+    appendAll(await importFiles(files));
+  };
+  timeline.setQuickAdd(async () => {
+    if (hasNativeImport) {
+      try { appendAll(await stateMod.importNative(nativePick)); } catch (err) { toast(`Import impossible : ${err.message}`, 'error'); }
+    } else {
+      quickInput.click();
+    }
+  });
+}
+
 // ---------- app iOS : import natif (sans conversion) + copies de travail ----------
 if (hasNativeImport) {
   stateMod.setProxyMaker(async (m) => nativeProxy(await mediaFilePath(m.file)));

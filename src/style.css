@@ -852,3 +852,26 @@ html.native .hide-native { display: none !important; }
   background: rgba(0,0,0,.82); color: #9ff59f; font: 10.5px/1.45 ui-monospace, Menlo, monospace; border-radius: 10px;
   white-space: pre-wrap; word-break: break-all; pointer-events: none; max-height: 45vh; overflow: hidden;
 }
+
+/* ---------- timeline à tête de lecture centrée (écran tactile : téléphone, tablette) ---------- */
+.tl-body { position: relative; }
+.center-playhead {
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--beam); z-index: 6; pointer-events: none;
+  box-shadow: 0 0 10px rgba(255,213,74,.45);
+}
+.center-playhead::before { content: ""; position: absolute; top: 2px; left: -6px; width: 14px; height: 16px; border-radius: 4px 4px 7px 7px; background: var(--beam); }
+body.tl-centered .tl-scroll { touch-action: none; scrollbar-width: none; overscroll-behavior: contain; }
+body.tl-centered .tl-scroll::-webkit-scrollbar { display: none; }
+body.tl-centered .tl-body { touch-action: none; }
+body.tl-centered .playhead { display: none; }
+body.tl-centered .ruler { cursor: grab; }
+.clip.lifted { transform: translateY(-3px) scale(1.02); box-shadow: inset 0 0 0 2px var(--c), 0 10px 24px rgba(0,0,0,.5); z-index: 4; transition: transform .12s, box-shadow .12s; }
+
+/* bouton « + » au bout de la piste vidéo */
+.track-end-add {
+  position: absolute; top: 50%; width: 34px; min-height: 34px; height: 34px; padding: 0; margin-top: -17px; border-radius: 10px;
+  background: var(--g700); color: var(--beam); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--beam) 55%, transparent); z-index: 3;
+}
+.track-end-add svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.track-end-add:hover:not(:disabled) { background: var(--g600); }
+.track-row.empty .track-end-add { width: 30px; min-height: 26px; height: 26px; margin-top: -13px; }
