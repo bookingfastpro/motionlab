@@ -808,3 +808,22 @@ html.native .hide-native { display: none !important; }
   .zoom { flex: 0 1 auto; min-width: 0; }
   .zoom input[type="range"] { width: auto; flex: 1 1 56px; min-width: 40px; max-width: 90px; }
 }
+
+/* ---------- bibliothèque : import en cours, suppression, boutons visibles au toucher ---------- */
+.media-item.pending { cursor: progress; }
+.media-item.pending .thumb { background: linear-gradient(100deg, var(--g700) 30%, var(--g600) 50%, var(--g700) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -150% 0; } }
+.media-item .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.25); border-top-color: var(--text); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .media-item.pending .thumb, .media-item .spinner { animation: none; } }
+.media-item .del {
+  position: absolute; top: 6px; left: 6px; width: 28px; min-height: 28px; padding: 0; border-radius: 50%;
+  background: rgba(23,22,29,.78); color: var(--text); opacity: 0; transition: opacity .12s;
+}
+.media-item .del svg { width: 15px; height: 15px; }
+.media-item .del:hover:not(:disabled) { background: var(--danger); color: #fff; }
+.media-item:hover .del, .media-item:focus-within .del { opacity: 1; }
+/* écran tactile : pas de survol, les boutons restent visibles */
+@media (hover: none) {
+  .media-item .add, .media-item .del { opacity: 1; width: 32px; min-height: 32px; }
+}

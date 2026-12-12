@@ -49,10 +49,16 @@ export const kindFor = (mediaType) => (mediaType === 'audio' ? 'audio' : 'video'
 // ---------- historique ----------
 const undoStack = [];
 const redoStack = [];
-const snapshot = () => JSON.stringify({ clips: state.clips, tracks: state.tracks, aspect: state.aspect, background: state.background });
+// Médias supprimés de la bibliothèque, gardés en mémoire pour qu'« Annuler » puisse les rendre.
+const mediaTrash = new Map();
+const snapshot = () => JSON.stringify({ clips: state.clips, tracks: state.tracks, aspect: state.aspect, background: state.background, mediaIds: state.media.map((m) => m.id) });
 function restore(json) {
-  const s = JSON.parse(json);
+  const { mediaIds, ...s } = JSON.parse(json);
   Object.assign(state, s);
+  // un média supprimé depuis revient (on n'en retire jamais : un import n'est pas une étape d'annulation)
+  for (const id of mediaIds || []) {
+    if (!state.media.some((m) => m.id === id) && mediaTrash.has(id)) state.media.push(mediaTrash.get(id));
+  }
   if (!state.clips.some((c) => c.id === state.selectedId)) state.selectedId = null;
 }
 /** À appeler juste AVANT une modification. */
@@ -418,27 +424,47 @@ async function probe(url, type) {
   }
 }
 
+let saveQueue = Promise.resolve();
+
+/**
+ * Importe des fichiers. Chaque fichier apparaît tout de suite dans Médias (carte « Import… »),
+ * puis se complète dès que sa durée et sa vignette sont lues. La copie dans le stockage de l'app
+ * se fait ensuite en arrière-plan, une à la fois : sur iPhone, elle prend plusieurs secondes par vidéo.
+ */
 export async function importFiles(files) {
   const ids = [];
-  const list = [...files].filter((f) => typeOf(f));
-  let n = 0;
-  for (const file of list) {
-    const type = typeOf(file);
-    n++;
-    if (list.length > 1) toast(`Import ${n} / ${list.length} : ${file.name}`, 'info', 2500);
-    const url = URL.createObjectURL(file);
+  const items = [...files].filter((f) => typeOf(f)).map((file) => {
+    const media = { id: newId('m'), name: file.name, type: typeOf(file), url: URL.createObjectURL(file), duration: NaN, width: 0, height: 0, thumb: null, pending: true };
+    state.media.push(media);
+    return { media, file };
+  });
+  if (items.length) emit('media');
+  for (const { media, file } of items) {
     try {
-      const info = await probe(url, type);
-      const id = newId('m');
-      const media = { id, name: file.name, type, url, ...info };
-      state.media.push(media);
-      await mediaHook?.(media, file);
-      ids.push(id);
-      emit('media');
+      Object.assign(media, await probe(media.url, media.type));
+      delete media.pending;
+      ids.push(media.id);
+      saveQueue = saveQueue.then(() => mediaHook?.(media, file));
     } catch (e) {
-      URL.revokeObjectURL(url);
-      toast(`Ce navigateur ne sait pas lire « ${file.name} ». Essaie un fichier MP4, MOV, JPG, PNG ou MP3.`, 'error');
+      URL.revokeObjectURL(media.url);
+      state.media = state.media.filter((m) => m !== media);
+      toast(`Ce fichier ne peut pas être lu : « ${file.name} ». Essaie un fichier MP4, MOV, JPG, PNG ou MP3.`, 'error');
     }
+    emit('media');
   }
   return ids;
+}
+
+/** Retire un média de la bibliothèque, avec les clips qui l'utilisent. Annulable. */
+export function deleteMedia(id) {
+  const m = state.media.find((x) => x.id === id);
+  if (!m || m.pending) return 0;
+  checkpoint();
+  const removed = state.clips.filter((c) => c.mediaId === id).length;
+  state.clips = state.clips.filter((c) => c.mediaId !== id);
+  state.media = state.media.filter((x) => x.id !== id);
+  mediaTrash.set(id, m);
+  if (!state.clips.some((c) => c.id === state.selectedId)) state.selectedId = null;
+  emit();
+  return removed;
 }

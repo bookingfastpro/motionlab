@@ -43,7 +43,7 @@ const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips'];
 
 function serialize() {
   const data = Object.fromEntries(PROJECT_FIELDS.map((k) => [k, state[k]]));
-  data.media = state.media.map(({ url, ...m }) => ({ ...m, duration: isFinite(m.duration) ? m.duration : null }));
+  data.media = state.media.filter((m) => !m.pending).map(({ url, ...m }) => ({ ...m, duration: isFinite(m.duration) ? m.duration : null }));
   data.pps = state.pps;
   return JSON.parse(JSON.stringify(data));
 }

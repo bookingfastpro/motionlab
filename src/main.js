@@ -156,18 +156,38 @@ cv.addEventListener('pointerdown', (e) => {
 });
 
 // ---------- médias ----------
+let lastLibKey = '';
 function renderLibrary() {
+  lastLibKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   const list = $('mediaList');
   list.innerHTML = state.media.map((m) => {
-    const vis = m.type === 'audio' ? icon('audio') : `<img src="${m.thumb}" alt="" />`;
+    if (m.pending) {
+      return `<div class="media-item pending" data-id="${m.id}" title="${esc(m.name)}" aria-busy="true">
+        <div class="thumb"><span class="spinner" aria-hidden="true"></span><span class="dur">Import…</span></div>
+        <div class="name">${esc(m.name)}</div></div>`;
+    }
+    const vis = m.type === 'audio' ? icon('audio') : m.thumb ? `<img src="${m.thumb}" alt="" />` : icon('layer-video');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
       <div class="thumb">${vis}<span class="dur">${dur}</span></div>
       <div class="name">${esc(m.name)}</div>
+      <button class="del" data-del="${m.id}" title="Supprimer ce média" aria-label="Supprimer ${esc(m.name)}">${icon('trash')}</button>
       <button class="add" data-add="${m.id}" title="Ajouter à la fin de la timeline" aria-label="Ajouter ${esc(m.name)}">${icon('plus')}</button></div>`;
   }).join('');
   $('mediaHint').hidden = !state.media.length;
-  list.querySelectorAll('.media-item').forEach((el) => {
+  list.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const id = b.dataset.del;
+      const m = state.media.find((x) => x.id === id);
+      const used = state.clips.filter((c) => c.mediaId === id).length;
+      if (used && !confirm(`« ${m.name} » est utilisé par ${used} clip${used > 1 ? 's' : ''} sur la timeline. Supprimer le média et ${used > 1 ? 'ces clips' : 'ce clip'} ?`)) return;
+      haptic('medium');
+      stateMod.deleteMedia(id);
+      toast(used ? `Média et ${used} clip${used > 1 ? 's' : ''} supprimés. Annuler pour revenir en arrière.` : 'Média supprimé. Annuler pour revenir en arrière.');
+    };
+  });
+  list.querySelectorAll('.media-item:not(.pending)').forEach((el) => {
     el.ondragstart = (e) => {
       e.dataTransfer.setData('text/media-id', el.dataset.id);
       e.dataTransfer.effectAllowed = 'copy';
@@ -425,6 +445,9 @@ onChange((what) => {
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
   if (what === 'media') { renderLibrary(); return; }
+  // suppression d'un média, annuler / rétablir : la bibliothèque suit
+  const libKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
+  if (libKey !== lastLibKey) renderLibrary();
   if (what !== 'transport') {
     player.setResolution(720);
     player.refresh();
