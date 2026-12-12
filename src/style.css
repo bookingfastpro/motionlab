@@ -793,3 +793,18 @@ html.native .hide-native { display: none !important; }
 }
 .playhead.dragging::before { transform: scale(1.25); transform-origin: 50% 0; }
 .playhead::before { transition: transform .12s; }
+
+/* ---------- barre d'outils de la timeline : boutons de piste en icônes, zoom toujours visible ---------- */
+.track-add .ta-icon { display: none; }
+@media (max-width: 900px) {
+  .tl-toolbar { gap: 6px; padding: 4px 6px; flex-wrap: nowrap; min-width: 0; }
+  .tool-group { gap: 2px; flex: none; }
+  .tool-group + .tool-group:not(.zoom) { padding-left: 6px; }
+  .tl-toolbar .icon-btn { width: 34px; }
+  .track-add { width: 38px; min-height: 34px; padding: 0; justify-content: center; }
+  .track-add .ta-full, .track-add .ta-lbl { display: none; }
+  .track-add .ta-icon { display: block; width: 20px; height: 20px; }
+  .tl-toolbar .spacer { flex: 1 1 0; min-width: 0; }
+  .zoom { flex: 0 1 auto; min-width: 0; }
+  .zoom input[type="range"] { width: auto; flex: 1 1 56px; min-width: 40px; max-width: 90px; }
+}
