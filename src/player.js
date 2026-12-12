@@ -188,7 +188,16 @@ function getEl(clip) {
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
     // « live » : la lecture a réellement démarré (sur iPhone, play() met un moment à produire des images)
-    el.addEventListener('playing', () => { const x = els.get(clip.id); if (x && x.el === el) x.live = true; });
+    el.addEventListener('playing', () => {
+      const x = els.get(clip.id);
+      if (!x || x.el !== el) return;
+      x.live = true;
+      if (x.playAskedAt) {
+        const lat = (performance.now() - x.playAskedAt) / 1000;
+        if (lat > 0 && lat < 2) startLatency = startLatency * 0.7 + lat * 0.3;
+        x.playAskedAt = 0;
+      }
+    });
     for (const ev of ['pause', 'waiting', 'seeking', 'emptied']) el.addEventListener(ev, () => { const x = els.get(clip.id); if (x && x.el === el) x.live = false; });
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
@@ -221,10 +230,11 @@ function dispose(id) {
 }
 
 /** Met chaque média dans le bon état (lecture/pause, position) pour le temps courant. */
-// Préchauffage : sur iPhone, un lecteur vidéo met jusqu'à une seconde à démarrer. Le lecteur du clip suivant
-// démarre donc un peu avant son début, très lentement et sans son, puis passe à vitesse normale au raccord.
-const PREROLL = 0.8;      // secondes avant le début du clip
-const PREROLL_RATE = 0.1; // vitesse pendant le préchauffage (avance de 0,08 s au plus)
+// Préchauffage : sur iPhone, un lecteur vidéo met plusieurs centaines de ms à démarrer. Le lecteur du clip
+// suivant démarre donc, à vitesse normale et sans son, juste assez tôt pour tourner au moment du raccord.
+// Ce délai de démarrage est mesuré à chaque lecture (startLatency) pour viser de plus en plus juste.
+// (Changer la vitesse d'un lecteur en cours, comme avant, faisait recharger la vidéo sur iPhone : petits retours en arrière.)
+let startLatency = isIOS ? 0.35 : 0.08; // secondes, moyenne glissante
 const START_HOLD = 1200;  // ms : au plus, l'horloge attend qu'une vidéo qui vient de démarrer tourne vraiment
 
 function sync() {
@@ -238,15 +248,14 @@ function sync() {
     if (e.kind === 'image') continue;
     const el = e.el;
     const active = isActive(c, t);
-    const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < PREROLL;
+    const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(1, startLatency * 1.1);
     const vol = active ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
     if (e.gain) {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
     } else el.volume = Math.min(1, vol);
-    if (active && e.prerolling) e.prerolling = false; // raccord : on passe à vitesse normale
-    const rate = e.prerolling ? PREROLL_RATE : c.speed;
-    if (el.playbackRate !== rate) { try { el.playbackRate = rate; } catch { /* vitesse refusée : tant pis */ } }
+    if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
+    if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing)) e.activeSince = 0;
 
     if (active) {
@@ -256,6 +265,7 @@ function sync() {
       if (state.playing) {
         if (el.paused) {
           if (Math.abs(el.currentTime - target) > 0.1) el.currentTime = target;
+          e.playAskedAt = performance.now();
           el.play().catch(() => {});
         } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed) {
           el.currentTime = target; // rattrapage si le média a dérivé
@@ -268,7 +278,7 @@ function sync() {
       if (!e.prerolling) {
         e.prerolling = true;
         if (Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
-        try { el.playbackRate = PREROLL_RATE; } catch { /* ignore */ }
+        e.playAskedAt = performance.now();
         el.play().catch(() => {});
       }
     } else {
@@ -560,7 +570,19 @@ function loop() {
   lastLoopAt = now;
   let t = playStartT + (now - playStartPerf) / 1000;
   const m = mediaClock(t);
-  if (m != null && Math.abs(m - t) > 0.04) { playStartT = m; playStartPerf = now; t = m; }
+  if (m != null) {
+    const err = m - t;
+    if (Math.abs(err) > 0.25) {
+      // gros écart (média qui a vraiment décroché) : recalage direct
+      playStartT = m; playStartPerf = now; t = m;
+    } else if (Math.abs(err) > 0.012) {
+      // petit écart : on rattrape 10 % par image, sans à-coups (la position d'une vidéo iOS est un peu irrégulière)
+      playStartT += err * 0.1;
+      t += err * 0.1;
+    }
+  }
+  // l'horloge ne recule jamais pendant la lecture : plus de petits retours en arrière visibles
+  if (t < state.time && state.time - t < 0.25) { playStartT += state.time - t; t = state.time; }
   state.time = t;
   if (state.time >= end) {
     state.time = end;
