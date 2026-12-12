@@ -931,5 +931,5 @@ body.is-empty #videoLayer { visibility: hidden; }
   .media-list .media-item .name, .media-list .media-item .meta { font-size: 11px; }
 }
 
-/* téléphone : un panneau ouvert prend environ 65 % de la place entre la barre du haut et les onglets, l'aperçu le reste */
-:root { --sheet-def: calc((100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.65); }
+/* téléphone : un panneau ouvert prend environ 60 % de la place entre la barre du haut et les onglets, l'aperçu le reste */
+:root { --sheet-def: calc((100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.58); }

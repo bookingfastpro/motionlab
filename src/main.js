@@ -98,7 +98,7 @@ $('scrim').onclick = () => document.body.classList.remove('sheet-open');
 }
 
 // ---------- téléphone : poignée des panneaux (glisser = hauteur, toucher = fermer) ----------
-const SHEET_KEY = 'ml.sheetH2'; // (v2 : nouvelle hauteur par défaut, ~65 %)
+const SHEET_KEY = 'ml.sheetH3'; // (v3 : nouvelle hauteur par défaut, ~60 %)
 const savedSheet = +localStorage.getItem(SHEET_KEY);
 if (savedSheet) document.body.style.setProperty('--sheet-h', `${savedSheet}px`);
 for (const host of [$('drawer'), $('inspector')]) {
