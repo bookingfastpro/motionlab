@@ -42,6 +42,65 @@ export function init(c) {
   canvas = c;
   ctx2d = canvas.getContext('2d');
   setResolution(720);
+  ensureLayer();
+}
+
+// ---------- aperçu direct (iPhone / iPad) ----------
+// iOS ne décode de façon fiable que les vidéos réellement affichées dans la page. Recopier dans le canvas les
+// images de lecteurs invisibles donnait un aperçu noir ou instable. Sur iOS, les vidéos sont donc affichées
+// directement (une couche sous le canvas), placées comme dans le montage : taille, position, rotation, opacité,
+// réglages de couleur. Le canvas, transparent, ne dessine plus que les textes, les images et le cadre de sélection.
+// Un clip avec un effet qui exige un traitement pixel (fond vert, masque, détourage…) garde le rendu canvas,
+// et l'export n'est pas concerné (rendu canvas complet).
+const DIRECT = isIOS || (typeof localStorage !== 'undefined' && localStorage.getItem('ml.direct') === '1');
+let videoLayer = null;
+let zCounter = 0;
+const PARKED = 'left:0;top:0;width:8px;height:8px;opacity:0.01;transform:none;filter:none;z-index:0;';
+
+function ensureLayer() {
+  if (!DIRECT || videoLayer || !canvas?.parentElement) return;
+  videoLayer = document.createElement('div');
+  videoLayer.id = 'videoLayer';
+  canvas.parentElement.insertBefore(videoLayer, canvas);
+  document.body.classList.add('direct-video');
+  const place = () => {
+    Object.assign(videoLayer.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.offsetWidth}px`, height: `${canvas.offsetHeight}px` });
+    requestDraw();
+  };
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(place);
+    ro.observe(canvas);
+    ro.observe(canvas.parentElement);
+  }
+  window.addEventListener('resize', place);
+  place();
+}
+
+/** Ce clip vidéo peut-il être affiché directement par iOS (sans passer par le canvas) ? */
+function directOK(c, e) {
+  return DIRECT && !!videoLayer && !exporting && !precise && e.kind === 'video'
+    && (!c.mask || c.mask === 'none') && !c.stab && !c.removeBg && !needsPixels(c)
+    && (!c.blend || c.blend === 'source-over') && c.bgFill !== 'blur';
+}
+
+/** Place le lecteur vidéo d'un clip dans la couche directe, comme le canvas l'aurait dessiné. Renvoie sa boîte (px canvas). */
+function placeDirect(c, e, v, f, alpha) {
+  const el = e.el;
+  const m = mediaOf(c);
+  const w = el.videoWidth || m?.width, h = el.videoHeight || m?.height;
+  if (!w || !h) return null;
+  const W = canvas.width, H = canvas.height;
+  const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
+  const dw = w * fit, dh = h * fit;
+  const cx = W / 2 + v.x * W + f.dx * W, cy = H / 2 + v.y * H + f.dy * H;
+  const k = (videoLayer.clientWidth || canvas.offsetWidth || W) / W; // px canvas -> px écran
+  const px = (n) => `${Math.round(n * k * 100) / 100}px`;
+  const css = `left:${px(cx - dw / 2)};top:${px(cy - dh / 2)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
+    + `transform:rotate(${(v.rot + f.rot).toFixed(2)}deg) scale(${(f.scale * (c.flip ? -1 : 1)).toFixed(4)},${f.scale.toFixed(4)});`
+    + `filter:${cssFilter(colorOf(c), f.blur, Math.min(W, H) * k)};z-index:${++zCounter};`;
+  if (e.css !== css) { el.style.cssText = css; e.css = css; }
+  e.shown = true;
+  return { x: cx - dw / 2, y: cy - dh / 2, w: dw, h: dh };
 }
 
 // ---------- définition de l'aperçu ----------
@@ -209,6 +268,14 @@ function getEl(clip) {
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
   e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
+  if (DIRECT && kind === 'video' && videoLayer) {
+    // dans la page, pour qu'iOS décode vraiment ses images ; « garé » (quasi invisible) tant qu'il n'est pas affiché
+    el.setAttribute('playsinline', '');
+    el.disablePictureInPicture = true;
+    el.style.cssText = PARKED;
+    e.css = PARKED;
+    videoLayer.appendChild(el);
+  }
   els.set(clip.id, e);
   connect(e);
   return e;
@@ -231,7 +298,7 @@ function primeFrame(el) {
 function dispose(id) {
   const e = els.get(id);
   if (!e) return;
-  if (e.kind !== 'image') { e.el.pause(); e.el.removeAttribute('src'); e.el.load(); }
+  if (e.kind !== 'image') { e.el.pause(); e.el.removeAttribute('src'); e.el.load(); e.el.remove?.(); }
   if (e.gain) e.gain.disconnect();
   els.delete(id);
 }
@@ -295,6 +362,13 @@ function sync() {
 
   for (const c of state.clips) {
     if (c.text != null) continue;
+    if (DIRECT) {
+      // iOS limite le nombre de vidéos décodées en même temps : on ne garde un lecteur que pour les clips
+      // à l'écran, sur le point d'y arriver (4 s) ou qui viennent d'en sortir (transition)
+      const end = clipEnd(c);
+      const near = (t >= c.start && t < end) || (t < c.start && c.start - t < 4) || (t >= end && t - end < 1.5);
+      if (!near) { if (els.has(c.id)) dispose(c.id); continue; }
+    }
     const e = getEl(c);
     if (e.kind === 'image') continue;
     const el = e.el;
@@ -445,6 +519,7 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   if (alpha <= 0.001) return null;
   const isText = c.text != null;
   const e = isText ? null : getEl(c);
+  if (e && !clipIn && directOK(c, e)) return placeDirect(c, e, v, f, alpha); // iOS : la vidéo est affichée par le système
   ctx2d.save();
   if (clipIn) {
     ctx2d.beginPath();
@@ -504,8 +579,17 @@ function incomingFor(c, trackClips, t) {
 export function draw() {
   if (!ctx2d) return;
   const W = canvas.width, H = canvas.height;
-  ctx2d.fillStyle = state.background;
-  ctx2d.fillRect(0, 0, W, H);
+  const direct = DIRECT && !!videoLayer && !exporting && !precise;
+  if (direct) {
+    // canvas transparent au-dessus des vidéos ; le fond du projet est porté par la couche vidéo
+    ctx2d.clearRect(0, 0, W, H);
+    if (videoLayer.style.background !== state.background) videoLayer.style.background = state.background;
+    zCounter = 0;
+    for (const x of els.values()) x.shown = false;
+  } else {
+    ctx2d.fillStyle = state.background;
+    ctx2d.fillRect(0, 0, W, H);
+  }
   boxes = [];
   const t = state.time;
   const videoTracks = state.tracks.filter((tr) => tr.kind === 'video').reverse(); // du bas vers le haut
@@ -515,7 +599,12 @@ export function draw() {
     for (const c of active) {
       const inc = incomingFor(c, trackClips, t);
       let box;
-      if (inc) {
+      const eA = inc && c.text == null ? els.get(c.id) : null, eB = inc && inc.n.text == null ? els.get(inc.n.id) : null;
+      if (inc && direct && eA && eB && directOK(c, eA) && directOK(inc.n, eB)) {
+        // aperçu direct : la transition est montrée en fondu (le rendu exact est fait à l'export)
+        box = drawClip(c, t);
+        drawClip(inc.n, inc.n.start, { alpha: inc.p, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0 }, null, true);
+      } else if (inc) {
         // les deux plans sont rendus chacun dans un calque, puis la transition les mélange
         const A = layer(0, W, H), B = layer(1, W, H);
         box = onLayer(A, () => drawClip(c, t));
@@ -527,6 +616,12 @@ export function draw() {
         box = drawClip(c, t);
       }
       if (box) boxes.push({ id: c.id, ...box });
+    }
+  }
+  if (DIRECT && videoLayer) {
+    // lecteurs non affichés à cette image : garés (toujours dans la page, pour rester décodables)
+    for (const x of els.values()) {
+      if (x.kind === 'video' && !x.shown && x.css !== PARKED) { x.el.style.cssText = PARKED; x.css = PARKED; }
     }
   }
   const sel = boxes.find((b) => b.id === state.selectedId);
@@ -598,14 +693,16 @@ export function debugState() {
     const el = e.el;
     list.push({
       name: (m?.name || '?').slice(0, 18), kind: e.kind, active: !!(c && isActive(c, state.time)),
-      src: String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
+      src: /^data:/.test(e.srcUrl || '') ? 'vignette (image fixe)' : String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
+      msg: el.error ? String(el.error.message || '').slice(0, 120) : '',
+      view: e.kind !== 'video' ? '' : e.css && e.css !== PARKED ? 'direct' : DIRECT ? 'garé' : 'canvas',
       ready: el.readyState, net: el.networkState, paused: el.paused, t: el.currentTime != null ? +el.currentTime.toFixed(2) : null,
       w: el.videoWidth || el.naturalWidth || 0, err: el.error ? el.error.code : null, proxy: m?.proxyState || (m?.previewUrl ? 'ok' : '-'),
       why: m?.proxyError || '',
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', els: list };
+  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode: DIRECT ? 'direct' : 'canvas', players: els.size, els: list };
 }
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */

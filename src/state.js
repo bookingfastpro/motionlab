@@ -596,7 +596,10 @@ export const setProxyMaker = (fn, extractAudioFn = null) => { proxyMaker = fn; a
  * Vrai si la vue web sait réellement décoder l'IMAGE de cette vidéo (pas seulement son son).
  * Certaines copies (source HDR ou exotique) sont lisibles par iOS mais pas par la vue web : image noire, err:3.
  */
-export function canDecodeVideo(url, ms = 6000) {
+export function canDecodeVideo(url, ms = 5000) {
+  // Verdict prudent : une copie n'est déclarée illisible que sur une VRAIE erreur (événement « error », ou
+  // aucune piste image reconnue). Un simple délai ne prouve rien : sur iPhone, un lecteur de test presque
+  // invisible peut ne jamais décoder d'image, et rejeter une bonne copie la faisait refaire en boucle.
   return new Promise((resolve) => {
     const el = document.createElement('video');
     el.muted = true;
@@ -604,7 +607,7 @@ export function canDecodeVideo(url, ms = 6000) {
     el.playsInline = true;
     el.setAttribute('playsinline', '');
     el.preload = 'auto';
-    el.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
+    el.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:64px;opacity:0.01;pointer-events:none;z-index:-1';
     document.body.appendChild(el);
     let done = false;
     const finish = (ok) => {
@@ -615,14 +618,16 @@ export function canDecodeVideo(url, ms = 6000) {
       el.remove();
       resolve(ok);
     };
-    const timer = setTimeout(() => finish(el.videoWidth > 0 && !el.error && el.readyState >= 2), ms);
-    const good = () => { if (el.videoWidth > 0 && el.readyState >= 2) finish(true); };
+    const timer = setTimeout(() => finish(true), ms); // pas de verdict : on fait confiance à la copie
     el.addEventListener('error', () => finish(false));
-    el.addEventListener('loadeddata', good);
-    el.addEventListener('timeupdate', good);
-    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(() => finish(el.videoWidth > 0));
+    el.addEventListener('loadedmetadata', () => {
+      if (!el.videoWidth) { finish(false); return; } // le fichier est lu comme « son seul » : image indécodable
+      // piste image reconnue : on laisse un court instant à une éventuelle erreur de décodage pour se manifester
+      setTimeout(() => finish(!el.error), 1200);
+    });
+    el.addEventListener('loadeddata', () => { if (el.videoWidth > 0) finish(true); });
     el.src = url;
-    el.play().catch(() => {}); // iOS ne décode rien tant que la lecture n'a pas démarré
+    el.play().catch(() => {});
   });
 }
 

@@ -5,18 +5,30 @@
 // se fige et l'image arrive trop tard (aperçu noir).
 // Premier correctif (abandonné) : plafonner chaque réponse à 4 Mo. Le lecteur vidéo de la vue web ne
 // redemande pas la suite : au-delà de 4 Mo, erreur de décodage (err:3) et aperçu noir.
-// Correctif actuel : la réponse reste COMPLÈTE, mais elle est lue et envoyée par morceaux de 1 Mo depuis
+// Correctif actuel (v3) : la réponse reste COMPLÈTE. Jusqu'à 8 Mo demandés : lecture en une fois, comme le
+// Capacitor d'origine (éprouvé pour les copies légères). Au-delà : lue et envoyée par morceaux de 1 Mo depuis
 // un fil secondaire ; l'envoi s'arrête dès que la vue web abandonne la requête. Idem pour un fichier média
 // chargé en entier (onde sonore, mixage). Script idempotent.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const file = path.resolve('node_modules/@capacitor/ios/Sources/Capacitor/WebViewAssetHandler.swift');
-const MARK = 'MotionLab v2: envoi par morceaux';
+const MARK = 'MotionLab v3: envoi par morceaux';
+const OLD_MARKS = ['MotionLab v2: envoi par morceaux'];
+// On repart toujours du fichier d'origine (copie de sauvegarde créée au premier passage).
+const backup = path.resolve('node_modules/.motionlab-WebViewAssetHandler.orig'); // hors du dossier Swift, pour ne pas gêner la compilation
 let src = fs.readFileSync(file, 'utf8');
 if (src.includes(MARK)) {
-  console.log('Capacitor déjà corrigé (v2).');
+  console.log('Capacitor déjà corrigé (v3).');
   process.exit(0);
+}
+if (fs.existsSync(backup)) {
+  src = fs.readFileSync(backup, 'utf8');
+} else if (OLD_MARKS.some((m) => src.includes(m)) || src.includes('MotionLab:')) {
+  console.error('Correctif Capacitor : ancien correctif présent sans sauvegarde. Réinstalle @capacitor/ios (npm ci) puis relance.');
+  process.exit(1);
+} else {
+  fs.writeFileSync(backup, src);
 }
 
 // retire l'ancien plafond de 4 Mo s'il est présent
@@ -69,6 +81,19 @@ const helper = `
 ${i3}// ${MARK} : lit le fichier par morceaux de 1 Mo sur un fil secondaire et les transmet à la vue web
 ${i3}// sur le fil principal ; s'arrête si la requête est abandonnée (seek, changement de vidéo…).
 ${i3}private func motionLabStream(_ task: WKURLSchemeTask, _ handle: FileHandle, from start: UInt64, length: Int) {
+${i3}    // Petite demande (copies légères, vignettes…) : comportement d'origine de Capacitor, lecture en une fois.
+${i3}    if length <= 8 * 1_048_576 {
+${i3}        var data = Data()
+${i3}        do {
+${i3}            try handle.seek(toOffset: start)
+${i3}            data = handle.readData(ofLength: length)
+${i3}        } catch { }
+${i3}        try? handle.close()
+${i3}        task.didReceive(data)
+${i3}        task.didFinish()
+${i3}        return
+${i3}    }
+${i3}    // Grosse demande (original 4K à l'export…) : par morceaux, hors du fil principal.
 ${i3}    DispatchQueue.global(qos: .userInitiated).async {
 ${i3}        var offset = start
 ${i3}        var left = length
@@ -98,4 +123,4 @@ ${i3}}
 src = src.replace(stopFn, `${helper}\n${i3}open func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {`);
 
 fs.writeFileSync(file, src);
-console.log('Capacitor corrigé (v2) : réponses complètes envoyées par morceaux de 1 Mo, hors du fil principal.');
+console.log('Capacitor corrigé (v3) : petites demandes en une fois (comme à l\'origine), grosses demandes par morceaux de 1 Mo hors du fil principal.');
