@@ -187,7 +187,7 @@ export function extractAudio(c) {
     track = { id: 'A' + (state.tracks.filter((t) => t.kind === 'audio').length + 1), kind: 'audio' };
     state.tracks.push(track);
   }
-  const a = { ...c, id: newId('c'), track: track.id, audioOnly: true };
+  const a = { ...c, id: newId('c'), track: track.id, audioOnly: true, extractedFrom: c.id };
   c.volume = 0;
   state.clips.push(a);
   state.selectedId = a.id;

@@ -954,11 +954,7 @@ body.is-empty #videoLayer { visibility: hidden; }
   .ctx-bar button svg { width: 22px; height: 22px; }
   .ctx-bar button.on { color: var(--beam); }
   .ctx-bar button.danger { color: #ff8b97; }
-  .ctx-bar .ctx-back {
-    position: sticky; left: 0; z-index: 1; min-width: 58px; margin-right: 4px; color: var(--text);
-    background: var(--g850); box-shadow: 10px 0 12px -8px rgba(0, 0, 0, .6);
-  }
-  .ctx-bar .ctx-back svg { width: 18px; height: 18px; padding: 3px; border-radius: 50%; background: var(--g700, #3a3946); box-sizing: content-box; }
+  .ctx-bar.sound button.on { color: var(--audio); }
   /* les onglets sont dans la barre du bas : inutile de les répéter en haut du panneau */
   body.ctx-on .inspector .itabs { display: none; }
 }

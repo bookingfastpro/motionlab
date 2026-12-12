@@ -62,18 +62,22 @@ function showTool(name) {
 
 // ---------- téléphone : barre d'outils du clip sélectionné ----------
 // Quand un clip est sélectionné, la barre du bas montre SES outils (vidéo, son, texte…), à faire glisser s'il y en a
-// beaucoup. Toucher un outil ouvre le panneau correspondant ; le retoucher le referme. « ‹ » revient aux outils généraux.
-const CTX_TITLES = { video: 'Vidéo', image: 'Photo', audio: 'Son', text: 'Texte' };
+// beaucoup. Toucher un outil ouvre le panneau correspondant ; le retoucher le referme. Toucher le vide de la timeline revient aux outils généraux.
 let ctxKey = '';
 function renderCtxBar() {
   const bar = $('ctxBar');
   const c = state.clips.find((x) => x.id === state.selectedId);
   const body = document.body;
   if (!c) {
-    if (ctxKey) { ctxKey = ''; bar.hidden = true; bar.innerHTML = ''; body.classList.remove('ctx-on'); }
+    if (ctxKey) {
+      ctxKey = ''; bar.hidden = true; bar.innerHTML = ''; body.classList.remove('ctx-on');
+      // plus rien de sélectionné (toucher dans le vide) : les réglages du clip se referment
+      if (tool === 'props' || tool === 'filters') body.classList.remove('sheet-open');
+    }
     return;
   }
-  const type = stateMod.clipType(c);
+  let type = stateMod.clipType(c);
+  const soundOnly = state.soundSel === c.id && type === 'video';
   const tabs = propsTabs(c);
   const open = body.classList.contains('sheet-open');
   const active = !open ? '' : tool === 'props' ? `tab:${propsTabOf(c)}` : tool === 'filters' ? 'filters' : '';
@@ -81,27 +85,37 @@ function renderCtxBar() {
   const items = [];
   const tab = (id, label) => { const tb = T(id); if (tb) items.push({ act: `tab:${id}`, icon: tb.icon, label: label || tb.label }); };
   const action = (act, ic, label, cls = '') => items.push({ act, icon: ic, label, cls });
-  if (type === 'text') tab('text', 'Modifier');
-  action('split', 'cut', 'Couper');
-  if (type === 'video' || type === 'image') {
-    tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
-    items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
-    tab('fx'); tab('quality'); tab('ai'); tab('sound');
-  } else if (type === 'audio') {
+  const detached = type === 'video' && state.clips.some((x) => x.audioOnly && x.extractedFrom === c.id);
+  if (soundOnly) {
+    // son d'une vidéo (ligne sous la vidéo)
     tab('sound', 'Volume');
+    if (!detached) action('detach', 'audio', 'Séparer le son');
+    action('mute', c.volume <= 0.001 ? 'vol-mid' : 'vol-off', c.volume <= 0.001 ? 'Rétablir le son' : 'Couper le son');
+    action('split', 'cut', 'Couper');
   } else {
-    tab('base', 'Ajuster'); tab('anim'); tab('trans');
+    if (type === 'text') tab('text', 'Modifier');
+    action('split', 'cut', 'Couper');
+    if (type === 'video' || type === 'image') {
+      tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
+      items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
+      tab('fx'); tab('quality'); tab('ai');
+      if (type === 'video' && !detached) action('detach', 'audio', 'Séparer le son');
+    } else if (type === 'audio') {
+      tab('sound', 'Volume');
+    } else {
+      tab('base', 'Ajuster'); tab('anim'); tab('trans');
+    }
+    for (const tb of tabs) if (tb.id !== 'sound' && !items.some((it) => it.act === `tab:${tb.id}`)) tab(tb.id);
+    action('dup', 'copy', 'Dupliquer');
+    action('del', 'trash', 'Supprimer', 'danger');
   }
-  for (const tb of tabs) if (!items.some((it) => it.act === `tab:${tb.id}`)) tab(tb.id);
-  action('dup', 'copy', 'Dupliquer');
-  action('del', 'trash', 'Supprimer', 'danger');
-  const key = `${c.id}|${type}|${active}|${items.map((it) => it.act).join(',')}`;
+  const key = `${c.id}|${type}|${soundOnly}|${active}|${items.map((it) => it.act + it.label).join(',')}`;
   if (key === ctxKey) return;
-  const sameClip = ctxKey.split('|')[0] === c.id;
+  const sameClip = ctxKey.split('|').slice(0, 3).join('|') === `${c.id}|${type}|${soundOnly}`;
   const scroll = sameClip ? bar.scrollLeft : 0;
   ctxKey = key;
-  bar.innerHTML = `<button class="ctx-back" data-act="back" aria-label="Revenir aux outils" title="Revenir aux outils"><svg><use href="#i-close"/></svg><span>${CTX_TITLES[type] || 'Clip'}</span></button>`
-    + items.map((it) => `<button data-act="${it.act}" class="${it.cls || ''}${it.act === active ? ' on' : ''}"><svg><use href="#i-${it.icon}"/></svg><span>${it.label}</span></button>`).join('');
+  bar.innerHTML = items.map((it) => `<button data-act="${it.act}" class="${it.cls || ''}${it.act === active ? ' on' : ''}"><svg><use href="#i-${it.icon}"/></svg><span>${it.label}</span></button>`).join('');
+  bar.classList.toggle('sound', soundOnly || type === 'audio');
   bar.scrollLeft = scroll;
   bar.hidden = false;
   body.classList.add('ctx-on');
@@ -111,11 +125,24 @@ $('ctxBar').addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   const c = state.clips.find((x) => x.id === state.selectedId);
-  if (act === 'back') { document.body.classList.remove('sheet-open'); state.selectedId = null; emit('selection'); return; }
   if (!c) return;
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { document.body.classList.remove('sheet-open'); $('deleteBtn').click(); return; }
+  if (act === 'detach') {
+    haptic('medium');
+    stateMod.extractAudio(c); // le son passe sur sa propre piste, et c'est lui qui est sélectionné
+    state.soundSel = null;
+    toast('Son séparé : il est maintenant sur sa propre piste');
+    return;
+  }
+  if (act === 'mute') {
+    haptic('light');
+    stateMod.checkpoint();
+    if (c.volume <= 0.001) c.volume = c.prevVolume || 1; else { c.prevVolume = c.volume; c.volume = 0; }
+    emit();
+    return;
+  }
   if (b.classList.contains('on')) { document.body.classList.remove('sheet-open'); renderCtxBar(); return; } // retoucher = refermer
   if (act === 'filters') { showTool('filters'); renderCtxBar(); return; }
   if (act.startsWith('tab:')) { setPropsTab(c, act.slice(4)); showTool('props'); renderCtxBar(); }
@@ -205,7 +232,7 @@ cv.addEventListener('pointerdown', (e) => {
   const ky = cv.height / r.height;
   const id = player.hitTest((e.clientX - r.left) * kx, (e.clientY - r.top) * ky);
   if (!id) { if (state.selectedId) { state.selectedId = null; emit('selection'); } return; }
-  if (state.selectedId !== id) { state.selectedId = id; emit('selection'); }
+  if (state.selectedId !== id || state.soundSel) { state.selectedId = id; state.soundSel = null; emit('selection'); }
   const c = selectedClip();
   const x0 = e.clientX, y0 = e.clientY, cx = valueAt(c, 'x', state.time), cy = valueAt(c, 'y', state.time);
   let moved = false;

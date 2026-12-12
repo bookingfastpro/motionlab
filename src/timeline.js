@@ -112,7 +112,7 @@ export function render() {
     const clips = state.clips.filter((c) => c.track === t.id).map((c) => {
       const type = clipType(c);
       const m = mediaOf(c);
-      const sel = c.id === state.selectedId ? ' selected' : '';
+      const sel = c.id === state.selectedId && state.soundSel !== c.id ? ' selected' : ''; // son seul sélectionné : la vidéo ne l'est pas
       let bg = type !== 'audio' && m && m.thumb ? `background-image:url('${m.thumb}')` : '';
       if (type === 'audio' && m) {
         const w = waveform(m, () => render());
@@ -187,7 +187,7 @@ function videoSoundRow(track, pps) {
     if (w && w.url) bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 80%;background-position:${-c.in * k}px 50%;background-repeat:no-repeat`;
     else if (w && !w.url) cls = ' silent';   // la vidéo n'a pas de son
     else cls = ' loading';                    // onde en cours de calcul
-    const sel = c.id === state.selectedId ? ' selected' : '';
+    const sel = c.id === state.selectedId && state.soundSel === c.id ? ' selected' : '';
     return `<div class="vwave${cls}${muted ? ' muted' : ''}${sel}" data-clip="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}" title="Son de « ${escapeHtml(clipLabel(c))} »">${muted ? '<span>muet</span>' : cls === ' silent' ? '<span>pas de son</span>' : ''}</div>`;
   }).join('');
   return `<div class="track-row vsound" aria-label="Son des vidéos">${blocks}</div>`;
@@ -315,6 +315,7 @@ function bind() {
       if (!c) return;
       if (!c.trans || c.trans.type === 'none') { checkpoint(); c.trans = { type: 'fade', dur: 0.5 }; }
       state.selectedId = c.id;
+      state.soundSel = null;
       openTab('trans');
       emit();
     };
@@ -332,6 +333,7 @@ function bind() {
 function selectSound(clipId) {
   openTab('sound');
   state.selectedId = clipId;
+  state.soundSel = clipId; // c'est le SON de cette vidéo qui est sélectionné, pas l'image
   emit('selection');
 }
 
@@ -407,7 +409,7 @@ function bindPan() {
       // simple toucher : sélection (toucher l'onde d'une vidéo ouvre ses réglages de son)
       if (gesture.waveEl) { selectSound(gesture.waveEl.dataset.clip); return; }
       const id = gesture.clipEl?.dataset.id || null;
-      if (state.selectedId !== id) { state.selectedId = id; emit('selection'); }
+      if (state.selectedId !== id || state.soundSel) { state.selectedId = id; state.soundSel = null; emit('selection'); }
       return;
     }
     // élan : la timeline continue un peu sur sa lancée
@@ -434,7 +436,7 @@ function startDrag(e, el) {
   e.stopPropagation();
   const clip = state.clips.find((c) => c.id === el.dataset.id);
   if (!clip) return;
-  if (state.selectedId !== clip.id) { state.selectedId = clip.id; emit('selection'); }
+  if (state.selectedId !== clip.id || state.soundSel) { state.selectedId = clip.id; state.soundSel = null; emit('selection'); }
   const mode = e.target.classList.contains('l') ? 'trimL' : e.target.classList.contains('r') ? 'trimR' : 'move';
   const type = clipType(clip);
   const maxOut = sourceDuration(clip);
