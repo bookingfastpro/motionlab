@@ -18,7 +18,7 @@ import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
 import { TRANS, TRANS_CATS } from './transitions.js';
 import {
-  animPreview, loopPreview, transPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate,
+  animPreview, loopPreview, transPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, autoAnimate,
 } from './previews.js';
 
 const $ = (id) => document.getElementById(id);
@@ -632,7 +632,7 @@ export function renderProps() {
   body.querySelectorAll('[data-tcat]').forEach((b) => { b.onclick = () => { transCat = b.dataset.tcat; renderProps(); }; });
   body.querySelectorAll('[data-tr]').forEach((b) => {
     const cv = b.querySelector('canvas');
-    hoverAnimate(cv, (ctx, t) => transPreview(ctx, b.dataset.tr, t, cv.width, cv.height));
+    autoAnimate(cv, (ctx, t) => transPreview(ctx, b.dataset.tr, t, cv.width, cv.height));
     b.onclick = () => {
       checkpoint();
       const id = b.dataset.tr;

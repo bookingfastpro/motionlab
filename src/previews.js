@@ -167,3 +167,45 @@ export function hoverAnimate(cv, draw) {
   host.addEventListener('focus', () => { if (host.matches(':focus-visible')) start(); }); // clavier
   host.addEventListener('blur', stop);
 }
+
+// ---------- aperçus qui tournent tout seuls (galerie des transitions) ----------
+// Chaque vignette visible à l'écran joue son animation en boucle, sans survol : on voit l'effet avant de choisir.
+// Une seule boucle pour toutes les vignettes, ~30 images/s ; les vignettes hors écran ne sont pas dessinées.
+const autoSet = new Set();
+let autoIO = null, autoRaf = 0, autoLast = 0;
+const autoT0 = performance.now();
+function autoLoop(now) {
+  autoRaf = 0;
+  let any = false;
+  for (const it of autoSet) {
+    if (!it.cv.isConnected) { autoSet.delete(it); autoIO?.unobserve(it.cv); continue; }
+    if (it.visible) any = true;
+  }
+  if (!any) return;
+  if (now - autoLast >= 32) {
+    autoLast = now;
+    const t = (now - autoT0) / 1000;
+    for (const it of autoSet) if (it.visible) it.draw(it.ctx, t);
+  }
+  autoRaf = requestAnimationFrame(autoLoop);
+}
+export function autoAnimate(cv, draw) {
+  const ctx = cv.getContext('2d');
+  draw(ctx, null);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; // mouvement réduit : image fixe
+  if (!autoIO) {
+    autoIO = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        const it = en.target._auto;
+        if (!it) continue;
+        it.visible = en.isIntersecting;
+        if (!it.visible) it.draw(it.ctx, null);
+      }
+      if (!autoRaf) autoRaf = requestAnimationFrame(autoLoop);
+    });
+  }
+  const it = { cv, ctx, draw, visible: false };
+  cv._auto = it;
+  autoSet.add(it);
+  autoIO.observe(cv);
+}
