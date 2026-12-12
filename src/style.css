@@ -933,3 +933,32 @@ body.is-empty #videoLayer { visibility: hidden; }
 
 /* téléphone : un panneau ouvert prend environ 60 % de la place entre la barre du haut et les onglets, l'aperçu le reste */
 :root { --sheet-def: calc((100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.58); }
+
+/* ---------- téléphone : barre d'outils du clip sélectionné (remplace la barre du bas) ---------- */
+.ctx-bar { display: none; }
+@media (max-width: 900px) {
+  body.ctx-on .rail { visibility: hidden; }
+  body.ctx-on .ctx-bar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 36; height: calc(64px + env(safe-area-inset-bottom));
+    padding: 4px 6px env(safe-area-inset-bottom); gap: 2px; background: var(--g850); border-top: 1px solid var(--line);
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
+  body.kb-open .ctx-bar { visibility: hidden; }
+  .ctx-bar::-webkit-scrollbar { display: none; }
+  .ctx-bar button {
+    flex: none; min-width: 62px; min-height: 54px; padding: 4px 6px; border-radius: 12px; background: transparent;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    color: var(--muted); font-size: 11px; font-weight: 500; scroll-snap-align: start;
+  }
+  .ctx-bar button svg { width: 22px; height: 22px; }
+  .ctx-bar button.on { color: var(--beam); }
+  .ctx-bar button.danger { color: #ff8b97; }
+  .ctx-bar .ctx-back {
+    position: sticky; left: 0; z-index: 1; min-width: 58px; margin-right: 4px; color: var(--text);
+    background: var(--g850); box-shadow: 10px 0 12px -8px rgba(0, 0, 0, .6);
+  }
+  .ctx-bar .ctx-back svg { width: 18px; height: 18px; padding: 3px; border-radius: 50%; background: var(--g700, #3a3946); box-sizing: content-box; }
+  /* les onglets sont dans la barre du bas : inutile de les répéter en haut du panneau */
+  body.ctx-on .inspector .itabs { display: none; }
+}

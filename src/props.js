@@ -790,3 +790,22 @@ export function refreshIfKeyed() {
   const c = selectedClip();
   if (c && (c.keys?.length || (lastTab[clipType(c)] || 'base') === 'base')) renderProps();
 }
+
+/** Onglets de réglages disponibles pour un clip (barre d'outils du bas sur téléphone). */
+export function propsTabs(c) {
+  if (!c) return [];
+  const type = clipType(c);
+  return TABS.filter((tb) => tb.when(type, c)).map(({ id, label, icon: ic }) => ({ id, label, icon: ic }));
+}
+/** Onglet affiché pour ce clip. */
+export function propsTabOf(c) {
+  const tabs = propsTabs(c);
+  return (tabs.find((tb) => tb.id === lastTab[clipType(c)]) || tabs[0])?.id;
+}
+/** Affiche un onglet précis des réglages du clip. */
+export function setPropsTab(c, id) {
+  lastTab[clipType(c)] = id;
+  const scroller = $('propsBody')?.parentElement;
+  if (scroller) scroller.scrollTop = 0;
+  renderProps();
+}

@@ -5,7 +5,7 @@ import {
 import * as player from './player.js';
 import * as timeline from './timeline.js';
 import { openExport } from './export.js';
-import { renderProps, refreshIfKeyed } from './props.js';
+import { renderProps, refreshIfKeyed, propsTabs, propsTabOf, setPropsTab } from './props.js';
 import { valueAt, setKeyed } from './effects.js';
 import { openVoice } from './ai.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
@@ -54,6 +54,74 @@ function openTool(name) {
   if (name === 'audio') openVoice();
   if (name === 'filters') renderFilters();
 }
+/** Ouvre un panneau sans le refermer s'il est déjà ouvert (barre d'outils du clip). */
+function showTool(name) {
+  const open = document.body.classList.contains('sheet-open') && tool === name;
+  if (!open) openTool(name);
+}
+
+// ---------- téléphone : barre d'outils du clip sélectionné ----------
+// Quand un clip est sélectionné, la barre du bas montre SES outils (vidéo, son, texte…), à faire glisser s'il y en a
+// beaucoup. Toucher un outil ouvre le panneau correspondant ; le retoucher le referme. « ‹ » revient aux outils généraux.
+const CTX_TITLES = { video: 'Vidéo', image: 'Photo', audio: 'Son', text: 'Texte' };
+let ctxKey = '';
+function renderCtxBar() {
+  const bar = $('ctxBar');
+  const c = state.clips.find((x) => x.id === state.selectedId);
+  const body = document.body;
+  if (!c) {
+    if (ctxKey) { ctxKey = ''; bar.hidden = true; bar.innerHTML = ''; body.classList.remove('ctx-on'); }
+    return;
+  }
+  const type = stateMod.clipType(c);
+  const tabs = propsTabs(c);
+  const open = body.classList.contains('sheet-open');
+  const active = !open ? '' : tool === 'props' ? `tab:${propsTabOf(c)}` : tool === 'filters' ? 'filters' : '';
+  const T = (id) => tabs.find((tb) => tb.id === id);
+  const items = [];
+  const tab = (id, label) => { const tb = T(id); if (tb) items.push({ act: `tab:${id}`, icon: tb.icon, label: label || tb.label }); };
+  const action = (act, ic, label, cls = '') => items.push({ act, icon: ic, label, cls });
+  if (type === 'text') tab('text', 'Modifier');
+  action('split', 'cut', 'Couper');
+  if (type === 'video' || type === 'image') {
+    tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
+    items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
+    tab('fx'); tab('quality'); tab('ai'); tab('sound');
+  } else if (type === 'audio') {
+    tab('sound', 'Volume');
+  } else {
+    tab('base', 'Ajuster'); tab('anim'); tab('trans');
+  }
+  for (const tb of tabs) if (!items.some((it) => it.act === `tab:${tb.id}`)) tab(tb.id);
+  action('dup', 'copy', 'Dupliquer');
+  action('del', 'trash', 'Supprimer', 'danger');
+  const key = `${c.id}|${type}|${active}|${items.map((it) => it.act).join(',')}`;
+  if (key === ctxKey) return;
+  const sameClip = ctxKey.split('|')[0] === c.id;
+  const scroll = sameClip ? bar.scrollLeft : 0;
+  ctxKey = key;
+  bar.innerHTML = `<button class="ctx-back" data-act="back" aria-label="Revenir aux outils" title="Revenir aux outils"><svg><use href="#i-close"/></svg><span>${CTX_TITLES[type] || 'Clip'}</span></button>`
+    + items.map((it) => `<button data-act="${it.act}" class="${it.cls || ''}${it.act === active ? ' on' : ''}"><svg><use href="#i-${it.icon}"/></svg><span>${it.label}</span></button>`).join('');
+  bar.scrollLeft = scroll;
+  bar.hidden = false;
+  body.classList.add('ctx-on');
+}
+$('ctxBar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  const c = state.clips.find((x) => x.id === state.selectedId);
+  if (act === 'back') { document.body.classList.remove('sheet-open'); state.selectedId = null; emit('selection'); return; }
+  if (!c) return;
+  if (act === 'split') { $('splitBtn').click(); return; }
+  if (act === 'dup') { $('dupBtn').click(); return; }
+  if (act === 'del') { document.body.classList.remove('sheet-open'); $('deleteBtn').click(); return; }
+  if (b.classList.contains('on')) { document.body.classList.remove('sheet-open'); renderCtxBar(); return; } // retoucher = refermer
+  if (act === 'filters') { showTool('filters'); renderCtxBar(); return; }
+  if (act.startsWith('tab:')) { setPropsTab(c, act.slice(4)); showTool('props'); renderCtxBar(); }
+});
+new MutationObserver(() => renderCtxBar()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
 window.addEventListener('studio:tool', (e) => {
   if (tool !== e.detail || document.body.classList.contains('drawer-closed') || (isPhone() && !document.body.classList.contains('sheet-open'))) openTool(e.detail);
 });
@@ -559,6 +627,7 @@ onChange((what) => {
     lastSelected = state.selectedId;
     document.querySelector('.rail [data-tool="props"]')?.classList.toggle('has-sel', !!state.selectedId);
   }
+  renderCtxBar();
   updateButtons();
   updateTimecode();
   if (what !== 'transport') refreshFilters();
