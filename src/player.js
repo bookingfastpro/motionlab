@@ -352,17 +352,17 @@ function getEl(clip) {
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
     // copie de travail illisible (erreur de décodage) : on la fait vérifier et refaire
-    if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => { if (els.get(clip.id)?.el === el) repairProxy(m); }, { once: true });
+    if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => { if (els.get(e.id) === e) repairProxy(m); }, { once: true });
     // défilement : la position demandée pendant une recherche en cours est appliquée dès qu'elle se termine
     el.addEventListener('seeked', () => {
-      const x = els.get(clip.id);
+      const x = els.get(e.id);
       if (!x || x.el !== el) return;
       x.seekAt = 0;
       if (x.want != null && !state.playing && !exporting) { const w = x.want; x.want = null; scrubTo(x, w); }
     });
     // « live » : la lecture a réellement démarré (sur iPhone, play() met un moment à produire des images)
     el.addEventListener('playing', () => {
-      const x = els.get(clip.id);
+      const x = els.get(e.id);
       if (!x || x.el !== el) return;
       x.live = true;
       if (x.playAskedAt) {
@@ -371,10 +371,14 @@ function getEl(clip) {
         x.playAskedAt = 0;
       }
     });
-    for (const ev of ['pause', 'waiting', 'seeking', 'emptied']) el.addEventListener(ev, () => { const x = els.get(clip.id); if (x && x.el === el) x.live = false; });
-    if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => { if (!exporting && els.get(clip.id)?.el === el && !e.warming && el.paused) primeFrame(el, clip.id); }, { once: true });
+    for (const ev of ['pause', 'waiting', 'seeking', 'emptied']) el.addEventListener(ev, () => { e.live = false; });
+    if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => {
+      // Ne jamais lancer puis rembobiner un lecteur déjà visible.
+      if (!exporting && els.get(e.id) === e && !e.warming && el.paused
+          && !directOK(clip, e) && !state.playing) primeFrame(el, e.id);
+    }, { once: true });
   }
-  e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
+  e = { id: clip.id, el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
   if (auxUrl) {
     const a = new Audio();
     a.src = auxUrl;
@@ -480,7 +484,7 @@ function warm(e, at) {
 
 /** À l'arrêt, peu après le dernier déplacement : préchauffe les médias sous la tête de lecture. */
 function scheduleIdleWarm() {
-  if (!WARM || document.hidden) return;
+  if (!WARM || isIOS || document.hidden) return;
   clearTimeout(idleWarmTimer);
   idleWarmTimer = setTimeout(() => {
     if (state.playing || exporting || document.hidden) return;
@@ -503,28 +507,61 @@ function followAux(e) {
   if (Math.abs(a.currentTime - el.currentTime) > (run ? 0.12 : 0.03)) a.currentTime = el.currentTime;
 }
 
-function sync() {
-  const t = state.time;
-  const ids = new Set(state.clips.map((c) => c.id));
-  for (const id of [...els.keys()]) if (!ids.has(id)) dispose(id);
+// Deux fragments contigus d'un même fichier ont la même horloge source.
+function continuousCut(left, right) {
+  return left && right && left.mediaId === right.mediaId && left.track === right.track
+    && !right.trans && !left.audioOnly && !right.audioOnly && left.speed === right.speed
+    && Math.abs(clipEnd(left) - right.start) < 0.0001 && Math.abs(left.out - right.in) < 0.0001;
+}
 
+function sync(explicitSeek = false) {
+  const t = state.time;
+  // Sur une piste découpée en petits plans, réserver un seul décodeur d'avance.
+  const next = new Map();
+  const activeByTrack = new Map();
+  const previous = new Map();
+  const available = new Set();
+  const reuse = DIRECT && !exporting && !precise;
   for (const c of state.clips) {
     if (c.text != null) continue;
-    if (DIRECT) {
-      // iOS limite le nombre de vidéos décodées en même temps : on ne garde un lecteur que pour les clips
-      // à l'écran, sur le point d'y arriver (4 s) ou qui viennent d'en sortir (transition)
-      const end = clipEnd(c);
-      const near = (t >= c.start && t < end) || (t < c.start && c.start - t < 4) || (t >= end && t - end < 1.5);
-      if (!near) { if (els.has(c.id)) dispose(c.id); continue; }
+    if (reuse && isActive(c, t)) activeByTrack.set(c.track, c);
+    if (reuse && els.has(c.id) && t >= clipEnd(c) && t - clipEnd(c) < 0.35) {
+      const last = previous.get(c.track);
+      if (!last || clipEnd(last) < clipEnd(c)) previous.set(c.track, c);
     }
+    if (!DIRECT || isActive(c, t) || (exporting && c.start > t && c.start - t < 2.5)
+        || (c.start > t && c.start - t <= Math.min(clipLen(c), c.trans?.dur || 0))) {
+      available.add(c.id);
+    } else if (c.start > t && c.start - t < 2.5) {
+      const first = next.get(c.track);
+      if (!first || first.start > c.start) next.set(c.track, c);
+    }
+  }
+  for (const c of next.values()) {
+    if (!continuousCut(activeByTrack.get(c.track), c)) available.add(c.id);
+  }
+  for (const left of previous.values()) {
+    const right = activeByTrack.get(left.track);
+    if (continuousCut(left, right) && !els.has(right.id)) {
+      const e = els.get(left.id);
+      els.delete(left.id);
+      e.id = right.id;
+      els.set(right.id, e);
+    } else available.add(left.id);
+  }
+  for (const id of els.keys()) if (!available.has(id)) dispose(id);
+
+  for (const c of state.clips) {
+    if (!available.has(c.id)) continue;
     const e = getEl(c);
     if (e.kind === 'image') continue;
     const el = e.el;
     const active = isActive(c, t);
-    const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(1, startLatency * 1.1);
+    const incoming = c.trans && c.trans.type !== 'none' && c.start > t && c.start - t <= c.trans.dur;
+    const preroll = !incoming && state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(0.12, startLatency);
     // pendant la lecture, un préchauffage en cours est rattrapé par la vraie lecture
     if (e.warming && (document.hidden || (state.playing
-      ? active || preroll || t >= c.start || c.start - t >= WARM_AHEAD
+      ? active || incoming || preroll || t >= c.start || c.start - t >= WARM_AHEAD
       : !active || Math.abs(e.warming.at - mediaTimeAt(c, t)) > 0.001))) {
       e.warming = null;
     }
@@ -543,20 +580,28 @@ function sync() {
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing)) e.activeSince = 0;
-    if (state.playing || !active) e.want = null; // une position de défilement en attente ne doit pas resurgir
+    const pendingSeek = e.want != null;
+    if (state.playing || !active) e.want = null;
 
     if (active) {
       if (state.playing && !e.activeSince) e.activeSince = performance.now();
       // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
       const target = mediaTimeAt(c, t) + (precise ? 0.0008 : 0);
       if (state.playing) {
-        if (el.paused) {
-          if (Math.abs(el.currentTime - target) > 0.1) el.currentTime = target;
+        const now = performance.now();
+        const drift = (target - el.currentTime) / c.speed;
+        if (explicitSeek || pendingSeek || (el.paused && !el.seeking && Math.abs(drift) > 0.04)) {
+          el.currentTime = target;
+          e.lastCorrection = now;
+        }
+        if (el.paused && !e.playPending && !el.error && !el.ended) {
           e.playAskedAt = performance.now();
-          el.play().catch(() => {});
-        } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed && (e.live || el.currentTime < target)) {
-          // rattrapage si le média a dérivé ; jamais en arrière pendant son démarrage (horloge en attente) :
-          // c'est l'horloge qui le rejoindra
+          e.playPending = true;
+          el.play().catch(() => {}).finally(() => { e.playPending = false; });
+        } else if (!el.paused && !el.seeking && drift > 0.3 && now - e.activeSince > 350
+                   && now - (e.lastCorrection ?? -Infinity) > 500) {
+          // Une correction automatique peut rattraper un retard, jamais rembobiner un plan.
+          e.lastCorrection = now;
           el.currentTime = target;
         }
       } else if (!e.warming) {
@@ -576,9 +621,10 @@ function sync() {
     } else if (!e.warming) {
       e.prerolling = false;
       if (!el.paused) el.pause();
-      if (state.playing && t < c.start && c.start - t < WARM_AHEAD) {
+      if (!incoming && state.playing && t < c.start && c.start - t < WARM_AHEAD
+          && (!isIOS || !c.trans || c.start - t > c.trans.dur + 0.35)) {
         warm(e, c.in); // préchauffé puis garé sur sa première image : il repartira aussitôt au raccord
-      } else if (t < c.start && c.start - t < 2.5 && Math.abs(el.currentTime - c.in) > 0.05) {
+      } else if (t < c.start && (incoming || c.start - t < 2.5) && !el.seeking && Math.abs(el.currentTime - c.in) > 0.01) {
         el.currentTime = c.in; // pré-chargement (et première image pour les transitions)
       }
     }
@@ -710,7 +756,8 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   const isText = c.text != null;
   const e = isText ? null : getEl(c);
   frameT = t;
-  if (e && !clipIn && directOK(c, e)) return placeDirect(c, e, v, f, alpha); // iOS : la vidéo est affichée par le système
+  if (e && !clipIn && !compositeAbove && directOK(c, e)) return placeDirect(c, e, v, f, alpha);
+  compositeAbove = true;
   ctx2d.save();
   if (clipIn) {
     ctx2d.beginPath();
@@ -790,8 +837,12 @@ function showPrep(t) {
   prepEl.hidden = !text;
 }
 
+// Les vidéos directes sont sous le canvas. Après le premier calque peint,
+// les suivants doivent être composés dessus, sans percer les calques du dessous.
+let compositeAbove = false;
 export function draw() {
   if (!ctx2d) return;
+  compositeAbove = false;
   const W = canvas.width, H = canvas.height;
   const direct = DIRECT && !!videoLayer && !exporting && !precise;
   if (direct) {
@@ -813,12 +864,8 @@ export function draw() {
     for (const c of active) {
       const inc = incomingFor(c, trackClips, t);
       let box;
-      const eA = inc && c.text == null ? els.get(c.id) : null, eB = inc && inc.n.text == null ? els.get(inc.n.id) : null;
-      if (inc && direct && eA && eB && directOK(c, eA) && directOK(inc.n, eB)) {
-        // aperçu direct : la transition est montrée en fondu (le rendu exact est fait à l'export)
-        box = drawClip(c, t);
-        drawClip(inc.n, inc.n.start, { alpha: inc.p, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0 }, null, true);
-      } else if (inc) {
+      if (inc) {
+        compositeAbove = true;
         // les deux plans sont rendus chacun dans un calque, puis la transition les mélange
         const A = layer(0, W, H), B = layer(1, W, H);
         box = onLayer(A, () => drawClip(c, t));
@@ -934,18 +981,20 @@ export function debugState() {
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
 function waitingForMedia(now) {
+  let pending = false;
   for (const c of state.clips) {
     if (c.text != null || !isActive(c, state.time)) continue;
     const e = els.get(c.id);
-    if (!e || e.kind === 'image' || e.live || e.el.error) continue; // un média en erreur ne retient pas l'horloge
+    if (!e || e.kind === 'image' || e.el.error) continue;
+    if (e.live && !e.el.paused && !e.el.seeking) return false;
     // La vidéo avance déjà (iOS envoie parfois « playing » en retard, ou « waiting » juste après) : elle tourne.
     // Sans ça, l'horloge restait figée au début pendant que la vidéo avançait ; l'écart la faisait ramener au
     // début, encore et encore : la première seconde passait en boucle avant le vrai départ.
     const el = e.el;
-    if (!el.paused && !el.seeking && el.readyState >= 2 && el.currentTime > mediaTimeAt(c, state.time) + 0.08) { e.live = true; continue; }
-    if (e.activeSince && now - e.activeSince < START_HOLD) return true;
+    if (!el.paused && !el.seeking && el.readyState >= 2 && el.currentTime > mediaTimeAt(c, state.time) + 0.04) { e.live = true; return false; }
+    if (e.activeSince && now - e.activeSince < START_HOLD) pending = true;
   }
-  return false;
+  return pending;
 }
 
 function loop() {
@@ -965,19 +1014,16 @@ function loop() {
   lastLoopAt = now;
   let t = playStartT + (now - playStartPerf) / 1000;
   const m = mediaClock(t);
-  if (m != null) {
+  if (m != null && m >= state.time && m - t < 0.25) {
     const err = m - t;
-    if (Math.abs(err) > 0.25) {
-      // gros écart (média qui a vraiment décroché) : recalage direct
-      playStartT = m; playStartPerf = now; t = m;
-    } else if (Math.abs(err) > 0.012) {
+    if (Math.abs(err) > 0.012) {
       // petit écart : on rattrape 10 % par image, sans à-coups (la position d'une vidéo iOS est un peu irrégulière)
       playStartT += err * 0.1;
       t += err * 0.1;
     }
   }
   // l'horloge ne recule jamais pendant la lecture : plus de petits retours en arrière visibles
-  if (t < state.time && state.time - t < 0.25) { playStartT += state.time - t; t = state.time; }
+  if (t < state.time) { playStartT += state.time - t; t = state.time; }
   state.time = t;
   if (stopAt != null && state.time >= stopAt) {
     // fin d'un passage joué en aperçu (transition qu'on vient de choisir)
@@ -1043,7 +1089,7 @@ export function seek(t) {
   if (!state.playing) stopAt = null;
   state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
   if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }
-  sync();
+  sync(state.playing);
   draw();
   tickListeners.forEach((fn) => fn(false));
   if (!state.playing) scheduleIdleWarm();

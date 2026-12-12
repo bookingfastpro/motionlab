@@ -525,11 +525,36 @@ function startDrag(e, el) {
   const pts = snapPoints(clip.id);
   let changed = false;
   const minLen = 0.1 * clip.speed;
+  let dragFrame = 0;
+  const paintDrag = () => {
+    dragFrame = 0;
+    if (mode === 'move') {
+      render();
+      player.refreshPreview();
+      return;
+    }
+    // Garder les poignées, la règle et les autres pistes en place pendant le rognage.
+    const node = contentEl.querySelector(`.clip[data-id="${clip.id}"]`);
+    const wave = contentEl.querySelector(`.vwave[data-clip="${clip.id}"]`);
+    for (const target of [node, wave]) {
+      if (!target) continue;
+      target.style.left = `${clip.start * state.pps}px`;
+      target.style.width = `${Math.max(4, clipDuration(clip) * state.pps)}px`;
+      if (target === wave || type === 'audio') target.style.backgroundPositionX = `${-clip.in * state.pps / clip.speed}px`;
+    }
+    // Tant que le curseur reste dans le plan, son image ne change pas.
+    const visible = state.time >= clip.start && state.time < clipEnd(clip);
+    if (visible !== wasVisible || clip.trans || type === 'text' || clip.keys?.length ||
+        clip.animIn || clip.animOut || clip.fadeIn || clip.fadeOut) player.refreshPreview();
+    wasVisible = visible;
+  };
+  let wasVisible = state.time >= clip.start && state.time < clipEnd(clip);
 
   const onMove = (ev) => {
     const dt = (ev.clientX - x0) / state.pps;
     if (!changed) {
       if (Math.abs(ev.clientX - x0) < 3) return;
+      if (state.playing) player.pause();
       checkpoint();
       changed = true;
     }
@@ -561,15 +586,19 @@ function startDrag(e, el) {
       clip.in = newIn;
       clip.start = newStart;
     }
-    render();
-    player.refresh();
+    if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
   };
   const onUp = () => {
+    cancelAnimationFrame(dragFrame);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onUp);
     if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
-    if (changed) emit();
+    if (changed) {
+      const duration = projectDuration();
+      if (duration && state.time >= duration) state.time = Math.max(0, duration - 0.001);
+      emit();
+    }
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);

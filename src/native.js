@@ -77,6 +77,7 @@ async function watchKeyboard() {
 // infos et vignette par AVFoundation, copie de travail 540p pour un aperçu fluide.
 const MediaImport = registerPlugin('MediaImport');
 export const hasNativeImport = isNative && platform === 'ios';
+export const nativeFiles = (audioOnly = false) => MediaImport.pickFile({ audioOnly });
 
 /** Ouvre la photothèque. onStart(n) est appelé dès la sélection, avant la copie des fichiers. */
 export async function nativePick(onStart) {

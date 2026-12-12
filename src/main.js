@@ -22,7 +22,7 @@ import { renderGallery, repaintGallery, setOnPick } from './textgallery.js';
 import { renderFilters, refreshFilters } from './filtergallery.js';
 import { icon, toast } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
-import { initNative, haptic, hasNativeImport, nativePick, nativeProxy, nativeExtractAudio, mediaFilePath } from './native.js';
+import { initNative, haptic, hasNativeImport, nativePick, nativeFiles, nativeProxy, nativeExtractAudio, mediaFilePath } from './native.js';
 import { onLayoutChange, placeGutters } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -466,12 +466,27 @@ if (hasNativeImport) {
     nativeImport(false);
   }, true);
   $('fileInput2').closest('label').addEventListener('click', (e) => { e.preventDefault(); nativeImport(true); }, true);
-  // musique et autres fichiers : le sélecteur Fichiers classique reste disponible
+  // Les vidéos de Fichiers doivent bénéficier des mêmes copies légères que celles de Photos.
+  const pickFiles = async (audioOnly) => {
+    player.pause();
+    const at = state.time;
+    const project = current.id;
+    try {
+      const { items, failed } = await nativeFiles(audioOnly);
+      if (!items.length || current.id !== project) return;
+      const ids = await stateMod.importNative(async () => items);
+      if (audioOnly) addMusic(ids[0], at);
+      else toast(`${ids.length} média(s) importé(s)${failed ? `, ${failed} illisible(s)` : ''}`);
+    } catch (err) {
+      toast(`Import impossible : ${err.message}`, 'error');
+    }
+  };
+  $('musicInput').closest('label').onclick = e => { e.preventDefault(); pickFiles(true); };
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'link-btn from-files';
   more.textContent = 'Depuis Fichiers (musique, autres)';
-  more.onclick = (e) => { e.preventDefault(); e.stopPropagation(); $('fileInput').click(); };
+  more.onclick = (e) => { e.preventDefault(); e.stopPropagation(); pickFiles(false); };
   $('dropzone').after(more);
 }
 $('fileInput2').onchange = async (e) => {
@@ -484,15 +499,24 @@ $('musicInput').onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  const [id] = await importFiles([f]);
-  if (!id) return;
+  player.pause();
   const at = state.time;
+  const [id] = await importFiles([f]);
+  if (id) addMusic(id, at);
+};
+function addMusic(id, at) {
+  const item = state.media.find(m => m.id === id);
+  if (!item || item.type !== 'audio' || !Number.isFinite(item.duration) || item.duration <= 0) {
+    toast('Impossible de lire la durée de cette musique.', 'error');
+    return;
+  }
   let track = state.tracks.find((t) => t.kind === 'audio' &&
-    !state.clips.some((c) => c.track === t.id && c.start < at + 1 && clipEnd(c) > at));
+    !state.clips.some((c) => c.track === t.id && c.start < at + item.duration && clipEnd(c) > at));
   if (!track) { addTrack('audio'); track = state.tracks.filter((t) => t.kind === 'audio').at(-1); }
   addClip(id, track.id, at);
+  if (isPhone()) closeSheet();
   toast('Musique ajoutée au curseur');
-};
+}
 
 // glisser des fichiers depuis l'ordinateur
 let dragDepth = 0;

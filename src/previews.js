@@ -2,6 +2,7 @@
 import { animShape, animFx, maskPath } from './effects.js';
 import { renderTransition } from './transitions.js';
 import { drawText, DEFAULT_STYLE, TEMPLATES } from './text.js';
+import { state } from './state.js';
 
 const BG = '#1c1b23';
 
@@ -182,7 +183,8 @@ function autoLoop(now) {
     if (it.visible) any = true;
   }
   if (!any) return;
-  if (now - autoLast >= 32) {
+  // Donner la priorité au rendu du montage pendant l'écoute d'un raccord.
+  if (now - autoLast >= (state.playing ? 83 : 32)) {
     autoLast = now;
     const t = (now - autoT0) / 1000;
     for (const it of autoSet) if (it.visible) it.draw(it.ctx, t);

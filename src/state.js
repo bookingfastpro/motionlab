@@ -578,7 +578,7 @@ export async function importNative(pick) {
     const media = {
       id: newId('m'), name: it.name, type: it.type, url: it.url, native: true,
       file: it.path.split('/').pop(),
-      duration: it.type === 'video' ? it.duration : Infinity,
+      duration: it.type === 'image' ? Infinity : it.duration,
       width: it.width, height: it.height, fps: it.fps, hasAudio: it.hasAudio,
       thumb: it.type === 'image' ? it.url : it.thumb || null,
     };

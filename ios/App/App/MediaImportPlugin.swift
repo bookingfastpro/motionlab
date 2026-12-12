@@ -12,11 +12,12 @@ import UniformTypeIdentifiers
 ///   (copie instantanée sur APFS), puis on lit sa durée, sa taille et une vignette avec AVFoundation.
 /// - `makeProxy` : copie de travail légère (720p, 30 i/s, H.264) pour un aperçu fluide. L'original sert à l'export.
 @objc(MediaImportPlugin)
-public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate {
+public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     public let identifier = "MediaImportPlugin"
     public let jsName = "MediaImport"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise),
@@ -24,6 +25,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     ]
 
     private var pickCall: CAPPluginCall?
+    private var fileCall: CAPPluginCall?
     private let work = DispatchQueue(label: "motionlab.media", qos: .userInitiated)
     private let proxyQueue = DispatchQueue(label: "motionlab.proxy", qos: .utility)
 
@@ -39,6 +41,76 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     /// Adresse lisible par la vue web (capacitor://localhost/_capacitor_file_/…), lecture par morceaux comprise.
     private func webURL(_ url: URL) -> String {
         return bridge?.portablePath(fromLocalURL: url)?.absoluteString ?? url.absoluteString
+    }
+
+    // Fichiers et iCloud : iOS télécharge une copie temporaire avant de la remettre à l'app.
+    @objc func pickFile(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.fileCall == nil, let vc = self.bridge?.viewController,
+                  vc.presentedViewController == nil else {
+                call.reject("Ferme le sélecteur déjà ouvert.")
+                return
+            }
+            let audioOnly = call.getBool("audioOnly") ?? false
+            let types: [UTType] = audioOnly ? [.audio] : [.audio, .movie, .image]
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            picker.allowsMultipleSelection = !audioOnly
+            picker.delegate = self
+            self.fileCall = call
+            vc.present(picker, animated: true)
+        }
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        fileCall?.resolve(["items": []])
+        fileCall = nil
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let call = fileCall else { return }
+        fileCall = nil
+        let music = call.getBool("audioOnly") ?? false
+        work.async {
+            var items: [[String: Any]] = []
+            for url in urls {
+                do {
+                    let ext = url.pathExtension.lowercased()
+                    let type = UTType(filenameExtension: ext)
+                    let audio = music || type?.conforms(to: .audio) == true
+                    let photo = !audio && type?.conforms(to: .image) == true
+                    let dest = try self.mediaDir().appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+                    try FileManager.default.copyItem(at: url, to: dest)
+                    var item: [String: Any] = ["name": url.lastPathComponent, "path": dest.path,
+                        "url": self.webURL(dest), "type": audio ? "audio" : (photo ? "image" : "video")]
+                    if audio {
+                        let asset = AVURLAsset(url: dest)
+                        let duration = CMTimeGetSeconds(asset.duration)
+                        guard duration.isFinite, duration > 0, !asset.tracks(withMediaType: .audio).isEmpty,
+                              asset.isPlayable else {
+                            try? FileManager.default.removeItem(at: dest)
+                            continue
+                        }
+                        item["duration"] = duration
+                        item["hasAudio"] = true
+                    } else if photo {
+                        item.merge(self.imageInfo(dest)) { $1 }
+                    } else {
+                        item.merge(self.videoInfo(dest)) { $1 }
+                        guard let duration = item["duration"] as? Double, duration > 0,
+                              let width = item["width"] as? Double, width > 0 else {
+                            try? FileManager.default.removeItem(at: dest)
+                            continue
+                        }
+                    }
+                    items.append(item)
+                } catch { CAPLog.print("Import Fichiers impossible", error.localizedDescription) }
+            }
+            if items.isEmpty && !urls.isEmpty {
+                call.reject("Fichier inaccessible ou format illisible sur cet appareil.")
+            } else {
+                call.resolve(["items": items, "failed": urls.count - items.count])
+            }
+        }
     }
 
     // MARK: - Sélecteur Photos
