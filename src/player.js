@@ -5,7 +5,7 @@ import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
-import { renderTransition } from './transitions.js';
+import { renderTransition, releaseTransitionBuffers } from './transitions.js';
 import { propsAt, animFx, transitionFx, colorOf, cssFilter, needsPixels, postProcess, maskPath, COLOR_DEF, frameGeom, framePath, frameShadow, frameBorder } from './effects.js';
 
 let canvas, ctx2d;
@@ -23,6 +23,7 @@ let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), da
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
 export const setExporting = (v) => {
+  if (!v && exporting) releaseLayers();
   exporting = v;
   // l'export lit les originaux, l'aperçu les copies de travail : on recrée les lecteurs
   for (const id of [...els.keys()]) dispose(id);
@@ -145,8 +146,11 @@ function placeDirect(c, e, v, f, alpha) {
   ctx2d.restore();
   const k = (parseFloat(videoLayer.style.width) || canvas.offsetWidth || W) / W; // taille non animée (pas la boîte à l'écran) // px canvas -> px écran
   const px = (n) => `${Math.round(n * k * 100) / 100}px`;
-  const css = `left:${px(cx - dw / 2)};top:${px(cy - dh / 2)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
-    + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
+  // Animer la position sur le compositeur, sans recalculer la mise en page de la vidéo.
+  const tx = f.dx * W, ty = f.dy * H;
+  const shift = tx || ty ? `translate3d(${px(tx)},${px(ty)},0) ` : '';
+  const css = `left:${px(cx - dw / 2 - tx)};top:${px(cy - dh / 2 - ty)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
+    + `transform:${shift}rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
     + `filter:${cssFilter(colorOf(c), f.blur, Math.min(W, H) * k)};z-index:${++zCounter};`;
   if (e.css !== css) { el.style.cssText = css; e.css = css; }
   e.shown = true;
@@ -447,6 +451,7 @@ function primeFrame(el, id) {
 function dispose(id) {
   const e = els.get(id);
   if (!e) return;
+  if (frozenPlan?.el === e.el) frozenPlan = null;
   e.warming = null;
   if (e.snap) e.snap.width = 0;
   e.src?.disconnect();
@@ -814,6 +819,23 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
 const clipLen = (c) => (c.out - c.in) / c.speed;
 // calques des transitions
 const layers = [];
+let frozenPlan = null;
+let releaseTimer = 0, lastMix = 0;
+function releaseWhenIdle() {
+  releaseTimer = 0;
+  if (exporting || precise) return;
+  const remaining = 1500 - (performance.now() - lastMix);
+  if (remaining > 0) releaseTimer = setTimeout(releaseWhenIdle, remaining);
+  else releaseLayers();
+}
+function releaseLayers() {
+  clearTimeout(releaseTimer);
+  releaseTimer = 0;
+  frozenPlan = null;
+  for (const cv of layers) cv.width = cv.height = 0;
+  layers.length = 0;
+  releaseTransitionBuffers();
+}
 function layer(i, W, H) {
   let c = layers[i];
   if (!c) { c = document.createElement('canvas'); c.ctx = c.getContext('2d'); layers[i] = c; }
@@ -823,9 +845,74 @@ function layer(i, W, H) {
 }
 /** Dessine dans un calque au lieu du canvas principal. */
 function onLayer(cv, fn) {
-  const prev = ctx2d;
+  const prev = ctx2d, main = canvas;
+  canvas = cv;
   ctx2d = cv.ctx;
-  try { return fn(); } finally { ctx2d = prev; }
+  try { return fn(); } finally { ctx2d = prev; canvas = main; }
+}
+
+const directTransitions = new Set(['fade', 'black', 'white', 'slideLeft', 'slideRight', 'slideUp', 'slideDown']);
+function canMixDirect(c, n, type) {
+  if (compositeAbove || !directTransitions.has(type)) return false;
+  const a = els.get(c.id), b = els.get(n.id);
+  if (!a || !b || !directOK(c, a) || !directOK(n, b)) return false;
+  for (const clip of [c, n]) {
+    if (clip.frame || clip.animLoop || clip.animIn || clip.animOut || clip.keys?.length ||
+        clip.opacity !== 1 || clip.rot || clip.x || clip.y || clip.scale !== 1) return false;
+  }
+  // Un plan recadré ne doit pas déborder dans l'autre moitié d'une poussée.
+  if (type.startsWith('slide')) return c.fit !== 'cover' && n.fit !== 'cover';
+  if (type !== 'fade' || c.fit === 'cover') return true;
+  // Le fondu direct est exact si l'image entrante est couverte par le plan sortant.
+  const ratio = a.el.videoWidth / a.el.videoHeight;
+  return Math.abs(ratio - canvas.width / canvas.height) < 0.001 ||
+    (n.fit !== 'cover' && Math.abs(ratio - b.el.videoWidth / b.el.videoHeight) < 0.001);
+}
+
+function drawTransition(c, t, { n, p }, direct, W, H) {
+  const type = n.trans.type;
+  if (direct && canMixDirect(c, n, type)) {
+    const { out, inn, overlay } = transitionFx(type, p);
+    const box = drawClip(c, t, out);
+    drawClip(n, n.start, inn, null, true);
+    if (overlay) {
+      ctx2d.save();
+      ctx2d.globalAlpha = overlay.alpha;
+      ctx2d.fillStyle = overlay.color;
+      ctx2d.fillRect(0, 0, W, H);
+      ctx2d.restore();
+      compositeAbove = true;
+    }
+    return box;
+  }
+  compositeAbove = true;
+  // Seul le calcul de l'effet est allégé. Les textes au-dessus, la pause et l'export
+  // restent à leur définition normale.
+  const light = isIOS && lightPreview() && !poster;
+  if (isIOS && !exporting && !precise) {
+    lastMix = performance.now();
+    if (!releaseTimer) releaseTimer = setTimeout(releaseWhenIdle, 1500);
+  }
+  const k = light ? Math.min(1, 360 / Math.min(W, H)) : 1;
+  const w = Math.round(W * k), h = Math.round(H * k);
+  const A = layer(0, w, h);
+  const box = onLayer(A, () => drawClip(c, t));
+  const e = els.get(n.id);
+  const cacheable = light && e && !n.removeBg && !needsPixels(n) &&
+    (e.kind === 'image' ? e.el.naturalWidth > 0 : e.el.readyState >= 2 && !e.el.seeking && e.el.paused);
+  let B = layers[1];
+  if (!cacheable || !B || frozenPlan?.clip !== n || frozenPlan.el !== e.el ||
+      frozenPlan.time !== e.el.currentTime || B.width !== w || B.height !== h) {
+    B = layer(1, w, h);
+    onLayer(B, () => drawClip(n, n.start, null, null, true));
+    frozenPlan = cacheable ? { clip: n, el: e.el, time: e.el.currentTime } : null;
+  }
+  ctx2d.save();
+  ctx2d.scale(W / w, H / h);
+  renderTransition(type, ctx2d, A, B, p, w, h, t);
+  ctx2d.restore();
+  if (!box || k === 1) return box;
+  return { ...box, x: box.x / k, y: box.y / k, w: box.w / k, h: box.h / k };
 }
 
 /** Clip entrant avec transition qui commence pendant que `c` est à l'écran. */
@@ -888,19 +975,7 @@ export function draw() {
     const active = trackClips.filter((c) => isActive(c, t)).sort((a, b) => a.start - b.start);
     for (const c of active) {
       const inc = incomingFor(c, trackClips, t);
-      let box;
-      if (inc) {
-        compositeAbove = true;
-        // les deux plans sont rendus chacun dans un calque, puis la transition les mélange
-        const A = layer(0, W, H), B = layer(1, W, H);
-        box = onLayer(A, () => drawClip(c, t));
-        onLayer(B, () => drawClip(inc.n, inc.n.start, null, null, true));
-        ctx2d.save();
-        renderTransition(inc.n.trans.type, ctx2d, A, B, inc.p, W, H, t);
-        ctx2d.restore();
-      } else {
-        box = drawClip(c, t);
-      }
+      const box = inc ? drawTransition(c, t, inc, direct, W, H) : drawClip(c, t);
       if (box) boxes.push({ id: c.id, ...box });
     }
   }
@@ -940,6 +1015,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  releaseLayers();
   if (state.playing) pause();
   clearTimeout(idleWarmTimer);
   for (const id of [...els.keys()]) dispose(id);
@@ -958,6 +1034,7 @@ export function refreshPreview(shortSide) {
 
 /** Après toute modification du projet. */
 export function refresh() {
+  frozenPlan = null;
   sync();
   draw();
   if (!state.playing) scheduleIdleWarm();

@@ -134,11 +134,12 @@ export function transitionFx(type, p) {
     case 'black': case 'white':
       out.alpha = p < 0.5 ? 1 : 0;
       inn.alpha = p < 0.5 ? 0 : 1;
-      overlay = { color: type === 'black' ? '#000' : '#fff', alpha: 1 - Math.abs(p * 2 - 1) };
+      overlay = { color: type === 'black' ? '#000' : '#fff', alpha: (1 - Math.abs(p * 2 - 1)) ** (type === 'white' ? 1.5 : 1) };
       break;
     case 'slideLeft': out.dx = -e; inn.dx = 1 - e; break;
     case 'slideRight': out.dx = e; inn.dx = -(1 - e); break;
     case 'slideUp': out.dy = -e; inn.dy = 1 - e; break;
+    case 'slideDown': out.dy = e; inn.dy = -(1 - e); break;
     case 'zoom': out.scale = 1 + e * 1.5; out.alpha = 1 - e; inn.scale = 0.6 + 0.4 * e; inn.alpha = e; break;
     case 'blur': out.blur = 40 * Math.min(1, p * 2); out.alpha = p < 0.5 ? 1 : 2 - p * 2; inn.blur = 40 * Math.max(0, 1 - (p - 0.5) * 2); inn.alpha = p < 0.5 ? 0 : p * 2 - 1; break;
     case 'wipe': clipIn = { kind: 'rect', p: e }; break;

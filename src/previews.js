@@ -2,7 +2,8 @@
 import { animShape, animFx, maskPath } from './effects.js';
 import { renderTransition } from './transitions.js';
 import { drawText, DEFAULT_STYLE, TEMPLATES } from './text.js';
-import { state } from './state.js';
+import { state, onChange } from './state.js';
+import { isIOS } from './native.js';
 
 const BG = '#1c1b23';
 
@@ -175,8 +176,23 @@ export function hoverAnimate(cv, draw) {
 const autoSet = new Set();
 let autoIO = null, autoRaf = 0, autoLast = 0;
 const autoT0 = performance.now();
+export function clearAutoPreviews() {
+  autoIO?.disconnect();
+  for (const { cv } of autoSet) {
+    delete cv._auto;
+    if (isIOS) cv.width = cv.height = 0;
+  }
+  autoSet.clear();
+  cancelAnimationFrame(autoRaf);
+  autoRaf = 0;
+}
+onChange(what => {
+  if (isIOS && what === 'transport' && !state.playing && autoSet.size && !autoRaf)
+    autoRaf = requestAnimationFrame(autoLoop);
+});
 function autoLoop(now) {
   autoRaf = 0;
+  if (isIOS && state.playing) return;
   let any = false;
   for (const it of autoSet) {
     if (!it.cv.isConnected) { autoSet.delete(it); autoIO?.unobserve(it.cv); continue; }
@@ -193,15 +209,19 @@ function autoLoop(now) {
 }
 export function autoAnimate(cv, draw) {
   const ctx = cv.getContext('2d');
-  draw(ctx, null);
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; // mouvement réduit : image fixe
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(ctx, null); return; }
+  // Sur iPhone, ne pas calculer toute la galerie au moment de lancer le raccord.
+  if (!isIOS) draw(ctx, null);
   if (!autoIO) {
     autoIO = new IntersectionObserver((entries) => {
       for (const en of entries) {
         const it = en.target._auto;
         if (!it) continue;
         it.visible = en.isIntersecting;
-        if (!it.visible) it.draw(it.ctx, null);
+        if (isIOS ? it.visible && !it.painted : !it.visible) {
+          it.draw(it.ctx, null);
+          it.painted = true;
+        }
       }
       if (!autoRaf) autoRaf = requestAnimationFrame(autoLoop);
     });

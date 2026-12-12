@@ -18,7 +18,7 @@ import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
 import { TRANS, TRANS_CATS } from './transitions.js';
 import {
-  animPreview, loopPreview, transPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, autoAnimate,
+  animPreview, loopPreview, transPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, autoAnimate, clearAutoPreviews,
 } from './previews.js';
 
 const $ = (id) => document.getElementById(id);
@@ -428,6 +428,7 @@ function thumbHtml(c, type) {
 }
 
 export function renderProps() {
+  clearAutoPreviews();
   const body = $('propsBody');
   const c = selectedClip();
   if (!c) {

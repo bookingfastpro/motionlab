@@ -44,6 +44,10 @@ function motion(ctx, img, W, H, x, y, dx, dy, a = 1, n = 9) {
 
 // canvas de travail
 const pool = [];
+export function releaseTransitionBuffers() {
+  for (const cv of pool) if (cv) cv.width = cv.height = 0;
+  pool.length = 0;
+}
 function tmp(i, W, H) {
   let c = pool[i];
   if (!c) { c = document.createElement('canvas'); c.ctx = c.getContext('2d', { willReadFrequently: true }); pool[i] = c; }
@@ -119,8 +123,9 @@ function noiseField(kind = 'organic') {
 function organic(ctx, A, B, p, W, H, edge = null, kind = 'organic') {
   const { f, NW, NH } = noiseField(kind);
   const m = tmp(20, NW, NH);
-  const e = tmp(21, NW, NH);
-  const mi = m.ctx.createImageData(NW, NH), ei2 = e.ctx.createImageData(NW, NH);
+  const e = edge ? tmp(21, NW, NH) : null;
+  const mi = m.maskData ??= m.ctx.createImageData(NW, NH);
+  const ei2 = edge ? (e.maskData ??= e.ctx.createImageData(NW, NH)) : null;
   const soft = kind === 'fine' ? 0.12 : 0.06;
   const thr = 1 + soft - p * (1 + soft * 2.2);
   const [er, eg, eb] = edge || [0, 0, 0];
