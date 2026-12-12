@@ -12,7 +12,7 @@ workflows:
     environment:
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.motionlab.app # doit être identique à appId dans capacitor.config.json
+        bundle_identifier: com.motionlab.editor # doit être identique à appId dans capacitor.config.json
       vars:
         # Identifiant Apple de l'app : App Store Connect > ton app > Informations sur l'app > Identifiant Apple
         APP_STORE_APPLE_ID: 6740000000

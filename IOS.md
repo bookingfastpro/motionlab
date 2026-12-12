@@ -9,7 +9,7 @@ Il reste quelques étapes à faire toi-même, une seule fois, parce qu'elles pas
 ## 1. Choisir l'identifiant de l'app
 
 C'est un nom unique au format `com.tonnom.motionlab`, qui ne pourra plus changer une fois l'app publiée.
-Il est réglé pour l'instant sur **`com.motionlab.app`** (provisoire). Il est écrit à 3 endroits, qui doivent rester identiques :
+Il est fixé à **`com.motionlab.editor`** (`com.motionlab.app` était déjà pris chez Apple). L'App ID et le profil App Store `motionlab_app_store` sont créés. Il est écrit à 3 endroits, qui doivent rester identiques :
 
 - `capacitor.config.json` → `appId`
 - `codemagic.yaml` → `bundle_identifier`
