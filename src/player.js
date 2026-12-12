@@ -239,7 +239,51 @@ function dispose(id) {
 // suivant démarre donc, à vitesse normale et sans son, juste assez tôt pour tourner au moment du raccord.
 // Ce délai de démarrage est mesuré à chaque lecture (startLatency) pour viser de plus en plus juste.
 // (Changer la vitesse d'un lecteur en cours, comme avant, faisait recharger la vidéo sur iPhone : petits retours en arrière.)
-let startLatency = isIOS ? 0.35 : 0.08; // secondes, moyenne glissante
+let startLatency = isIOS ? 0.15 : 0.08; // secondes, moyenne glissante (lecteur déjà préchauffé)
+
+// Préchauffage + parking : sur iPhone, un lecteur qui démarre « à froid » met plusieurs centaines de ms à
+// produire sa première image, alors qu'un lecteur qu'on vient de mettre en pause repart presque aussitôt.
+// On lance donc brièvement (sans son) le lecteur qui va servir, puis on le remet en pause au bon endroit :
+// au moment de Lecture ou d'un raccord, il repart immédiatement. L'image affichée ne change pas.
+const WARM = isIOS || (typeof localStorage !== 'undefined' && localStorage.getItem('ml.warm') === '1');
+const WARM_AHEAD = 1.5; // s : préchauffage du clip suivant avant le raccord
+let idleWarmTimer = 0;
+
+function warm(e, at) {
+  const el = e.el;
+  if (!WARM || e.warming || exporting || precise) return;
+  if (e.warmAt != null && Math.abs(e.warmAt - at) < 0.05 && performance.now() - e.warmedTime < 30000 && el.paused) return;
+  e.warming = true;
+  el.muted = true;
+  if (Math.abs(el.currentTime - at) > 0.03) el.currentTime = at;
+  const done = () => {
+    if (!e.warming) return; // la lecture a pris le relais entre-temps
+    e.warming = false;
+    el.pause();
+    if (Math.abs(el.currentTime - at) > 0.01) el.currentTime = at; // garé pile au bon endroit
+    e.warmAt = at;
+    e.warmedTime = performance.now();
+  };
+  el.play().then(() => {
+    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(() => setTimeout(done, 40));
+    else setTimeout(done, 150);
+  }).catch(() => { e.warming = false; });
+  setTimeout(done, 1500); // filet de sécurité
+}
+
+/** À l'arrêt, peu après le dernier déplacement : préchauffe les médias sous la tête de lecture. */
+function scheduleIdleWarm() {
+  if (!WARM) return;
+  clearTimeout(idleWarmTimer);
+  idleWarmTimer = setTimeout(() => {
+    if (state.playing || exporting) return;
+    for (const c of state.clips) {
+      if (c.text != null || !isActive(c, state.time)) continue;
+      const e = els.get(c.id);
+      if (e && e.kind !== 'image') warm(e, mediaTimeAt(c, state.time));
+    }
+  }, 350);
+}
 const START_HOLD = 1200;  // ms : au plus, l'horloge attend qu'une vidéo qui vient de démarrer tourne vraiment
 
 function sync() {
@@ -254,7 +298,9 @@ function sync() {
     const el = e.el;
     const active = isActive(c, t);
     const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(1, startLatency * 1.1);
-    const vol = active ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
+    // pendant la lecture, un préchauffage en cours est rattrapé par la vraie lecture
+    if (e.warming && state.playing && (active || preroll)) e.warming = false;
+    const vol = active && !e.warming ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
     if (e.gain) {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
@@ -280,22 +326,27 @@ function sync() {
         } else if (Math.abs(el.currentTime - target) > 0.3 * c.speed) {
           el.currentTime = target; // rattrapage si le média a dérivé
         }
-      } else {
+      } else if (!e.warming) {
         if (!el.paused) el.pause();
         if (Math.abs(el.currentTime - target) > (precise ? 0.002 : 0.02)) el.currentTime = target;
       }
     } else if (preroll) {
       if (!e.prerolling) {
         e.prerolling = true;
-        if (Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
-        e.playAskedAt = performance.now();
-        el.play().catch(() => {});
+        if (el.paused) {
+          if (Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
+          e.playAskedAt = performance.now();
+          el.play().catch(() => {});
+        }
       }
-    } else {
+    } else if (!e.warming) {
       e.prerolling = false;
       if (!el.paused) el.pause();
-      // pré-chargement (et première image pour les transitions) : le clip démarre bientôt
-      if (t < c.start && c.start - t < 2.5 && Math.abs(el.currentTime - c.in) > 0.05) el.currentTime = c.in;
+      if (state.playing && t < c.start && c.start - t < WARM_AHEAD) {
+        warm(e, c.in); // préchauffé puis garé sur sa première image : il repartira aussitôt au raccord
+      } else if (t < c.start && c.start - t < 2.5 && Math.abs(el.currentTime - c.in) > 0.05) {
+        el.currentTime = c.in; // pré-chargement (et première image pour les transitions)
+      }
     }
   }
 }
@@ -513,6 +564,7 @@ export function resetAll() {
 export function refresh() {
   sync();
   draw();
+  if (!state.playing) scheduleIdleWarm();
 }
 
 // ---------- transport ----------
@@ -632,6 +684,7 @@ export function pause() {
   sync();
   draw();
   emit('transport');
+  scheduleIdleWarm();
 }
 
 export const toggle = () => (state.playing ? pause() : play());
@@ -642,6 +695,7 @@ export function seek(t) {
   sync();
   draw();
   tickListeners.forEach((fn) => fn(false));
+  if (!state.playing) scheduleIdleWarm();
 }
 
 /** Attend que toutes les vidéos actives à l'instant t soient prêtes (utilisé avant l'export). */
