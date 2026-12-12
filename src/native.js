@@ -17,6 +17,7 @@ const awake = lazy(() => import('@capacitor-community/keep-awake'));
 /** Préparation au lancement : classes CSS, barre d'état, écran de démarrage. */
 export async function initNative() {
   document.documentElement.classList.add(`platform-${platform}`);
+  watchKeyboard();
   // iOS coupe le son de Web Audio en mode silencieux : on se déclare comme lecteur média
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   if (!isNative) return;
@@ -35,6 +36,40 @@ export async function initNative() {
     const { SplashScreen } = await import('@capacitor/splash-screen');
     requestAnimationFrame(() => SplashScreen.hide({ fadeOutDuration: 200 }));
   } catch {}
+}
+
+/**
+ * Clavier à l'écran : on publie sa hauteur dans --kb (et la classe kb-open) pour que le panneau
+ * remonte au-dessus, puis on recentre le champ en cours de saisie.
+ * App iOS : événements du plugin Keyboard. Navigateur mobile : visualViewport.
+ */
+export function setKeyboardHeight(h) {
+  const open = h > 80;
+  document.documentElement.style.setProperty('--kb', `${open ? Math.round(h) : 0}px`);
+  document.body.classList.toggle('kb-open', open);
+  if (!open) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (a && a.matches('input:not([type="range"]):not([type="color"]), textarea, [contenteditable="true"]')) {
+      a.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, 260); // après l'animation du panneau
+}
+
+async function watchKeyboard() {
+  if (isNative) {
+    try {
+      const { Keyboard } = await import('@capacitor/keyboard');
+      Keyboard.addListener('keyboardWillShow', (info) => setKeyboardHeight(info.keyboardHeight));
+      Keyboard.addListener('keyboardWillHide', () => setKeyboardHeight(0));
+      return;
+    } catch {}
+  }
+  const vv = window.visualViewport;
+  if (!vv || !matchMedia('(pointer: coarse)').matches) return;
+  const update = () => setKeyboardHeight(window.innerHeight - vv.height - vv.offsetTop);
+  vv.addEventListener('resize', update);
+  vv.addEventListener('scroll', update);
 }
 
 /** Petite vibration : 'light' (aimantation, sélection), 'medium' (couper, supprimer), 'success', 'warning'. */

@@ -245,10 +245,10 @@ window.addEventListener('drop', (e) => {
 setOnPick((tpl) => {
   addText(tpl.text, tpl.style, { ...(tpl.clip || {}) });
   toast(`Modèle « ${tpl.name} » ajouté`);
-  if (isPhone()) document.body.classList.remove('sheet-open');
+  if (isPhone()) openTool('props'); // téléphone : on passe directement aux réglages du texte pour l'éditer
 });
 renderGallery();
-$('addTextBtn').onclick = () => { addText(); if (isPhone()) document.body.classList.remove('sheet-open'); };
+$('addTextBtn').onclick = () => { addText(); if (isPhone()) openTool('props'); };
 
 // ---------- barre du haut / transport ----------
 function updateButtons() {

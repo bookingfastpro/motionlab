@@ -829,3 +829,14 @@ html.native .hide-native { display: none !important; }
 }
 .media-item .thumb > svg { color: var(--faint); }
 .media-item .thumb img { position: absolute; inset: 0; }
+
+/* ---------- téléphone : clavier ouvert, le panneau remonte au-dessus ---------- */
+@media (max-width: 900px) {
+  .drawer, .inspector { transition: transform .28s cubic-bezier(.2,.8,.2,1), bottom .25s ease, height .25s ease; }
+  body.kb-open.sheet-open.sheet-tool .drawer, body.kb-open.sheet-open.sheet-props .inspector {
+    bottom: var(--kb, 0px);
+    /* la moitié de l'espace au-dessus du clavier : le champ reste visible, et le haut de l'aperçu aussi */
+    height: clamp(170px, calc((100dvh - var(--kb, 0px) - env(safe-area-inset-top)) * 0.55), var(--sheet-h, 46vh));
+  }
+  body.kb-open .rail { visibility: hidden; } /* sous le clavier de toute façon */
+}
