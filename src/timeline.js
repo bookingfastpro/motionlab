@@ -129,6 +129,8 @@ export function render() {
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
   // pistes + clips
+  const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
+  const hideJoins = selected && ['video', 'image'].includes(clipType(selected));
   const rows = state.tracks.map((t) => {
     const clips = state.clips.filter((c) => c.track === t.id).map((c) => {
       const type = clipType(c);
@@ -155,7 +157,7 @@ export function render() {
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${icon}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
     let joins = '';
-    if (t.kind === 'video') {
+    if (t.kind === 'video' && !hideJoins) {
       const list = state.clips.filter((c) => c.track === t.id).sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
         const a = list[i - 1], b = list[i];
@@ -395,7 +397,7 @@ function bindPan() {
   let g = null; // geste en cours
   let inertia = 0;
   const body = scrollEl.parentElement; // .tl-body, défilement vertical des pistes
-  const LONG_PRESS = 380, SLOP = 7;
+  const RUSH_HOLD = 1000, LONG_PRESS = 380, SLOP = 7;
 
   // Deux doigts : écarter ou rapprocher zoome / dézoome la timeline (le temps sous la ligne centrale ne bouge pas)
   const pts = new Map();
@@ -422,8 +424,9 @@ function bindPan() {
     }
     if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
     const clipEl = e.target.closest('.clip');
+    const rush = !!clipEl?.matches('.video, .image');
     const waveEl = e.target.closest('.vwave');
-    g = { waveEl, id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
+    g = { waveEl, rush, id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
     try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
     if (clipEl) {
       g.timer = setTimeout(() => {
@@ -434,7 +437,7 @@ function bindPan() {
         liftedId = clipEl.dataset.id;
         // on bascule sur le déplacement classique d'un clip, à partir de la position actuelle du doigt
         startDrag({ clientX: g.lx, clientY: g.y0, target: clipEl, preventDefault() {}, stopPropagation() {} }, clipEl);
-      }, LONG_PRESS);
+      }, rush ? RUSH_HOLD : LONG_PRESS);
     }
   });
 
@@ -452,13 +455,13 @@ function bindPan() {
     }
     if (!g || e.pointerId !== g.id || g.dragging) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.moved && Math.hypot(dx, dy) < SLOP) return;
+    if (!g.moved && Math.hypot(dx, dy) < (g.rush ? 4 : SLOP)) return;
     if (!g.moved) {
       g.moved = true;
       clearTimeout(g.timer);
       if (state.playing) player.pause();
-      // clip déjà sélectionné : glisser le déplace directement (pas besoin d'appui long)
-      if (g.clipEl && g.clipEl.dataset.id === state.selectedId) {
+      // Sur un rush, même sélectionné, un glissement court sert à placer le curseur.
+      if (!g.rush && g.clipEl && g.clipEl.dataset.id === state.selectedId) {
         g.dragging = true;
         liftedId = g.clipEl.dataset.id;
         haptic('light');
@@ -495,6 +498,7 @@ function bindPan() {
       return;
     }
     // élan : la timeline continue un peu sur sa lancée
+    if (gesture.rush && Math.abs(gesture.lx - gesture.x0) < 24) return;
     let v = Math.max(-2.5, Math.min(2.5, gesture.v)); // px/ms, plafonné : un lancer reste maîtrisable
     if (performance.now() - gesture.lt > 80) v = 0; // doigt arrêté avant d'être levé
     let last = performance.now();
