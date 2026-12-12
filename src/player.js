@@ -173,7 +173,7 @@ function getEl(clip) {
   const still = !exporting && !clip.audioOnly && !isPreviewReady(m) && !!m.thumb;
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
   const src = still ? m.thumb : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
-  if (e && e.mediaId === clip.mediaId && e.kind === kind && e.src === src) return e;
+  if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src) return e;
   if (e) dispose(clip.id);
   let el;
   if (kind === 'image') {
@@ -189,7 +189,7 @@ function getEl(clip) {
     el.addEventListener('loadeddata', requestDraw);
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
-  e = { el, kind, mediaId: clip.mediaId, src };
+  e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
   els.set(clip.id, e);
   connect(e);
   return e;
@@ -491,10 +491,30 @@ function mediaClock(t) {
   return null;
 }
 
+let loopFps = 0, lastLoopAt = 0;
+/** État des lecteurs, pour le diagnostic affichable sur l'iPhone (5 appuis sur le minuteur). */
+export function debugState() {
+  const list = [];
+  for (const [id, e] of els) {
+    const c = state.clips.find((x) => x.id === id);
+    const m = c && mediaOf(c);
+    const el = e.el;
+    list.push({
+      name: (m?.name || '?').slice(0, 18), kind: e.kind, active: !!(c && isActive(c, state.time)),
+      src: String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
+      ready: el.readyState, net: el.networkState, paused: el.paused, t: el.currentTime != null ? +el.currentTime.toFixed(2) : null,
+      w: el.videoWidth || el.naturalWidth || 0, err: el.error ? el.error.code : null, proxy: m?.proxyState || (m?.previewUrl ? 'ok' : '-'),
+    });
+  }
+  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), els: list };
+}
+
 function loop() {
   if (!state.playing) return;
   const end = projectDuration();
   const now = performance.now();
+  if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
+  lastLoopAt = now;
   let t = playStartT + (now - playStartPerf) / 1000;
   const m = mediaClock(t);
   if (m != null && Math.abs(m - t) > 0.04) { playStartT = m; playStartPerf = now; t = m; }
@@ -530,6 +550,7 @@ export function play() {
 export function pause() {
   if (!state.playing) return;
   state.playing = false;
+  lastLoopAt = 0;
   cancelAnimationFrame(raf);
   if (!exporting) applySize(baseShort); // à l'arrêt : image nette
   sync();

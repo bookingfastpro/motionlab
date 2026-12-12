@@ -30,6 +30,8 @@ workflows:
     scripts:
       - name: Installer les dépendances
         script: npm ci --ignore-scripts
+      - name: Corriger la lecture des fichiers locaux de Capacitor (vidéo par morceaux)
+        script: node scripts/patch-capacitor.mjs
       - name: Construire l'app web
         script: npm run build
       - name: Synchroniser le projet iOS (plugins natifs)

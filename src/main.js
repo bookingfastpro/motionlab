@@ -209,6 +209,33 @@ async function importAndReport(files) {
 }
 $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.target.value = ''; };
 
+// ---------- diagnostic (5 appuis rapides sur le minuteur) : état réel des vidéos, utile sur iPhone ----------
+{
+  let taps = [], diag = null, timer = 0;
+  $('timecode').addEventListener('click', () => {
+    const now = Date.now();
+    taps = taps.filter((t) => now - t < 2000).concat(now);
+    if (taps.length < 5) return;
+    taps = [];
+    if (diag) { clearInterval(timer); diag.remove(); diag = null; return; }
+    diag = document.createElement('pre');
+    diag.className = 'diag';
+    diag.title = 'Diagnostic : 5 appuis sur le minuteur pour fermer';
+    document.body.appendChild(diag);
+    const paint = () => {
+      const d = player.debugState();
+      const lines = [`lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas}  t=${d.time}`];
+      for (const e of d.els) {
+        lines.push(`${e.active ? '▶' : '·'} ${e.name} [${e.kind}] prêt:${e.ready} réseau:${e.net} ${e.paused ? 'pause' : 'lit'} t=${e.t} l=${e.w} err:${e.err ?? '-'} copie:${e.proxy}`);
+        lines.push(`   ${e.src}`);
+      }
+      diag.textContent = lines.join('\n');
+    };
+    paint();
+    timer = setInterval(paint, 400);
+  });
+}
+
 // ---------- app iOS : import natif (sans conversion) + copies de travail ----------
 if (hasNativeImport) {
   stateMod.setProxyMaker(async (m) => nativeProxy(await mediaFilePath(m.file)));

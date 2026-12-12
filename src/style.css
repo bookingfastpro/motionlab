@@ -845,3 +845,10 @@ html.native .hide-native { display: none !important; }
 .link-btn { background: none; border: 0; color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; min-height: 0; margin: -4px 0 8px; }
 .link-btn:hover:not(:disabled) { background: none; color: var(--text); }
 .media-item .opt { position: absolute; left: 6px; bottom: 6px; font-size: 10px; background: rgba(23,22,29,.78); color: var(--beam); padding: 1px 6px; border-radius: 6px; }
+
+/* diagnostic (5 appuis sur le minuteur) */
+.diag {
+  position: fixed; left: 6px; right: 6px; top: calc(env(safe-area-inset-top) + 50px); z-index: 80; margin: 0; padding: 8px 10px;
+  background: rgba(0,0,0,.82); color: #9ff59f; font: 10.5px/1.45 ui-monospace, Menlo, monospace; border-radius: 10px;
+  white-space: pre-wrap; word-break: break-all; pointer-events: none; max-height: 45vh; overflow: hidden;
+}

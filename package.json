@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --port 5180",
     "ios:sync": "vite build && cap sync ios",
-    "ios:open": "cap open ios"
+    "ios:open": "cap open ios",
+    "postinstall": "node scripts/patch-capacitor.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
