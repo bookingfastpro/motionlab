@@ -20,6 +20,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-4.5-4.5L8 20"/></symbol>
+      <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="3" y="3.5" width="8" height="10" rx="2"/><rect x="13" y="3.5" width="8" height="6" rx="2"/><rect x="13" y="11.5" width="8" height="9" rx="2"/><rect x="3" y="15.5" width="8" height="5" rx="2"/></symbol>
       <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
       <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h3M13 12h4M7 15.5h6M15.5 15.5H17"/></symbol>
       <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V6.5l10-2.5v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
@@ -88,6 +89,7 @@
   <main class="workspace">
     <nav class="rail" aria-label="Outils">
       <button data-tool="media" class="active"><svg><use href="#i-media"/></svg><span>Médias</span></button>
+      <button data-tool="montages"><svg><use href="#i-tpl"/></svg><span>Modèles</span></button>
       <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
       <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
       <button data-tool="audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
@@ -108,6 +110,28 @@
         </label>
         <div id="mediaList" class="media-list"></div>
         <p class="hint" id="mediaHint" hidden>Glisse un média sur la timeline, ou clique sur + pour l'ajouter à la fin.</p>
+      </div>
+
+      <!-- Modèles de montage -->
+      <div class="tool-panel" data-panel="montages" hidden>
+        <div id="mtList">
+          <h2 class="panel-h">Modèles</h2>
+          <p class="hint">Des mises en page animées pour 1 à 6 médias. Choisis un modèle, puis tes vidéos ou photos.</p>
+          <div class="cat-chips" id="mtCats"></div>
+          <div id="mtGrid" class="mt-grid"></div>
+        </div>
+        <div id="mtDetail" class="mt-detail" hidden>
+          <button type="button" class="mt-back" id="mtBack"><svg><use href="#i-back"/></svg>Tous les modèles</button>
+          <div class="mt-stage"><canvas id="mtBig" aria-label="Aperçu animé du modèle"></canvas></div>
+          <h3 class="mt-name" id="mtName"></h3>
+          <p class="mt-info" id="mtInfo"></p>
+          <div class="mt-slots" id="mtSlots"></div>
+          <p class="hint" id="mtHint"></p>
+          <div class="mt-lib-head"><span class="ctl-label">Tes médias</span><button type="button" class="chip-btn" id="mtImport"><svg><use href="#i-upload"/></svg>Importer</button></div>
+          <input type="file" id="mtFile" multiple accept="video/*,image/*" hidden />
+          <div class="mt-lib" id="mtLib"></div>
+          <button type="button" class="btn-primary btn-wide mt-go" id="mtApply"><svg><use href="#i-check"/></svg><span id="mtApplyLabel">Créer le montage</span></button>
+        </div>
       </div>
 
       <!-- Texte -->

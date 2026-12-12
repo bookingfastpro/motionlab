@@ -434,3 +434,54 @@ export const BLENDS = {
   'source-over': 'Normal', screen: 'Écran (éclaircir)', multiply: 'Produit (assombrir)', overlay: 'Incrustation',
   lighten: 'Éclaircir', darken: 'Obscurcir', 'soft-light': 'Lumière douce', difference: 'Différence', color: 'Couleur',
 };
+
+// ---------- cadres (modèles multi-vidéos) ----------
+// Un clip avec `frame` est recadré dans une zone : { w, h } (fractions de la largeur / hauteur de l'image),
+// r (arrondi, fraction du petit côté du cadre, 0,5 = pastille), z0 → z1 (zoom intérieur du début à la fin
+// du clip), px0/py0 → px1/py1 (cadrage intérieur, -1 à 1), bc / bw (bordure : couleur, épaisseur en millièmes),
+// sh (ombre portée, 0 à 1). Le cadre suit la position, l'échelle, la rotation et les animations du clip.
+export function frameGeom(c, t, W, H, v, mw, mh) {
+  const fr = c.frame;
+  const fw = fr.w * W * v.scale, fh = fr.h * H * v.scale;
+  const cx = W / 2 + v.x * W, cy = H / 2 + v.y * H;
+  const p = ease.inOut(clamp((t - c.start) / Math.max(0.01, clipLen(c)), 0, 1));
+  const lerp = (a = 0, b = a) => a + (b - a) * p;
+  const z = Math.max(1, lerp(fr.z0 ?? 1, fr.z1 ?? fr.z0 ?? 1));
+  const k = Math.max(fw / mw, fh / mh) * z;
+  const dw = mw * k, dh = mh * k;
+  const ox = ((dw - fw) / 2) * clamp(lerp(fr.px0, fr.px1 ?? fr.px0), -1, 1);
+  const oy = ((dh - fh) / 2) * clamp(lerp(fr.py0, fr.py1 ?? fr.py0), -1, 1);
+  const R = clamp(fr.r || 0, 0, 0.5) * Math.min(fw, fh);
+  return { fx: cx - fw / 2, fy: cy - fh / 2, fw, fh, R, x: cx - dw / 2 - ox, y: cy - dh / 2 - oy, dw, dh };
+}
+export function framePath(ctx, g) {
+  ctx.beginPath();
+  if (g.R > 0.5 && ctx.roundRect) ctx.roundRect(g.fx, g.fy, g.fw, g.fh, g.R);
+  else ctx.rect(g.fx, g.fy, g.fw, g.fh);
+}
+/** Ombre portée du cadre (à dessiner avant la vidéo). */
+export function frameShadow(ctx, c, g, S) {
+  const sh = c.frame.sh || 0;
+  if (sh <= 0) return;
+  ctx.save();
+  const gc = c.frame.gc; // lueur colorée (néon) au lieu d'une ombre
+  ctx.shadowColor = gc || `rgba(0,0,0,${0.55 * sh})`;
+  ctx.shadowBlur = S * (gc ? 0.06 : 0.05) * sh;
+  ctx.shadowOffsetY = gc ? 0 : S * 0.018 * sh;
+  ctx.fillStyle = '#000';
+  framePath(ctx, g);
+  ctx.fill();
+  ctx.restore();
+}
+/** Bordure du cadre (à dessiner après la vidéo). */
+export function frameBorder(ctx, c, g, S) {
+  const bw = ((c.frame.bw || 0) / 1000) * S;
+  if (bw <= 0) return;
+  ctx.save();
+  ctx.lineWidth = bw;
+  ctx.strokeStyle = c.frame.bc || '#ffffff';
+  const half = { ...g, fx: g.fx + bw / 2, fy: g.fy + bw / 2, fw: g.fw - bw, fh: g.fh - bw, R: Math.max(0, g.R - bw / 2) };
+  framePath(ctx, half);
+  ctx.stroke();
+  ctx.restore();
+}

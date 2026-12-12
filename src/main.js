@@ -11,6 +11,7 @@ import { openVoice } from './ai.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
 import { openProjects, setOnOpened } from './projects.js';
 import { initHome, openHome } from './home.js';
+import { initMontages, openMontages, montageMediaChanged } from './montagepanel.js';
 import { setCleanHooks } from './audiomix.js';
 import * as storage from './storage.js';
 import * as stateMod from './state.js';
@@ -87,6 +88,7 @@ function openTool(name) {
   if (name === 'captions') openCaptions();
   if (name === 'audio') openVoice();
   if (name === 'filters') renderFilters();
+  if (name === 'montages') openMontages();
 }
 /** Ouvre un panneau sans le refermer s'il est déjà ouvert (barre d'outils du clip). */
 function showTool(name) {
@@ -333,7 +335,8 @@ let lastLibKey = '';
 function renderLibrary() {
   lastLibKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   const list = $('mediaList');
-  list.innerHTML = state.media.map((m) => {
+  // les images générées par les modèles (fonds, décors) restent cachées de la bibliothèque
+  list.innerHTML = state.media.filter((m) => !m.gen).map((m) => {
     if (m.pending) {
       return `<div class="media-item pending" data-id="${m.id}" title="${esc(m.name)}" aria-busy="true">
         <div class="thumb"><span class="spinner" aria-hidden="true"></span><span class="dur">Import…</span></div>
@@ -716,7 +719,7 @@ onChange((what) => {
     player.draw();
     return;
   }
-  if (what === 'media') { renderLibrary(); return; }
+  if (what === 'media') { renderLibrary(); montageMediaChanged(); return; }
   if (what === 'thumbs') { renderLibrary(); timeline.render(); return; } // vignette refaite (iPhone)
   // suppression d'un média, annuler / rétablir : la bibliothèque suit
   const libKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
@@ -741,6 +744,7 @@ onChange((what) => {
 
 renderLibrary();
 emit();
+initMontages({ closeSheet, isPhone, seek: (t) => player.seek(t) });
 // son nettoyé : progression affichée dans le panneau, puis l'aperçu passe au son nettoyé
 setCleanHooks({
   progress: (m) => { const el = $('cleanMsg'); const c = selectedClip(); if (el && c && c.mediaId === m.id) el.textContent = cleanText(m, c); },

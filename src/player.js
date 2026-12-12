@@ -6,7 +6,7 @@ import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
 import { renderTransition } from './transitions.js';
-import { propsAt, animFx, transitionFx, colorOf, cssFilter, needsPixels, postProcess, maskPath, COLOR_DEF } from './effects.js';
+import { propsAt, animFx, transitionFx, colorOf, cssFilter, needsPixels, postProcess, maskPath, COLOR_DEF, frameGeom, framePath, frameShadow, frameBorder } from './effects.js';
 
 let canvas, ctx2d;
 let audioCtx = null;
@@ -93,6 +93,7 @@ function placeDirect(c, e, v, f, alpha) {
   const w = el.videoWidth || m?.width, h = el.videoHeight || m?.height;
   if (!w || !h) return null;
   const W = canvas.width, H = canvas.height;
+  if (c.frame) return placeDirectFramed(c, e, v, f, alpha, w, h);
   const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
   let dw = w * fit, dh = h * fit;
   let cx = W / 2 + v.x * W + f.dx * W, cy = H / 2 + v.y * H + f.dy * H;
@@ -126,6 +127,47 @@ function placeDirect(c, e, v, f, alpha) {
   if (e.css !== css) { el.style.cssText = css; e.css = css; }
   e.shown = true;
   return { x: cx - dw / 2, y: cy - dh / 2, w: dw, h: dh };
+}
+
+/**
+ * Variante pour un clip de modèle (cadre) : le lecteur garde la taille de l'image recadrée, et un clip-path
+ * ne laisse voir que le cadre (coins arrondis compris). Ombre et bordure sont peintes par le canvas.
+ */
+function placeDirectFramed(c, e, v, f, alpha, w, h) {
+  const el = e.el;
+  const W = canvas.width, H = canvas.height, S = Math.min(W, H);
+  const g0 = frameGeom(c, frameT, W, H, v, w, h);
+  const ox = f.dx * W, oy = f.dy * H;
+  const g = { ...g0, fx: g0.fx + ox, fy: g0.fy + oy, x: g0.x + ox, y: g0.y + oy };
+  const fcx = g.fx + g.fw / 2, fcy = g.fy + g.fh / 2;
+  const rot = v.rot + f.rot, sc = f.scale;
+  const around = (fn) => {
+    ctx2d.save();
+    ctx2d.translate(fcx, fcy);
+    ctx2d.rotate((rot * Math.PI) / 180);
+    ctx2d.scale(Math.abs(sc), Math.abs(sc));
+    ctx2d.translate(-fcx, -fcy);
+    fn();
+    ctx2d.restore();
+  };
+  ctx2d.save();
+  ctx2d.globalAlpha = Math.max(0, Math.min(1, alpha));
+  around(() => frameShadow(ctx2d, c, g, S));
+  ctx2d.globalCompositeOperation = 'destination-out';
+  around(() => { framePath(ctx2d, g); ctx2d.fill(); });
+  ctx2d.globalCompositeOperation = 'source-over';
+  around(() => frameBorder(ctx2d, c, g, S));
+  ctx2d.restore();
+  const k = (videoLayer.getBoundingClientRect().width || canvas.offsetWidth || W) / W;
+  const px = (n) => `${Math.round(n * k * 100) / 100}px`;
+  const inset = `inset(${px(g.fy - g.y)} ${px(g.x + g.dw - g.fx - g.fw)} ${px(g.y + g.dh - g.fy - g.fh)} ${px(g.fx - g.x)} round ${px(g.R)})`;
+  const css = `left:${px(g.x)};top:${px(g.y)};width:${px(g.dw)};height:${px(g.dh)};opacity:${alpha.toFixed(3)};`
+    + `clip-path:${inset};-webkit-clip-path:${inset};transform-origin:${px(fcx - g.x)} ${px(fcy - g.y)};`
+    + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
+    + `filter:${cssFilter(colorOf(c), f.blur, S * k)};z-index:${++zCounter};`;
+  if (e.css !== css) { el.style.cssText = css; e.css = css; }
+  e.shown = true;
+  return { x: g.fx, y: g.fy, w: g.fw, h: g.fh };
 }
 
 // ---------- définition de l'aperçu ----------
@@ -538,10 +580,21 @@ function drawMediaFx(c, e, v, blurExtra) {
   if (!size) return null;
   const [w, h] = size;
   const W = canvas.width, H = canvas.height, S = Math.min(W, H);
-  const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
-  const dw = w * fit, dh = h * fit;
-  const x = W / 2 + v.x * W - dw / 2;
-  const y = H / 2 + v.y * H - dh / 2;
+  let dw, dh, x, y, fg = null;
+  if (c.frame) {
+    // cadre de modèle : la vidéo remplit la zone (recadrée), coins arrondis, ombre et bordure
+    fg = frameGeom(c, frameT, W, H, v, w, h);
+    ({ dw, dh, x, y } = fg);
+    frameShadow(ctx2d, c, fg, S);
+    ctx2d.save();
+    framePath(ctx2d, fg);
+    ctx2d.clip();
+  } else {
+    const fit = (c.fit === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h)) * v.scale;
+    dw = w * fit; dh = h * fit;
+    x = W / 2 + v.x * W - dw / 2;
+    y = H / 2 + v.y * H - dh / 2;
+  }
   const col = colorOf(c);
   if (c.mask && c.mask !== 'none') { maskPath(ctx2d, c.mask, x, y, dw, dh); ctx2d.clip(); }
   if (c.stab && e.kind === 'video') {
@@ -584,8 +637,14 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.drawImage(frameSrc(e), x, y, dw, dh);
   }
   ctx2d.filter = 'none';
+  if (fg) {
+    ctx2d.restore();
+    frameBorder(ctx2d, c, fg, S);
+    return { x: fg.fx, y: fg.fy, w: fg.fw, h: fg.fh };
+  }
   return { x, y, w: dw, h: dh };
 }
+let frameT = 0; // instant du clip en cours de dessin (zoom intérieur des cadres)
 
 /** Arrière-plan flou : le même média agrandi et flouté derrière (utile pour une vidéo 16:9 en 9:16). */
 function drawBlurFill(c, e, alpha) {
@@ -614,6 +673,7 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   if (alpha <= 0.001) return null;
   const isText = c.text != null;
   const e = isText ? null : getEl(c);
+  frameT = t;
   if (e && !clipIn && directOK(c, e)) return placeDirect(c, e, v, f, alpha); // iOS : la vidéo est affichée par le système
   ctx2d.save();
   if (clipIn) {

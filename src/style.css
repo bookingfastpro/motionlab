@@ -1103,3 +1103,44 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
   .drawer, .inspector { transition: none !important; }
   .drawer > .tool-panel:not([hidden]) { animation: none; }
 }
+
+/* ---------- Modèles de montage ---------- */
+.mt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; margin-top: 6px; }
+.mt-card { display: grid; gap: 6px; padding: 0; min-height: 0; background: transparent; border: 0; text-align: left; justify-items: stretch; color: inherit; cursor: pointer; }
+.mt-card:hover:not(:disabled) { background: transparent; }
+.mt-card canvas { width: 100%; aspect-ratio: var(--mt-ar, 0.5625); max-height: 300px; object-fit: contain; display: block; border-radius: 10px; background: var(--g700); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s; }
+.mt-card:hover canvas, .mt-card:focus-visible canvas { box-shadow: 0 0 0 2px var(--beam); }
+.mt-card-txt { display: grid; gap: 1px; min-width: 0; }
+.mt-card-txt b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-card-txt small { font-size: 11px; color: var(--muted); }
+.mt-detail { display: grid; gap: 10px; }
+.mt-back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px 0 6px; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--text); font-size: 12.5px; }
+.mt-back svg { width: 16px; height: 16px; }
+.mt-stage { display: grid; place-items: center; background: var(--g900); border-radius: 12px; padding: 8px; }
+.mt-stage canvas { display: block; height: auto; width: 100%; max-height: 46vh; max-width: 100%; object-fit: contain; border-radius: 8px; }
+.mt-name { margin: 2px 0 0; font-size: 17px; font-weight: 700; }
+.mt-info { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
+.mt-slots { display: flex; gap: 8px; flex-wrap: wrap; }
+.mt-slot { position: relative; width: 52px; height: 52px; padding: 0; min-height: 0; border-radius: 10px; overflow: hidden; border: 1.5px dashed var(--line); background: transparent; color: var(--muted); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+.mt-slot.next { border-color: var(--beam); color: var(--text); }
+.mt-slot.filled { border: 0; }
+.mt-slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mt-slot.filled span { position: absolute; left: 4px; top: 4px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--beam); color: #000; font-size: 11px; display: grid; place-items: center; padding: 0 4px; }
+.mt-lib-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.mt-lib-head .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mt-lib-head .chip-btn svg { width: 15px; height: 15px; }
+.mt-lib { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mt-lib-item { position: relative; aspect-ratio: 1; padding: 0; min-height: 0; border-radius: 8px; overflow: hidden; background: var(--g700); border: 0; }
+.mt-lib-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mt-lib-item.on { box-shadow: inset 0 0 0 3px var(--beam); }
+.mt-lib-item.on img { opacity: .75; }
+.mt-badge { position: absolute; left: 5px; top: 5px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--beam); color: #000; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
+.mt-lib-item small { position: absolute; right: 4px; bottom: 4px; font-size: 10px; padding: 1px 5px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; }
+.mt-go { position: sticky; bottom: 0; margin-top: 4px; }
+@media (max-width: 900px) {
+  .mt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
+  .mt-lib { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mt-stage { padding: 6px; }
+  .mt-stage canvas { max-height: 24vh; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .mt-card canvas { transition: none; } }
