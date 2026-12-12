@@ -18,7 +18,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise)
     ]
 
     private var pickCall: CAPPluginCall?
@@ -222,6 +223,96 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     try? FileManager.default.removeItem(at: tmp)
                     call.reject("Copie de travail impossible : \(export.error?.localizedDescription ?? "erreur inconnue")")
                 }
+            }
+        }
+    }
+
+    // MARK: - Export : ajout du son
+
+    /// Assemble la vidéo exportée (sans son) et le mixage audio (WAV) en un MP4 : vidéo recopiée telle quelle
+    /// (aucune perte, rapide), son encodé en AAC par iOS. L'encodeur audio de la vue web n'est pas fiable sur iPhone.
+    @objc func addAudio(_ call: CAPPluginCall) {
+        guard let videoPath = call.getString("video"), let audioPath = call.getString("audio") else {
+            call.reject("Fichiers manquants")
+            return
+        }
+        work.async {
+            do {
+                let vURL = URL(fileURLWithPath: videoPath)
+                let aURL = URL(fileURLWithPath: audioPath)
+                let out = vURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".mp4")
+                let vAsset = AVURLAsset(url: vURL)
+                let aAsset = AVURLAsset(url: aURL)
+                guard let vTrack = vAsset.tracks(withMediaType: .video).first else {
+                    call.reject("Vidéo illisible")
+                    return
+                }
+                let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
+
+                // vidéo : échantillons recopiés sans réencodage
+                let vReader = try AVAssetReader(asset: vAsset)
+                let vOut = AVAssetReaderTrackOutput(track: vTrack, outputSettings: nil)
+                vReader.add(vOut)
+                let hint = vTrack.formatDescriptions.first.map { $0 as! CMFormatDescription }
+                let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
+                vIn.expectsMediaDataInRealTime = false
+                vIn.transform = vTrack.preferredTransform
+                writer.add(vIn)
+
+                // son : PCM du WAV → AAC
+                var aReader: AVAssetReader? = nil
+                var aOut: AVAssetReaderTrackOutput? = nil
+                var aIn: AVAssetWriterInput? = nil
+                if let aTrack = aAsset.tracks(withMediaType: .audio).first {
+                    let reader = try AVAssetReader(asset: aAsset)
+                    let output = AVAssetReaderTrackOutput(track: aTrack, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+                    reader.add(output)
+                    let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                        AVFormatIDKey: kAudioFormatMPEG4AAC,
+                        AVNumberOfChannelsKey: 2,
+                        AVSampleRateKey: 48000,
+                        AVEncoderBitRateKey: 192000
+                    ])
+                    input.expectsMediaDataInRealTime = false
+                    writer.add(input)
+                    aReader = reader; aOut = output; aIn = input
+                }
+
+                guard writer.startWriting() else {
+                    call.reject("Écriture impossible : \(writer.error?.localizedDescription ?? "")")
+                    return
+                }
+                writer.startSession(atSourceTime: .zero)
+                vReader.startReading()
+                aReader?.startReading()
+
+                let group = DispatchGroup()
+                func pump(_ input: AVAssetWriterInput, _ output: AVAssetReaderOutput, _ label: String) {
+                    group.enter()
+                    var finished = false
+                    input.requestMediaDataWhenReady(on: DispatchQueue(label: label)) {
+                        while !finished && input.isReadyForMoreMediaData {
+                            if let sample = output.copyNextSampleBuffer(), input.append(sample) { continue }
+                            finished = true
+                            input.markAsFinished()
+                            group.leave()
+                        }
+                    }
+                }
+                pump(vIn, vOut, "motionlab.mux.video")
+                if let input = aIn, let output = aOut { pump(input, output, "motionlab.mux.audio") }
+
+                group.notify(queue: self.work) {
+                    writer.finishWriting {
+                        if writer.status == .completed {
+                            call.resolve(["path": out.path])
+                        } else {
+                            call.reject("Assemblage impossible : \(writer.error?.localizedDescription ?? "erreur inconnue")")
+                        }
+                    }
+                }
+            } catch {
+                call.reject("Assemblage impossible : \(error.localizedDescription)")
             }
         }
     }

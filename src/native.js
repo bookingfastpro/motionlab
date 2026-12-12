@@ -179,6 +179,53 @@ export async function deliverFile(blob, name, { video = false, onProgress } = {}
   return { savedToPhotos: false, uri };
 }
 
+/** Son brut (WAV 16 bits) d'un AudioBuffer stéréo, pour l'assemblage natif de l'export. */
+export function audioBufferToWav(buf) {
+  const ch = Math.min(2, buf.numberOfChannels), sr = buf.sampleRate, n = buf.length;
+  const data = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); data.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true);
+  data.setUint32(24, sr, true); data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
+  str(36, 'data'); data.setUint32(40, n * ch * 2, true);
+  const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < ch; c++) {
+      const v = Math.max(-1, Math.min(1, chans[c][i]));
+      data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      o += 2;
+    }
+  }
+  return new Blob([data.buffer], { type: 'audio/wav' });
+}
+
+/**
+ * App iOS : enregistre la vidéo exportée AVEC son. La vidéo (sans son) et le mixage (WAV) sont assemblés
+ * par iOS (module natif) : vidéo recopiée sans perte, son en AAC. Puis enregistrement dans Photos.
+ */
+export async function deliverVideoWithAudio(videoBlob, wavBlob, name, onStatus) {
+  const { Filesystem, Directory } = await fs();
+  const toPath = (uri) => decodeURIComponent(new URL(uri).pathname);
+  onStatus?.('Ajout du son…');
+  const vName = `v-${name}`, aName = `a-${name.replace(/\.\w+$/, '')}.wav`;
+  const vUri = await writeCacheFile(videoBlob, vName);
+  const aUri = await writeCacheFile(wavBlob, aName);
+  const { path } = await MediaImport.addAudio({ video: toPath(vUri), audio: toPath(aUri) });
+  // fichiers de travail supprimés
+  for (const p of [vName, aName]) Filesystem.deleteFile({ path: p, directory: Directory.Cache }).catch(() => {});
+  const uri = `file://${path}`;
+  try {
+    const { Media } = await media();
+    await Media.saveVideo({ path: uri });
+    return { savedToPhotos: true, uri };
+  } catch (err) {
+    console.warn('Enregistrement dans Photos impossible', err);
+    await shareFile(uri, name);
+    return { savedToPhotos: false, uri };
+  }
+}
+
 /** Ouvre la feuille Partager d'iOS avec un fichier déjà écrit. */
 export async function shareFile(uri, title = 'MotionLab') {
   const { Share } = await share();

@@ -1,6 +1,6 @@
 // Export vidéo. Mode principal : chaque image est calculée puis encodée (WebCodecs) dans un MP4,
 // ce qui permet la 4K, 120 i/s et un débit choisi. Secours : enregistrement en temps réel (MediaRecorder).
-import { isNative, deliverFile, shareFile, haptic, keepAwake } from './native.js';
+import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio } from './native.js';
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { state, projectDuration } from './state.js';
 import { mixProject, SR } from './audiomix.js';
@@ -166,7 +166,10 @@ async function runEncode() {
   try {
     status('Préparation du son…');
     const mix = await mixProject(duration, (p) => bar(p * 0.05));
-    const audio = mix ? await pickAudioCodec() : null;
+    // app iOS : le son est ajouté ensuite par iOS (l'encodeur audio de la vue web y est absent ou peu fiable)
+    const nativeAudio = !!(mix && hasNativeImport);
+    const audio = mix && !nativeAudio ? await pickAudioCodec() : null;
+    if (mix && !audio && !nativeAudio) toast("Ce navigateur ne sait pas encoder le son : la vidéo sera exportée sans son.", 'error', 6000);
 
     const target = writable ? new FileSystemWritableFileStreamTarget(writable) : new ArrayBufferTarget();
     const muxer = new Muxer({
@@ -253,7 +256,9 @@ async function runEncode() {
       const blob = new Blob([target.buffer], { type: 'video/mp4' });
       size = blob.size;
       if (isNative) status('Enregistrement dans Photos…');
-      const out = await deliverFile(blob, fileName('mp4'), { video: true });
+      const out = nativeAudio
+        ? await deliverVideoWithAudio(blob, audioBufferToWav(mix), fileName('mp4'), status)
+        : await deliverFile(blob, fileName('mp4'), { video: true });
       afterDelivery(out);
       window.studioLastExport = { size, type: blob.type, url: out.url, codec: video.label, w: W, h: H, fps, bitrate: opt.rate };
     }
