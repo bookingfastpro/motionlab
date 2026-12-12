@@ -15,7 +15,7 @@ workflows:
         bundle_identifier: com.motionlab.editor # doit être identique à appId dans capacitor.config.json
       vars:
         # Identifiant Apple de l'app : App Store Connect > ton app > Informations sur l'app > Identifiant Apple
-        APP_STORE_APPLE_ID: 6740000000
+        APP_STORE_APPLE_ID: 6846307711
         XCODE_PROJECT: ios/App/App.xcodeproj
         XCODE_SCHEME: App
       node: 22
