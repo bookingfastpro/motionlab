@@ -77,10 +77,13 @@ export function render() {
   const width = Math.ceil(total * pps);
 
   // libellés
+  const mainV = mainVideoTrack();
+  const showSound = videoSoundClips(mainV).length > 0;
   labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + state.tracks.map((t) => {
     const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1;
     const empty = !state.clips.some((c) => c.track === t.id) ? ' empty' : '';
-    return `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
+    const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
+    return label + (showSound && t.id === mainV?.id ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
   }).join('');
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
@@ -132,7 +135,8 @@ export function render() {
       const end = state.clips.filter((c) => c.track === t.id).reduce((m, c) => Math.max(m, clipEnd(c)), 0);
       add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ajouter des vidéos ou photos à la fin" aria-label="Ajouter des médias à la fin de la piste">${'<svg><use href="#i-plus"/></svg>'}</button>`;
     }
-    return `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
+    const row = `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
+    return row + (showSound && t.id === mainV?.id ? videoSoundRow(mainV, pps) : '');
   }).join('');
 
   contentEl.style.width = width + 2 * pad + 'px';
@@ -146,6 +150,33 @@ export function render() {
   }
   updatePlayhead();
   bind();
+}
+
+/** Clips de la piste vidéo principale qui ont un son à montrer. */
+function videoSoundClips(track) {
+  if (!track) return [];
+  return state.clips.filter((c) => c.track === track.id && clipType(c) === 'video' && !c.audioOnly);
+}
+
+/**
+ * Ligne « son des vidéos » : l'onde sonore de chaque vidéo, juste sous elle, pour voir le son.
+ * Elle suit la vidéo (déplacer, couper, raccourcir la vidéo agit aussi sur son son). Toucher = réglages du son.
+ */
+function videoSoundRow(track, pps) {
+  const blocks = videoSoundClips(track).map((c) => {
+    const m = mediaOf(c);
+    const w = m && waveform(m, () => render());
+    const k = pps / c.speed; // pixels par seconde de média
+    const muted = c.volume <= 0.001 || state.clips.some((x) => x.audioOnly && x.mediaId === c.mediaId && x.extractedFrom === c.id);
+    let bg = '';
+    let cls = '';
+    if (w && w.url) bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 80%;background-position:${-c.in * k}px 50%;background-repeat:no-repeat`;
+    else if (w && !w.url) cls = ' silent';   // la vidéo n'a pas de son
+    else cls = ' loading';                    // onde en cours de calcul
+    const sel = c.id === state.selectedId ? ' selected' : '';
+    return `<div class="vwave${cls}${muted ? ' muted' : ''}${sel}" data-clip="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}" title="Son de « ${escapeHtml(clipLabel(c))} »">${muted ? '<span>muet</span>' : cls === ' silent' ? '<span>pas de son</span>' : ''}</div>`;
+  }).join('');
+  return `<div class="track-row vsound" aria-label="Son des vidéos">${blocks}</div>`;
 }
 
 /** Piste vidéo principale : la plus basse des pistes vidéo (celle où arrivent les médias). */
@@ -274,10 +305,20 @@ function bind() {
       emit();
     };
   });
+  contentEl.querySelectorAll('.vwave').forEach((el) => {
+    el.onpointerdown = (e) => { if (!centered) { e.stopPropagation(); selectSound(el.dataset.clip); } };
+  });
   contentEl.querySelectorAll('.clip').forEach((el) => {
     // mode centré : seules les poignées agissent tout de suite ; glisser fait défiler, appui long déplace
     el.onpointerdown = (e) => { if (!centered || e.target.classList.contains('h')) startDrag(e, el); };
   });
+}
+
+/** Sélectionne la vidéo dont on a touché le son, et ouvre ses réglages de son. */
+function selectSound(clipId) {
+  openTab('sound');
+  state.selectedId = clipId;
+  emit('selection');
 }
 
 /**
@@ -297,7 +338,8 @@ function bindPan() {
     if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
     cancelAnimationFrame(inertia);
     const clipEl = e.target.closest('.clip');
-    g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
+    const waveEl = e.target.closest('.vwave');
+    g = { waveEl, id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
     try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
     if (clipEl) {
       g.timer = setTimeout(() => {
@@ -340,7 +382,8 @@ function bindPan() {
     if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
     if (gesture.dragging) return; // startDrag termine lui-même le déplacement
     if (!gesture.moved) {
-      // simple toucher : sélection
+      // simple toucher : sélection (toucher l'onde d'une vidéo ouvre ses réglages de son)
+      if (gesture.waveEl) { selectSound(gesture.waveEl.dataset.clip); return; }
       const id = gesture.clipEl?.dataset.id || null;
       if (state.selectedId !== id) { state.selectedId = id; emit('selection'); }
       return;

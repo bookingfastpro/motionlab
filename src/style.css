@@ -875,3 +875,21 @@ body.tl-centered .ruler { cursor: grab; }
 .track-end-add svg { width: 18px; height: 18px; stroke-width: 2.4; }
 .track-end-add:hover:not(:disabled) { background: var(--g600); }
 .track-row.empty .track-end-add { width: 30px; min-height: 26px; height: 26px; margin-top: -13px; }
+
+/* ---------- ligne « son des vidéos » (sous la piste vidéo) ---------- */
+.track-row.vsound, .tl-label.vsound { height: 30px; }
+.tl-label.vsound { flex-direction: row; }
+.tl-label.vsound svg { width: 14px; height: 14px; color: var(--audio); }
+.track-row.vsound { border-top: 0; }
+.vwave {
+  position: absolute; top: 2px; bottom: 4px; border-radius: 7px; cursor: pointer;
+  background-color: color-mix(in oklab, var(--audio) 20%, var(--g800));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--audio) 40%, transparent);
+  display: flex; align-items: center; padding-left: 8px; overflow: hidden;
+}
+.vwave.selected { box-shadow: inset 0 0 0 2px var(--audio); }
+.vwave.muted { opacity: .45; background-image: none !important; }
+.vwave.loading { background-image: linear-gradient(90deg, transparent, rgba(255,255,255,.06), transparent) !important; background-size: 200% 100% !important; animation: shimmer 1.4s linear infinite; }
+.vwave span { font-size: 10px; font-weight: 600; color: var(--muted); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .vwave.loading { animation: none; } }
+@media (max-width: 900px) { .track-row.vsound, .tl-label.vsound { height: 26px; } }
