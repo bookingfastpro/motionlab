@@ -11,6 +11,7 @@ import {
   valueAt, setKeyed, toggleKey, keyAt, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
 import * as player from './player.js';
+import { cleanStatus } from './audiomix.js';
 import { upscaleImage, autoReframe } from './ai.js';
 import { autoAdjust, stabilize, STAB_LEVELS, smoothSlowmo, SMOOTH_MODES } from './quality.js';
 import { loadSegmenter } from './vision.js';
@@ -173,7 +174,11 @@ const SOUND = [
   rng('Volume', prop('volume', 1), 0, 2, 0.01, { k: 100, unit: '%', reset: 1 }),
   rng('Fondu en entrée', prop('fadeIn', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
   rng('Fondu en sortie', prop('fadeOut', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
+  card('Voix et bruit'),
+  rng('Réduction du bruit', prop('denoise', 0), 0, 1, 0.01, { k: 100, unit: '%', reset: 0 }),
+  sw('Isoler la voix', prop('isolate', false), { hint: 'Garde la voix et baisse fortement la musique, le vent et le brouhaha autour.' }),
   sw('Améliorer la voix', prop('enhance', false), { hint: 'Enlève les basses parasites et rend la voix plus claire.' }),
+  { type: 'cleanStatus' },
   card('Vitesse', { when: (t) => t === 'audio' }),
   rng('Vitesse de lecture', prop('speed', 1), 0.25, 4, 0.05, { unit: '×', dec: 2, reset: 1, center: false, when: (t) => t === 'audio' }),
   { type: 'audioTools' },
@@ -386,6 +391,7 @@ function controlHtml(ctl, i, c, type) {
           <button class="btn-block" id="fitBtn">Caler les clips vidéo sur le rythme</button>` : ''}
         <p class="hint" id="audioMsg"></p></div>`;
     }
+    case 'cleanStatus': return `<p class="hint clean-msg" id="cleanMsg">${cleanText(mediaOf(c), c)}</p>`;
     case 'status': return '<p class="status" id="aiMsg"></p>';
     case 'captionTools':
       return `<div class="card"><div class="card-head"><span>Tous les sous-titres</span></div>
@@ -405,7 +411,7 @@ function buildBody(controls, c, type) {
       open = true;
       return;
     }
-    const standalone = ['filterInfo', 'audioTools', 'captionTools', 'textarea', 'templateStrip', 'qstatus', 'status'].includes(ctl.type);
+    const standalone = ['filterInfo', 'audioTools', 'cleanStatus', 'captionTools', 'textarea', 'templateStrip', 'qstatus', 'status'].includes(ctl.type);
     if (standalone && open) { html += '</div>'; open = false; }
     if (!standalone && !open) { html += '<div class="card">'; open = true; }
     html += controlHtml(ctl, i, c, type);
@@ -778,7 +784,7 @@ export function renderProps() {
       case 'ai': c.removeBg = false; break;
       case 'quality': c.quality = null; c.stab = null; break;
       case 'fx': Object.assign(c, { fit: 'contain', bgFill: null, flip: false, blend: 'source-over', mask: 'none', chroma: null }); break;
-      case 'sound': Object.assign(c, { volume: 1, fadeIn: 0, fadeOut: 0, enhance: false }); if (type === 'audio') c.speed = 1; break;
+      case 'sound': Object.assign(c, { volume: 1, fadeIn: 0, fadeOut: 0, enhance: false, denoise: 0, isolate: false }); if (type === 'audio') c.speed = 1; break;
     }
     emit();
     toast(`Onglet « ${tab.label} » réinitialisé`);
@@ -808,4 +814,15 @@ export function setPropsTab(c, id) {
   const scroller = $('propsBody')?.parentElement;
   if (scroller) scroller.scrollTop = 0;
   renderProps();
+}
+
+/** Texte d'état du son nettoyé (réduction du bruit, isolation de la voix). */
+export function cleanText(m, c) {
+  const e = cleanStatus(m, c);
+  if (!e) return '';
+  if (e.state === 'wait') return 'Préparation du son…';
+  if (e.state === 'busy') return `Nettoyage du son… ${e.pct || 0} %`;
+  if (e.state === 'ready') return 'Son nettoyé : c\'est lui que tu entends et qui sera exporté.';
+  if (e.state === 'none') return 'Ce clip n\'a pas de son à nettoyer.';
+  return 'Nettoyage du son impossible sur ce clip.';
 }

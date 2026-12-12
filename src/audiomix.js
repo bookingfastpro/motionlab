@@ -2,6 +2,8 @@
 // vitesse (sans changer la hauteur de la voix) et amélioration de la voix.
 import { waitPreview, audioUrlOf } from './state.js';
 import { state, mediaOf, clipType, clipEnd } from './state.js';
+import { cleanParams, processVoice } from './voiceclean.js';
+import { audioBufferToWav } from './native.js';
 
 export const SR = 48000;
 const decoded = new Map(); // mediaId -> AudioBuffer | null
@@ -18,6 +20,58 @@ async function decodeStereo(media) {
   } catch { buf = null; } // pas de piste son
   decoded.set(media.id, buf);
   return buf;
+}
+
+// ---------- son nettoyé (réduction du bruit, isolation de la voix), partagé par l'aperçu et l'export ----------
+const cleaned = new Map(); // « média|réglage » -> { state: 'wait'|'busy'|'ready'|'none'|'error', pct, chans, url, promise }
+const waiting = new Map(); // média -> réglage en attente (on attend la fin du réglage avant de calculer)
+let cleanQueue = Promise.resolve();
+let cleanHooks = { ready: () => {}, progress: () => {} };
+export const setCleanHooks = (h) => { cleanHooks = { ...cleanHooks, ...h }; };
+
+/**
+ * État du son nettoyé d'un clip (null si aucun nettoyage demandé). Lance le calcul si besoin, une demi-seconde
+ * après le dernier changement de réglage (glisser le curseur ne lance pas un calcul à chaque cran).
+ */
+export function cleanStatus(media, c) {
+  const p = cleanParams(c);
+  if (!p || !media) return null;
+  const k = `${media.id}|${p.key}`;
+  let e = cleaned.get(k);
+  if (e) return e;
+  const old = waiting.get(media.id);
+  if (old && old.k !== k) { clearTimeout(old.timer); cleaned.delete(old.k); }
+  e = { state: 'wait', pct: 0 };
+  cleaned.set(k, e);
+  e.promise = new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      waiting.delete(media.id);
+      cleanQueue = cleanQueue.then(() => runClean(media, p, e)).then(() => resolve(e));
+    }, 500);
+    waiting.set(media.id, { k, timer });
+  });
+  return e;
+}
+
+async function runClean(media, p, e) {
+  e.state = 'busy';
+  cleanHooks.progress(media, e);
+  try {
+    const buf = await decodeStereo(media);
+    if (!buf) { e.state = 'none'; cleanHooks.ready(media, e); return; }
+    const chans = [0, 1].map((ch) => buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)));
+    const out = await processVoice(chans, SR, p, (x) => { const pct = Math.round(x * 100); if (pct !== e.pct) { e.pct = pct; cleanHooks.progress(media, e); } });
+    e.chans = out;
+    const ab = new AudioBuffer({ length: out[0].length, numberOfChannels: 2, sampleRate: SR });
+    out.forEach((o, i) => ab.copyToChannel(o, i));
+    e.url = URL.createObjectURL(audioBufferToWav(ab));
+    e.state = 'ready';
+  } catch (err) {
+    console.warn('Nettoyage du son impossible', err);
+    e.state = 'error';
+    e.error = String(err?.message || err);
+  }
+  cleanHooks.ready(media, e);
 }
 
 /**
@@ -88,7 +142,10 @@ export async function mixProject(duration, onProgress) {
     // extrait [in, out] du média, accéléré ou ralenti sans changer la hauteur
     const a = Math.floor(c.in * SR), b = Math.min(buf.length, Math.ceil(c.out * SR));
     if (b - a < 10) continue;
-    let chans = [0, 1].map((ch) => buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)).subarray(a, b));
+    let full = [0, 1].map((ch) => buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)));
+    const ce = cleanStatus(mediaOf(c), c);
+    if (ce) { await ce.promise; if (ce.chans) full = ce.chans; } // réduction du bruit / isolation de la voix
+    let chans = full.map((x) => x.subarray(a, b));
     if (Math.abs(c.speed - 1) > 0.01) chans = timeStretch(chans, c.speed);
     const seg = ctx.createBuffer(2, chans[0].length, SR);
     seg.copyToChannel(chans[0], 0);

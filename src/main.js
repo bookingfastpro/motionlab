@@ -5,12 +5,13 @@ import {
 import * as player from './player.js';
 import * as timeline from './timeline.js';
 import { openExport } from './export.js';
-import { renderProps, refreshIfKeyed, propsTabs, propsTabOf, setPropsTab } from './props.js';
+import { renderProps, refreshIfKeyed, propsTabs, propsTabOf, setPropsTab, cleanText } from './props.js';
 import { valueAt, setKeyed } from './effects.js';
 import { openVoice } from './ai.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
 import { openProjects, setOnOpened } from './projects.js';
 import { initHome, openHome } from './home.js';
+import { setCleanHooks } from './audiomix.js';
 import * as storage from './storage.js';
 import * as stateMod from './state.js';
 import { openCaptions } from './captions.js';
@@ -708,6 +709,11 @@ onChange((what) => {
 
 renderLibrary();
 emit();
+// son nettoyé : progression affichée dans le panneau, puis l'aperçu passe au son nettoyé
+setCleanHooks({
+  progress: (m) => { const el = $('cleanMsg'); const c = selectedClip(); if (el && c && c.mediaId === m.id) el.textContent = cleanText(m, c); },
+  ready: () => { player.refresh(); renderProps(); },
+});
 initHome({
   openTool: (name) => showTool(name),
   onOpened: () => { $('projectName').value = current.name; $('zoom').value = state.pps; player.seek(0); },

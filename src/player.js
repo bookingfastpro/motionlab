@@ -1,6 +1,7 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy } from './state.js';
 import { isIOS } from './native.js';
+import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
@@ -200,8 +201,9 @@ const DIRECT_AUDIO = isIOS;
 
 function connect(e) {
   if (DIRECT_AUDIO || !audioCtx || e.kind === 'image' || e.gain) return;
-  e.el.volume = 1; // le volume est géré par le nœud de gain à partir d'ici
-  e.src = audioCtx.createMediaElementSource(e.el);
+  const snd = e.aux || e.el; // lecteur qui porte le son (le son nettoyé, s'il y en a un)
+  snd.volume = 1; // le volume est géré par le nœud de gain à partir d'ici
+  e.src = audioCtx.createMediaElementSource(snd);
   e.gain = audioCtx.createGain();
   e.enhanced = false;
   e.src.connect(e.gain);
@@ -263,8 +265,13 @@ function getEl(clip) {
   const origLive = false;
   const still = !exporting && !clip.audioOnly && !isPreviewReady(m);
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
-  const src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
-  if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src) return e;
+  let src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
+  // son nettoyé (réduction du bruit, isolation de la voix) : une fois prêt, il remplace le son d'origine
+  const ce = !exporting && kind !== 'image' ? cleanStatus(m, clip) : null;
+  const cleanUrl = ce?.state === 'ready' ? ce.url : null;
+  if (kind === 'audio' && cleanUrl) src = cleanUrl;
+  const auxUrl = kind === 'video' ? cleanUrl : null; // vidéo : l'image vient de la vidéo, le son d'un lecteur à part
+  if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src && (e.auxUrl || null) === auxUrl) return e;
   if (e) dispose(clip.id);
   let el;
   if (kind === 'image') {
@@ -303,6 +310,14 @@ function getEl(clip) {
     if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
   }
   e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
+  if (auxUrl) {
+    const a = new Audio();
+    a.src = auxUrl;
+    a.preload = 'auto';
+    e.aux = a;
+    e.auxUrl = auxUrl;
+    el.muted = true; // le son vient du lecteur nettoyé
+  }
   if (DIRECT && kind === 'video' && videoLayer) {
     // dans la page, pour qu'iOS décode vraiment ses images ; « garé » (quasi invisible) tant qu'il n'est pas affiché
     el.setAttribute('playsinline', '');
@@ -349,6 +364,7 @@ function dispose(id) {
   const e = els.get(id);
   if (!e) return;
   if (e.kind !== 'image') { e.el.pause(); e.el.removeAttribute('src'); e.el.load(); e.el.remove?.(); }
+  if (e.aux) { e.aux.pause(); e.aux.removeAttribute('src'); e.aux.load(); }
   if (e.gain) e.gain.disconnect();
   els.delete(id);
 }
@@ -405,6 +421,16 @@ function scheduleIdleWarm() {
 }
 const START_HOLD = 1200;  // ms : au plus, l'horloge attend qu'une vidéo qui vient de démarrer tourne vraiment
 
+/** Le lecteur du son nettoyé suit la vidéo : lecture, pause, vitesse et position. */
+function followAux(e) {
+  const a = e.aux, el = e.el;
+  if (a.playbackRate !== el.playbackRate) { try { a.playbackRate = el.playbackRate; } catch { /* vitesse refusée */ } }
+  const run = !el.paused && !e.warming && state.playing;
+  if (run && a.paused) { a.currentTime = el.currentTime; a.play().catch(() => {}); }
+  else if (!run && !a.paused) a.pause();
+  if (Math.abs(a.currentTime - el.currentTime) > (run ? 0.12 : 0.03)) a.currentTime = el.currentTime;
+}
+
 function sync() {
   const t = state.time;
   const ids = new Set(state.clips.map((c) => c.id));
@@ -431,10 +457,12 @@ function sync() {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
     } else {
-      if (!DIRECT_AUDIO) el.volume = Math.min(1, vol * previewVol);
+      const snd = e.aux || el;
+      if (!DIRECT_AUDIO) snd.volume = Math.min(1, vol * previewVol);
       // son direct : couper les clips muets, ceux qui ne jouent pas encore (préchauffage) et l'écoute à 0
       const mute = vol < 0.02 || previewVol < 0.02;
-      if (el.muted !== mute) el.muted = mute;
+      if (snd.muted !== mute) snd.muted = mute;
+      if (e.aux && !el.muted) el.muted = true;
     }
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
@@ -476,6 +504,7 @@ function sync() {
         el.currentTime = c.in; // pré-chargement (et première image pour les transitions)
       }
     }
+    if (e.aux) followAux(e);
   }
 }
 
