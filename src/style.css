@@ -827,3 +827,5 @@ html.native .hide-native { display: none !important; }
 @media (hover: none) {
   .media-item .add, .media-item .del { opacity: 1; width: 32px; min-height: 32px; }
 }
+.media-item .thumb > svg { color: var(--faint); }
+.media-item .thumb img { position: absolute; inset: 0; }

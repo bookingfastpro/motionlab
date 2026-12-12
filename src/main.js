@@ -166,7 +166,8 @@ function renderLibrary() {
         <div class="thumb"><span class="spinner" aria-hidden="true"></span><span class="dur">Import…</span></div>
         <div class="name">${esc(m.name)}</div></div>`;
     }
-    const vis = m.type === 'audio' ? icon('audio') : m.thumb ? `<img src="${m.thumb}" alt="" />` : icon('layer-video');
+    // l'icône reste dessous : si la vignette manque ou ne se charge pas, on ne voit jamais d'image cassée
+    const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${m.thumb}" alt="" onerror="this.remove()" />` : '');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
       <div class="thumb">${vis}<span class="dur">${dur}</span></div>
@@ -175,6 +176,7 @@ function renderLibrary() {
       <button class="add" data-add="${m.id}" title="Ajouter à la fin de la timeline" aria-label="Ajouter ${esc(m.name)}">${icon('plus')}</button></div>`;
   }).join('');
   $('mediaHint').hidden = !state.media.length;
+  stateMod.repairThumbs(); // vignettes manquantes : refaites en arrière-plan
   list.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -445,6 +447,7 @@ onChange((what) => {
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
   if (what === 'media') { renderLibrary(); return; }
+  if (what === 'thumbs') { renderLibrary(); timeline.render(); return; } // vignette refaite (iPhone)
   // suppression d'un média, annuler / rétablir : la bibliothèque suit
   const libKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   if (libKey !== lastLibKey) renderLibrary();

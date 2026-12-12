@@ -394,33 +394,91 @@ async function probe(url, type) {
       el.currentTime = 0;
     }
     if (type === 'audio') return { duration, width: 0, height: 0, thumb: null };
-    const width = el.videoWidth, height = el.videoHeight;
-    // la vignette est un plus : si iOS ne la fournit pas à temps, on importe quand même la vidéo
-    let thumb = null;
-    try {
-      el.currentTime = Math.min(0.5, duration / 3);
-      await once(el, 'seeked', 8000);
-      if (el.readyState < 2) await once(el, 'loadeddata', 4000).catch(() => {});
-      const cv = document.createElement('canvas');
-      cv.height = 180;
-      cv.width = Math.round((width / height) * 180) || 320;
-      const g = cv.getContext('2d', { willReadFrequently: true });
-      g.drawImage(el, 0, 0, cv.width, cv.height);
-      if (looksBlack(g, cv)) {
-        // iOS : aucune image décodée tant que la vidéo n'a pas été lancée. On la lance en muet un instant.
-        await el.play().catch(() => {});
-        await new Promise((r) => (el.requestVideoFrameCallback ? el.requestVideoFrameCallback(() => r()) : setTimeout(r, 250)));
-        await new Promise((r) => setTimeout(r, 60));
-        el.pause();
-        g.drawImage(el, 0, 0, cv.width, cv.height);
-      }
-      thumb = cv.toDataURL('image/jpeg', 0.7);
-    } catch (e) {
-      console.warn('Vignette indisponible', e);
-    }
-    return { duration, width, height, thumb };
+    return { duration, width: el.videoWidth, height: el.videoHeight, thumb: null };
   } finally {
     release(el);
+  }
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Délai dépassé')), ms))]);
+
+/** Attend qu'une image soit réellement affichée par la vidéo (ou abandonne après « ms »). */
+function nextFrame(el, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const end = () => { if (!done) { done = true; resolve(); } };
+    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(end);
+    el.addEventListener('timeupdate', end, { once: true });
+    setTimeout(end, ms);
+  });
+}
+
+/**
+ * Vignette d'une vidéo, fiable sur iPhone. iOS ne décode souvent aucune image d'une vidéo
+ * hors de la page ou jamais lancée : on attache donc un lecteur invisible, on essaie l'image
+ * après un déplacement, puis après une courte lecture en muet, puis via createImageBitmap.
+ * Chaque étape a une limite de temps ; en cas d'échec, on renvoie null (la carte affiche une icône).
+ */
+export async function captureThumb(url, duration, width, height) {
+  const el = document.createElement('video');
+  el.muted = true;
+  el.defaultMuted = true;
+  el.playsInline = true;
+  el.setAttribute('playsinline', '');
+  el.setAttribute('webkit-playsinline', '');
+  el.preload = 'auto';
+  el.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
+  document.body.appendChild(el);
+  el.src = url;
+  const cv = document.createElement('canvas');
+  cv.height = 180;
+  cv.width = Math.round(((width || 16) / (height || 9)) * 180) || 320;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  const grab = (src) => {
+    try {
+      g.drawImage(src, 0, 0, cv.width, cv.height);
+      return looksBlack(g, cv) ? null : cv.toDataURL('image/jpeg', 0.7);
+    } catch { return null; }
+  };
+  try {
+    if (el.readyState < 2) await once(el, 'loadeddata', 8000).catch(() => {});
+    const t = isFinite(duration) && duration > 0 ? Math.min(0.5, duration / 3) : 0;
+    if (t > 0) {
+      el.currentTime = t;
+      await once(el, 'seeked', 5000).catch(() => {});
+    }
+    // 1) l'image après le déplacement (suffit sur ordinateur)
+    let out = el.readyState >= 2 ? grab(el) : null;
+    if (out) return out;
+    // 2) iOS : une courte lecture en muet force le décodage
+    await withTimeout(el.play(), 3000).catch(() => {});
+    await nextFrame(el, 1500);
+    el.pause();
+    out = el.readyState >= 2 ? grab(el) : null;
+    if (out) return out;
+    // 3) dernier essai : copie de l'image par createImageBitmap
+    if (window.createImageBitmap) {
+      const bmp = await withTimeout(createImageBitmap(el), 2500).catch(() => null);
+      if (bmp) { out = grab(bmp); bmp.close?.(); }
+    }
+    return out || null;
+  } finally {
+    release(el);
+    el.remove();
+  }
+}
+
+/** Refait les vignettes manquantes (anciens imports sur iPhone, vignette ratée), une vidéo à la fois. */
+const thumbTried = new Set();
+let thumbQueue = Promise.resolve();
+export function repairThumbs() {
+  for (const m of state.media) {
+    if (m.type !== 'video' || m.pending || m.thumb || m.missing || thumbTried.has(m.id)) continue;
+    thumbTried.add(m.id);
+    thumbQueue = thumbQueue.then(async () => {
+      const thumb = await captureThumb(m.url, m.duration, m.width, m.height).catch(() => null);
+      if (thumb && state.media.includes(m)) { m.thumb = thumb; emit('thumbs'); }
+    });
   }
 }
 
@@ -442,6 +500,7 @@ export async function importFiles(files) {
   for (const { media, file } of items) {
     try {
       Object.assign(media, await probe(media.url, media.type));
+      if (media.type === 'video') media.thumb = await captureThumb(media.url, media.duration, media.width, media.height).catch(() => null);
       delete media.pending;
       ids.push(media.id);
       saveQueue = saveQueue.then(() => mediaHook?.(media, file));
