@@ -1033,7 +1033,7 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
 .hp-more { flex: none; width: 28px; min-height: 28px; height: 28px; padding: 0; margin-right: -6px; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .hp-more svg { width: 18px; height: 18px; }
 .hp-more:hover { background: var(--g800); color: var(--text); }
-.hp-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 168px; padding: 6px; border-radius: 14px; background: var(--g700); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); display: grid; }
+.hp-menu { position: fixed; z-index: 90; min-width: 168px; padding: 6px; border-radius: 14px; background: var(--g700); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); display: grid; }
 .hp-menu button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 9px; background: transparent; color: var(--text); font-size: 13.5px; justify-content: flex-start; }
 .hp-menu button:hover { background: var(--g600); }
 .hp-menu button.danger { color: var(--danger); }

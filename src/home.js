@@ -43,6 +43,7 @@ export function initHome(h) {
   hooks = { ...hooks, ...h };
   const home = $('home');
   home.addEventListener('click', onClick);
+  home.addEventListener('scroll', () => closeMenu(), { capture: true, passive: true }); // le menu suit le doigt, pas le défilement
   $('homePick').addEventListener('change', onPicked);
   $('homePick').addEventListener('cancel', async () => {
     // sélecteur annulé : on retire le projet vide qui venait d'être créé
@@ -54,9 +55,10 @@ export function initHome(h) {
 
 export const isHomeOpen = () => !$('home').hidden;
 
-export async function openHome() {
+export async function openHome({ save = true } = {}) {
   if (state.playing) player.pause();
-  await saveNow().catch(() => {});
+  // (au lancement, rien n'est encore affiché : enregistrer maintenant remplacerait la miniature par une image vide)
+  if (save) await saveNow().catch(() => {});
   $('home').hidden = false;
   document.body.classList.add('home-open');
   $('home').scrollTop = 0;
@@ -227,7 +229,14 @@ function showMenu(btn) {
   m.innerHTML = `<button role="menuitem" data-menu-act="rename">${icon('text')}Renommer</button>
     <button role="menuitem" data-menu-act="dup">${icon('copy')}Dupliquer</button>
     <button role="menuitem" data-menu-act="del" class="danger">${icon('trash')}Supprimer</button>`;
-  btn.closest('.hp').appendChild(m);
+  // menu posé sur l'accueil (et non dans la carte) : sur téléphone, la bande des projets défile et le couperait
+  $('home').appendChild(m);
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w));
+  const below = r.bottom + 4 + h < innerHeight - 8;
+  m.style.left = `${left}px`;
+  m.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - h - 4)}px`;
 }
 
 async function menuAction(act, id) {

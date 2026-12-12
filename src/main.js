@@ -716,7 +716,7 @@ $('brandHome').addEventListener('click', (e) => { e.preventDefault(); openHome()
 boot().then(() => {
   $('projectName').value = current.name;
   $('zoom').value = state.pps;
-  openHome(); // au lancement : la page d'accueil (projets, nouvelle vidéo)
+  openHome({ save: false }); // au lancement : la page d'accueil (projets, nouvelle vidéo)
   navigator.storage?.persist?.(); // demande au navigateur de ne pas effacer les projets
 }).catch((e) => {
   console.error(e);
