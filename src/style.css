@@ -309,6 +309,8 @@ body.is-empty #canvas { visibility: hidden; }
 }
 .track-row:hover .join, .join.has { opacity: 1; }
 .join.has { background: var(--text); color: var(--g900); }
+/* l'effet « bouton enfoncé » (scale) remplaçait le centrage : l'icône sautait de côté au toucher */
+.join:active:not(:disabled), html.native .join:active:not(:disabled) { transform: translate(-50%, -50%); transition: none; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--beam); pointer-events: none; z-index: 5; box-shadow: 0 0 10px rgba(255,213,74,.45); }
 .playhead::before { content: ""; position: absolute; top: 2px; left: -6px; width: 14px; height: 18px; border-radius: 4px 4px 7px 7px; background: var(--beam); }
 
