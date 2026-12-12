@@ -39,13 +39,57 @@ export function init(c) {
   setResolution(720);
 }
 
-export function setResolution(shortSide) {
+// ---------- définition de l'aperçu ----------
+// À l'arrêt : pleine définition (baseShort). En lecture sur téléphone : plus léger, et encore plus
+// si l'appareil n'arrive pas à suivre (mesuré pendant la lecture). L'export n'est jamais concerné.
+const PLAY_LEVELS = [720, 540, 432, 360];
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+let baseShort = 720;
+const PLAY_START = isIOS || COARSE ? 540 : 720;
+let playShort = PLAY_START; // retenu pour toute la session
+let frameEma = 0, lastFrame = 0, slowFrames = 0, smoothFrames = 0;
+
+function applySize(shortSide) {
   const [w, h] = canvasSize(state.aspect, shortSide);
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
   }
+}
+const lightPreview = () => state.playing && !exporting && !precise;
+
+export function setResolution(shortSide) {
+  if (!exporting) baseShort = shortSide;
+  applySize(exporting ? shortSide : lightPreview() ? Math.min(playShort, shortSide) : shortSide);
   draw();
+}
+/** Définition actuelle de l'aperçu en lecture (pour l'affichage ou les tests). */
+export const previewQuality = () => ({ base: baseShort, playing: playShort });
+
+/** Mesure la fluidité ; si les images arrivent trop lentement, on descend d'un cran de définition. */
+function adaptQuality(now) {
+  if (!lastFrame) { lastFrame = now; return; }
+  const dt = now - lastFrame;
+  lastFrame = now;
+  if (dt > 250) return; // onglet en arrière-plan, pas représentatif
+  frameEma = frameEma ? frameEma * 0.9 + dt * 0.1 : dt;
+  slowFrames = frameEma > 24 ? slowFrames + 1 : 0; // moins de ~42 images/s pendant un moment
+  smoothFrames = frameEma < 18 ? smoothFrames + 1 : 0; // fluide (~55 images/s et plus)
+  // un ralentissement passager ne doit pas laisser l'aperçu flou : après ~4 s fluides, on remonte d'un cran
+  if (smoothFrames > 240 && playShort < PLAY_START) {
+    playShort = PLAY_LEVELS[Math.max(PLAY_LEVELS.indexOf(PLAY_START), PLAY_LEVELS.indexOf(playShort) - 1)];
+    applySize(Math.min(playShort, baseShort));
+    smoothFrames = 0;
+  }
+  if (slowFrames > 45) {
+    const i = PLAY_LEVELS.indexOf(playShort);
+    if (i >= 0 && i < PLAY_LEVELS.length - 1) {
+      playShort = PLAY_LEVELS[i + 1];
+      applySize(Math.min(playShort, baseShort));
+    }
+    slowFrames = 0;
+    frameEma = 0;
+  }
 }
 
 // ---------- audio ----------
@@ -454,6 +498,7 @@ function loop() {
     return;
   }
   sync();
+  if (lightPreview()) adaptQuality(now);
   draw();
   tickListeners.forEach((fn) => fn(false));
   raf = requestAnimationFrame(loop);
@@ -468,6 +513,7 @@ export function play() {
   state.playing = true;
   playStartT = state.time;
   playStartPerf = performance.now();
+  if (lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(Math.min(playShort, baseShort)); }
   sync();
   emit('transport');
   raf = requestAnimationFrame(loop);
@@ -477,6 +523,7 @@ export function pause() {
   if (!state.playing) return;
   state.playing = false;
   cancelAnimationFrame(raf);
+  if (!exporting) applySize(baseShort); // à l'arrêt : image nette
   sync();
   draw();
   emit('transport');
