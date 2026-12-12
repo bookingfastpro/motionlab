@@ -89,8 +89,8 @@ export async function nativePick(onStart) {
   }
 }
 /** Copie de travail légère d'une vidéo ; renvoie null si l'original est déjà assez léger. */
-export async function nativeProxy(path) {
-  const r = await MediaImport.makeProxy({ path, maxSide: 960 });
+export async function nativeProxy(path, { startAttempt = 0, force = false } = {}) {
+  const r = await MediaImport.makeProxy({ path, maxSide: 960, startAttempt, force });
   return r.skipped ? null : r;
 }
 

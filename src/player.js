@@ -1,5 +1,5 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
-import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady } from './state.js';
+import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy } from './state.js';
 import { isIOS } from './native.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
@@ -192,6 +192,8 @@ function getEl(clip) {
     el.playsInline = true;
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
+    // copie de travail illisible (erreur de décodage) : on la fait vérifier et refaire
+    if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => repairProxy(m), { once: true });
     // « live » : la lecture a réellement démarré (sur iPhone, play() met un moment à produire des images)
     el.addEventListener('playing', () => {
       const x = els.get(clip.id);
@@ -611,7 +613,7 @@ function waitingForMedia(now) {
   for (const c of state.clips) {
     if (c.text != null || !isActive(c, state.time)) continue;
     const e = els.get(c.id);
-    if (!e || e.kind === 'image' || e.live) continue;
+    if (!e || e.kind === 'image' || e.live || e.el.error) continue; // un média en erreur ne retient pas l'horloge
     if (e.activeSince && now - e.activeSince < START_HOLD) return true;
   }
   return false;

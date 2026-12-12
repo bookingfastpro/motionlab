@@ -592,17 +592,88 @@ let audioExtractor = null;
 /** Fournit les fonctions natives : copie de travail, et extraction du son seul (branchées par main.js, app iOS). */
 export const setProxyMaker = (fn, extractAudioFn = null) => { proxyMaker = fn; audioExtractor = extractAudioFn; };
 /** Met en file la copie de travail d'une vidéo native (une à la fois). */
+/**
+ * Vrai si la vue web sait réellement décoder l'IMAGE de cette vidéo (pas seulement son son).
+ * Certaines copies (source HDR ou exotique) sont lisibles par iOS mais pas par la vue web : image noire, err:3.
+ */
+export function canDecodeVideo(url, ms = 6000) {
+  return new Promise((resolve) => {
+    const el = document.createElement('video');
+    el.muted = true;
+    el.defaultMuted = true;
+    el.playsInline = true;
+    el.setAttribute('playsinline', '');
+    el.preload = 'auto';
+    el.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(el);
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      release(el);
+      el.remove();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(el.videoWidth > 0 && !el.error && el.readyState >= 2), ms);
+    const good = () => { if (el.videoWidth > 0 && el.readyState >= 2) finish(true); };
+    el.addEventListener('error', () => finish(false));
+    el.addEventListener('loadeddata', good);
+    el.addEventListener('timeupdate', good);
+    if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(() => finish(el.videoWidth > 0));
+    el.src = url;
+    el.play().catch(() => {}); // iOS ne décode rien tant que la lecture n'a pas démarré
+  });
+}
+
+/**
+ * Met en file la copie de travail d'une vidéo native (une à la fois), et la VÉRIFIE : si la vue web ne sait pas
+ * en décoder l'image, on redemande au natif une autre méthode (jusqu'à 3). Une copie déjà présente mais jamais
+ * vérifiée (projet d'une version précédente) est contrôlée et refaite si besoin.
+ */
 export function queueProxy(m) {
-  if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.previewUrl || m.proxyState) return;
-  m.proxyState = 'making';
+  if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.proxyState) return;
+  if (m.proxyOk) {
+    // déjà vérifiée lors d'une session précédente (copie valide, ou original assez léger)
+    if (!m.previewUrl) m.proxyState = 'done';
+    return;
+  }
+  const recheck = !!m.previewUrl;
+  m.proxyState = recheck ? 'checking' : 'making';
   emit('media');
   proxyChain = proxyChain.then(async () => {
     try {
-      const r = await proxyMaker(m);
-      if (r) { m.previewUrl = r.url; m.proxyFile = r.path.split('/').pop(); }
+      let ok = recheck ? await canDecodeVideo(m.previewUrl) : false;
+      if (recheck && !ok) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyState = 'making'; emit('thumbs'); }
+      let start = 0;
+      let force = recheck;
+      const tried = [];
+      while (!ok && start < 3) {
+        let r = await proxyMaker(m, { startAttempt: start, force });
+        if (!r) {
+          // copie jugée inutile (original déjà léger) : encore faut-il que la vue web sache le lire
+          if (await canDecodeVideo(m.url)) { ok = true; break; }
+          r = await proxyMaker(m, { startAttempt: start, force: true });
+          if (!r) break;
+        }
+        if (await canDecodeVideo(r.url)) {
+          m.previewUrl = r.url;
+          m.proxyFile = r.path.split('/').pop();
+          ok = true;
+          break;
+        }
+        tried.push(r.attempt || start + 1);
+        start = r.attempt || start + 1; // méthode suivante
+        force = true;
+      }
+      if (!ok) throw new Error(`image illisible dans l'app (méthodes essayées : ${tried.join(', ') || 'aucune'})`);
+      m.proxyOk = true;
+      m.proxyError = undefined;
       m.proxyState = 'done';
     } catch (e) {
       console.warn('Copie de travail impossible', e);
+      m.previewUrl = undefined;
+      m.proxyFile = undefined;
       m.proxyState = 'failed';
       m.proxyError = String(e?.message || e).slice(0, 160);
       // l'onde et le mixage utiliseront le son seul, bien plus léger que la vidéo d'origine
@@ -617,6 +688,16 @@ export function queueProxy(m) {
     proxyWaiters.delete(m.id);
     emit('thumbs'); // bibliothèque + timeline (onde sonore, aperçu) se mettent à jour
   });
+}
+
+/** L'aperçu signale qu'une copie ne se lit pas (erreur de décodage) : on la revérifie et on la refait, une fois. */
+export function repairProxy(m) {
+  if (!m || !m.native || m.type !== 'video' || m.proxyState === 'making' || m.proxyState === 'checking') return;
+  if ((m.repairs || 0) >= 1) return;
+  m.repairs = (m.repairs || 0) + 1;
+  m.proxyOk = false;
+  m.proxyState = undefined;
+  queueProxy(m);
 }
 /** Adresse à utiliser pour l'aperçu et les analyses : la copie de travail si elle existe. */
 export const previewUrlOf = (m) => m.previewUrl || m.url;

@@ -180,8 +180,13 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             return
         }
         let maxSide = call.getInt("maxSide") ?? 1280
+        // startAttempt : première méthode à essayer (0, 1 ou 2) ; force : refaire même si une copie existe
+        // (l'app teste chaque copie et redemande une autre méthode si la vue web ne sait pas décoder l'image)
+        let startAttempt = max(0, call.getInt("startAttempt") ?? 0)
+        let force = call.getBool("force") ?? false
         let src = URL(fileURLWithPath: path)
         let dest = src.deletingPathExtension().appendingPathExtension("proxy.mp4")
+        if force { try? FileManager.default.removeItem(at: dest) }
         if FileManager.default.fileExists(atPath: dest.path) {
             call.resolve(["path": dest.path, "url": webURL(dest), "skipped": false])
             return
@@ -194,8 +199,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             }
             let size = track.naturalSize.applying(track.preferredTransform)
             let longSide = max(abs(size.width), abs(size.height))
-            // déjà léger (720p, 30 i/s ou moins) : la vidéo d'origine suffit
-            if longSide <= CGFloat(maxSide) && track.nominalFrameRate <= 31 {
+            // déjà léger (720p, 30 i/s ou moins) : la vidéo d'origine suffit (sauf si l'app demande une copie)
+            if !force && longSide <= CGFloat(maxSide) && track.nominalFrameRate <= 31 {
                 call.resolve(["skipped": true])
                 return
             }
@@ -251,7 +256,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     }
                 }
             }
-            attempt(0)
+            attempt(min(startAttempt, attempts.count))
         }
     }
 

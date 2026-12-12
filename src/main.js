@@ -224,7 +224,8 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
     document.body.appendChild(diag);
     const paint = () => {
       const d = player.debugState();
-      const lines = [`lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas}  t=${d.time}  son:${d.audio}`];
+      const version = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
+      const lines = [`version ${version}`, `lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas}  t=${d.time}  son:${d.audio}`];
       for (const e of d.els) {
         lines.push(`${e.active ? '▶' : '·'} ${e.name} [${e.kind}] prêt:${e.ready} réseau:${e.net} ${e.paused ? 'pause' : 'lit'} t=${e.t} l=${e.w} err:${e.err ?? '-'} copie:${e.proxy} son:${e.sound}`);
         lines.push(`   ${e.src}`);
@@ -266,7 +267,7 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
 // ---------- app iOS : import natif (sans conversion) + copies de travail ----------
 if (hasNativeImport) {
   stateMod.setProxyMaker(
-    async (m) => nativeProxy(await mediaFilePath(m.file)),
+    async (m, opts) => nativeProxy(await mediaFilePath(m.file), opts),
     async (m) => nativeExtractAudio(await mediaFilePath(m.file)),
   );
   const nativeImport = async (toTimeline) => {
