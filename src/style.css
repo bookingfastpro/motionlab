@@ -1066,3 +1066,19 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
   .home-starters { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .home-new-btn, .hp-thumb, .starter { transition: none; } }
+
+/* ---------- téléphone : coins des panneaux comme une feuille iOS ---------- */
+/* Sur iPhone, un panneau qui défile ne découpe pas toujours ses éléments « collants » (poignée, onglets) selon
+   ses coins arrondis : de petits coins carrés dépassaient. clip-path découpe tout, proprement. */
+@media (max-width: 900px) {
+  .drawer, .inspector {
+    --sheet-r: 24px;
+    border-radius: var(--sheet-r) var(--sheet-r) 0 0;
+    clip-path: inset(0 round var(--sheet-r) var(--sheet-r) 0 0);
+    box-shadow: none; border-top: 1px solid rgba(255, 255, 255, .08); /* fin liseré clair en haut, comme les feuilles iOS */
+  }
+  .sheet-grab, .inspector .sheet-grab { height: 22px; min-height: 22px; }
+  .sheet-grab::before { width: 36px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .26); margin-top: 2px; }
+  .sheet-grab:active::before { background: rgba(255, 255, 255, .6); }
+  .inspector .itabs { top: 22px; }
+}
