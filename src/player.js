@@ -64,7 +64,21 @@ function ensureLayer() {
   videoLayer.id = 'videoLayer';
   canvas.parentElement.insertBefore(videoLayer, canvas);
   document.body.classList.add('direct-video');
+  let waiting = false;
   const place = () => {
+    // Aperçu en pleine animation (ouverture / fermeture d'un panneau) : sa boîte à l'écran est déformée par
+    // l'animation. On prend sa place réelle dans la page (non animée), puis on affine une fois l'animation finie.
+    // Mesurer la boîte animée figeait la vidéo à une mauvaise taille, décalée dans un coin.
+    const anims = canvas.getAnimations?.() || [];
+    if (anims.length) {
+      Object.assign(videoLayer.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.offsetWidth}px`, height: `${canvas.offsetHeight}px` });
+      requestDraw();
+      if (!waiting) {
+        waiting = true;
+        Promise.allSettled(anims.map((x) => x.finished)).then(() => { waiting = false; place(); });
+      }
+      return;
+    }
     // position exacte (au sous-pixel près) du canvas : offsetLeft/offsetWidth sont arrondis, ce qui décalait la couche
     const pr = canvas.parentElement.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
     Object.assign(videoLayer.style, { left: `${cr.left - pr.left}px`, top: `${cr.top - pr.top}px`, width: `${cr.width}px`, height: `${cr.height}px` });
@@ -119,7 +133,7 @@ function placeDirect(c, e, v, f, alpha) {
   ctx2d.scale(Math.abs(sc), Math.abs(sc));
   ctx2d.fillRect(-dw / 2, -dh / 2, dw, dh);
   ctx2d.restore();
-  const k = (videoLayer.getBoundingClientRect().width || canvas.offsetWidth || W) / W; // px canvas -> px écran
+  const k = (parseFloat(videoLayer.style.width) || canvas.offsetWidth || W) / W; // taille non animée (pas la boîte à l'écran) // px canvas -> px écran
   const px = (n) => `${Math.round(n * k * 100) / 100}px`;
   const css = `left:${px(cx - dw / 2)};top:${px(cy - dh / 2)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
     + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
@@ -158,7 +172,7 @@ function placeDirectFramed(c, e, v, f, alpha, w, h) {
   ctx2d.globalCompositeOperation = 'source-over';
   around(() => frameBorder(ctx2d, c, g, S));
   ctx2d.restore();
-  const k = (videoLayer.getBoundingClientRect().width || canvas.offsetWidth || W) / W;
+  const k = (parseFloat(videoLayer.style.width) || canvas.offsetWidth || W) / W; // taille non animée (pas la boîte à l'écran)
   const px = (n) => `${Math.round(n * k * 100) / 100}px`;
   const inset = `inset(${px(g.fy - g.y)} ${px(g.x + g.dw - g.fx - g.fw)} ${px(g.y + g.dh - g.fy - g.fh)} ${px(g.fx - g.x)} round ${px(g.R)})`;
   const css = `left:${px(g.x)};top:${px(g.y)};width:${px(g.dw)};height:${px(g.dh)};opacity:${alpha.toFixed(3)};`
