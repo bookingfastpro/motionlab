@@ -44,40 +44,66 @@ function rmsEnvelope(samples, sr, hop) {
 }
 
 // ---------- formes d'onde ----------
-const waves = new Map(); // mediaId -> { url, pxPerSec } | 'pending'
+const waves = new Map();
+let waveQueue = Promise.resolve();
+let generation = 0;
+export function resetAnalysis() {
+  generation++;
+  cache.clear();
+  waves.clear();
+}
 
 /**
  * Image de la forme d'onde de tout le média (une seule fois par média).
  * La timeline l'utilise en arrière-plan des clips, décalée selon le point d'entrée.
  */
 export function waveform(media, onReady) {
+  if (media.hasAudio === false) return { url: null, pxPerSec: 1 };
   const w = waves.get(media.id);
   if (w && w !== 'pending') return w;
   if (!w) {
     waves.set(media.id, 'pending');
-    decodeMono(media, 8000).then((mono) => {
-      if (!mono) { waves.set(media.id, { url: null, pxPerSec: 1 }); return; }
-      const dur = mono.length / 8000;
-      const pxPerSec = Math.max(4, Math.min(100, 30000 / dur));
-      const width = Math.max(1, Math.ceil(dur * pxPerSec));
-      const H = 64;
-      const cv = document.createElement('canvas');
-      cv.width = width; cv.height = H;
-      const g = cv.getContext('2d');
-      const per = mono.length / width;
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      for (let x = 0; x < width; x++) {
-        let peak = 0;
-        const a = Math.floor(x * per), b = Math.floor((x + 1) * per);
-        for (let i = a; i < b; i++) { const v = Math.abs(mono[i]); if (v > peak) peak = v; }
-        const h = Math.max(1, Math.min(1, peak * 1.4) * (H - 4));
-        g.fillRect(x, (H - h) / 2, 1, h);
-      }
-      waves.set(media.id, { url: cv.toDataURL('image/png'), pxPerSec });
-      onReady?.();
+    const session = generation;
+    // Attendre la copie en dehors de la file pour ne pas bloquer les sons déjà prêts.
+    waitPreview(media).then(() => {
+      if (session !== generation) return;
+      waveQueue = waveQueue.then(async () => {
+        if (session !== generation) return;
+        const mono = await decodeMono(media, 8000);
+        if (session !== generation) return;
+        cache.delete(`${media.id}@8000`);
+        let wave = { url: null, pxPerSec: 1 };
+        try {
+          if (mono?.length) wave = paintWave(mono);
+        } catch (err) { console.warn('Onde indisponible', err); }
+        waves.set(media.id, wave);
+        onReady?.(media, wave);
+      }).catch((err) => console.warn('Affichage de l’onde impossible', err));
     });
   }
   return null;
+}
+
+function paintWave(mono) {
+  const dur = mono.length / 8000;
+  const pxPerSec = Math.min(100, 16384 / dur);
+  const width = Math.min(16384, Math.max(1, Math.ceil(dur * pxPerSec)));
+  const H = 64;
+  const cv = document.createElement('canvas');
+  cv.width = width; cv.height = H;
+  const g = cv.getContext('2d');
+  const per = mono.length / width;
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let x = 0; x < width; x++) {
+    let peak = 0;
+    const a = Math.floor(x * per), b = Math.floor((x + 1) * per);
+    for (let i = a; i < b; i++) { const v = Math.abs(mono[i]); if (v > peak) peak = v; }
+    const h = Math.max(1, Math.min(1, peak * 1.4) * (H - 4));
+    g.fillRect(x, (H - h) / 2, 1, h);
+  }
+  const url = cv.toDataURL('image/png');
+  cv.width = 0;
+  return { url: url === 'data:,' ? null : url, pxPerSec };
 }
 
 // ---------- silences ----------

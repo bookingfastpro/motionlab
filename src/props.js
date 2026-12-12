@@ -797,7 +797,7 @@ export function renderProps() {
 /** Les réglages animés changent avec le temps : on rafraîchit le panneau quand le curseur bouge. */
 export function refreshIfKeyed() {
   const c = selectedClip();
-  if (c && (c.keys?.length || (lastTab[clipType(c)] || 'base') === 'base')) renderProps();
+  if (c?.keys?.length && propsTabOf(c) === 'base') renderProps();
 }
 
 /** Onglets de réglages disponibles pour un clip (barre d'outils du bas sur téléphone). */

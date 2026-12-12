@@ -12,7 +12,8 @@ import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayer
 import { openProjects, setOnOpened } from './projects.js';
 import { initHome, openHome } from './home.js';
 import { initMontages, openMontages, montageMediaChanged } from './montagepanel.js';
-import { setCleanHooks } from './audiomix.js';
+import { resetAnalysis } from './audio.js';
+import { setCleanHooks, resetMix } from './audiomix.js';
 import * as storage from './storage.js';
 import * as stateMod from './state.js';
 import { openCaptions } from './captions.js';
@@ -333,6 +334,8 @@ cv.addEventListener('pointercancel', cvRelease);
 // ---------- médias ----------
 let lastLibKey = '';
 function renderLibrary() {
+  // Préparer le lot sans reconstruire la bibliothèque pour chaque vidéo.
+  for (const m of state.media) stateMod.queueProxy(m, false);
   lastLibKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   const list = $('mediaList');
   // les images générées par les modèles (fonds, décors) restent cachées de la bibliothèque
@@ -353,7 +356,6 @@ function renderLibrary() {
   }).join('');
   $('mediaHint').hidden = !state.media.length;
   stateMod.repairThumbs(); // vignettes manquantes : refaites en arrière-plan
-  for (const m of state.media) stateMod.queueProxy(m); // app iOS : copies de travail manquantes
   list.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -424,7 +426,7 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
   quickInput.hidden = true;
   document.body.appendChild(quickInput);
   const appendAll = (ids) => {
-    for (const id of ids) addClip(id); // chaque média se place à la suite du précédent
+    stateMod.appendClips(ids); // chaque média se place à la suite du précédent
     if (ids.length) toast(ids.length > 1 ? `${ids.length} médias ajoutés à la suite` : 'Média ajouté à la suite');
   };
   quickInput.onchange = async () => {
@@ -453,7 +455,7 @@ if (hasNativeImport) {
     try {
       const ids = await stateMod.importNative(nativePick);
       if (ids.length) toast(ids.length > 1 ? `${ids.length} médias importés` : 'Média importé');
-      if (toTimeline) for (const id of ids) addClip(id);
+      if (toTimeline) stateMod.appendClips(ids);
     } catch (err) {
       toast(`Import impossible : ${err.message}`, 'error');
     }
@@ -476,7 +478,7 @@ $('fileInput2').onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
   const ids = await importAndReport(files);
-  for (const id of ids) addClip(id); // depuis l'écran d'accueil : directement sur la timeline
+  stateMod.appendClips(ids); // depuis l'écran d'accueil : directement sur la timeline
 };
 $('musicInput').onchange = async (e) => {
   const f = e.target.files[0];
@@ -516,13 +518,18 @@ renderGallery();
 $('addTextBtn').onclick = () => { addText(); if (isPhone()) openTool('props'); };
 
 // ---------- barre du haut / transport ----------
+function updateSplitButton() {
+  const c = selectedClip();
+  const disabled = !c || !(state.time > c.start && state.time < clipEnd(c));
+  if ($('splitBtn').disabled !== disabled) $('splitBtn').disabled = disabled;
+}
 function updateButtons() {
   $('undo').disabled = !canUndo();
   $('redo').disabled = !canRedo();
   const c = selectedClip();
   $('deleteBtn').disabled = !c;
   $('dupBtn').disabled = !c;
-  $('splitBtn').disabled = !c || !(state.time > c.start && state.time < clipEnd(c));
+  updateSplitButton();
   $('exportBtn').disabled = projectDuration() <= 0;
   // on ne redessine l'icône que si l'état change : la remplacer à chaque image empêchait le clic d'être pris en compte
   const pb = $('playBtn');
@@ -544,8 +551,11 @@ function updateButtons() {
   $('playBtn').disabled = projectDuration() <= 0;
   $('toStart').disabled = projectDuration() <= 0;
 }
-function updateTimecode() {
-  $('timecode').innerHTML = `<b>${timeline.fmt(state.time)}</b><span>${timeline.fmt(projectDuration())}</span>`;
+function updateTimecode(positionOnly = false) {
+  const el = $('timecode');
+  const label = timeline.fmt(state.time);
+  if (el.firstElementChild.textContent !== label) el.firstElementChild.textContent = label;
+  if (!positionOnly) el.lastElementChild.textContent = timeline.fmt(projectDuration());
 }
 
 // réglages du projet : format et fond (fenêtre ⚙ et onglet Réglages), gérés par délégation
@@ -644,8 +654,8 @@ $('exportBtn').onclick = openExport;
 player.onTick((ended) => {
   timeline.updatePlayhead(state.playing);
   if (!state.playing) refreshIfKeyed();
-  updateTimecode();
-  updateButtons();
+  updateTimecode(true);
+  updateSplitButton();
   if (ended) emit('transport');
 });
 
@@ -695,7 +705,7 @@ $('projectName').onchange = (e) => {
 $('projectName').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('projectsBtn').onclick = openProjects;
 setOnOpened(() => { $('projectName').value = current.name; $('zoom').value = state.pps; });
-setPlayerReset(() => player.resetAll());
+setPlayerReset(() => { player.resetAll(); resetAnalysis(); resetMix(); });
 $('helpBtn').onclick = () => { $('helpModal').hidden = false; };
 $('helpClose').onclick = () => { $('helpModal').hidden = true; };
 document.querySelectorAll('.modal').forEach((m) => {
@@ -707,16 +717,25 @@ onLayoutChange(() => timeline.render());
 
 // ---------- réaction aux changements ----------
 let lastSelected = null;
-onChange((what) => {
-  if (what !== 'transport' && what !== 'selection' && current.id) scheduleSave();
+onChange((what, detail) => {
+  if (what !== 'proxy' && what !== 'transport' && what !== 'selection' && current.id) scheduleSave();
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
+  if (what === 'transport' && !state.playing) refreshIfKeyed();
   if (what === 'proxy') {
-    for (const el of document.querySelectorAll('[data-opt]')) { const m = state.media.find((x) => x.id === el.dataset.opt); if (m) el.textContent = optLabel(m); }
-    for (const el of document.querySelectorAll('[data-prep]')) { const m = state.media.find((x) => x.id === el.dataset.prep); if (m && m.proxyPct > 0) el.lastChild.textContent = `${m.proxyPct} %`; }
-    // clip ajouté après le début de la préparation : on fait apparaître son indicateur sur la timeline
-    if (state.clips.some((c) => { const m = state.media.find((x) => x.id === c.mediaId); return m && m.proxyState === 'making' && !document.querySelector(`[data-prep="${m.id}"]`); })) timeline.render();
-    player.draw();
+    const id = CSS.escape(detail.id);
+    const badge = document.querySelector(`[data-opt="${id}"]`);
+    if (badge) badge.textContent = optLabel(detail);
+    const labels = document.querySelectorAll(`[data-prep="${id}"]`);
+    for (const el of labels) el.lastChild.textContent = `${detail.proxyPct} %`;
+    if (!labels.length && state.clips.some(c => c.mediaId === detail.id)) timeline.render();
+    player.updatePreparation();
+    return;
+  }
+  if (what === 'previewReady') {
+    renderLibrary();
+    timeline.render();
+    player.refreshPreview();
     return;
   }
   if (what === 'media') { renderLibrary(); montageMediaChanged(); return; }
@@ -725,8 +744,7 @@ onChange((what) => {
   const libKey = state.media.map((m) => m.id + (m.pending ? '…' : '')).join(',');
   if (libKey !== lastLibKey) renderLibrary();
   if (what !== 'transport') {
-    player.setResolution(720);
-    player.refresh();
+    player.refreshPreview(720);
     timeline.render();
     renderProps();
   }
@@ -748,7 +766,7 @@ initMontages({ closeSheet, isPhone, seek: (t) => player.seek(t) });
 // son nettoyé : progression affichée dans le panneau, puis l'aperçu passe au son nettoyé
 setCleanHooks({
   progress: (m) => { const el = $('cleanMsg'); const c = selectedClip(); if (el && c && c.mediaId === m.id) el.textContent = cleanText(m, c); },
-  ready: () => { player.refresh(); renderProps(); },
+  ready: () => { player.refreshPreview(); renderProps(); },
 });
 initHome({
   openTool: (name) => showTool(name),

@@ -6,10 +6,15 @@ import { cleanParams, processVoice } from './voiceclean.js';
 import { audioBufferToWav } from './native.js';
 
 export const SR = 48000;
-const decoded = new Map(); // mediaId -> AudioBuffer | null
+const decoded = new Map(); // une seule lecture simultanée par média
 
-async function decodeStereo(media) {
-  if (decoded.has(media.id)) return decoded.get(media.id);
+function decodeStereo(media) {
+  if (media.hasAudio === false) return null;
+  if (!decoded.has(media.id)) decoded.set(media.id, readStereo(media));
+  return decoded.get(media.id);
+}
+
+async function readStereo(media) {
   let buf = null;
   try {
     await waitPreview(media);
@@ -18,13 +23,24 @@ async function decodeStereo(media) {
     const data = await (await fetch(url)).arrayBuffer();
     buf = await new OfflineAudioContext(2, 1, SR).decodeAudioData(data);
   } catch { buf = null; } // pas de piste son
-  decoded.set(media.id, buf);
   return buf;
 }
 
 // ---------- son nettoyé (réduction du bruit, isolation de la voix), partagé par l'aperçu et l'export ----------
 const cleaned = new Map(); // « média|réglage » -> { state: 'wait'|'busy'|'ready'|'none'|'error', pct, chans, url, promise }
-const waiting = new Map(); // média -> réglage en attente (on attend la fin du réglage avant de calculer)
+// Un même rush peut être découpé en plusieurs clips ayant chacun son réglage.
+function inUse(media, key) {
+  return state.clips.some(c => c.mediaId === media.id && cleanParams(c)?.key === key);
+}
+
+export function resetMix() {
+  for (const e of cleaned.values()) {
+    if (e.url) URL.revokeObjectURL(e.url);
+    e.cancel?.();
+  }
+  cleaned.clear();
+  decoded.clear();
+}
 let cleanQueue = Promise.resolve();
 let cleanHooks = { ready: () => {}, progress: () => {} };
 export const setCleanHooks = (h) => { cleanHooks = { ...cleanHooks, ...h }; };
@@ -35,32 +51,39 @@ export const setCleanHooks = (h) => { cleanHooks = { ...cleanHooks, ...h }; };
  */
 export function cleanStatus(media, c) {
   const p = cleanParams(c);
-  if (!p || !media) return null;
+  if (!p || !media || media.hasAudio === false) return null;
   const k = `${media.id}|${p.key}`;
   let e = cleaned.get(k);
   if (e) return e;
-  const old = waiting.get(media.id);
-  if (old && old.k !== k) { clearTimeout(old.timer); cleaned.delete(old.k); }
-  e = { state: 'wait', pct: 0 };
+  for (const [id, old] of cleaned) {
+    if (old.media !== media || old.state === 'busy' || inUse(media, old.key)) continue;
+    old.cancel?.();
+    if (old.url) URL.revokeObjectURL(old.url);
+    cleaned.delete(id);
+  }
+  e = { state: 'wait', pct: 0, media, key: p.key };
   cleaned.set(k, e);
   e.promise = new Promise((resolve) => {
     const timer = setTimeout(() => {
-      waiting.delete(media.id);
-      cleanQueue = cleanQueue.then(() => runClean(media, p, e)).then(() => resolve(e));
+      cleanQueue = cleanQueue.then(async () => {
+        if (cleaned.get(k) === e) await runClean(media, p, e, k);
+      }).catch(err => console.warn('Traitement audio interrompu', err)).finally(() => resolve(e));
     }, 500);
-    waiting.set(media.id, { k, timer });
+    e.cancel = () => { clearTimeout(timer); resolve(e); };
   });
   return e;
 }
 
-async function runClean(media, p, e) {
+async function runClean(media, p, e, k) {
   e.state = 'busy';
   cleanHooks.progress(media, e);
   try {
     const buf = await decodeStereo(media);
+    if (cleaned.get(k) !== e) return;
     if (!buf) { e.state = 'none'; cleanHooks.ready(media, e); return; }
     const chans = [0, 1].map((ch) => buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)));
-    const out = await processVoice(chans, SR, p, (x) => { const pct = Math.round(x * 100); if (pct !== e.pct) { e.pct = pct; cleanHooks.progress(media, e); } });
+    const out = await processVoice(chans, SR, p, (x) => { const pct = Math.round(x * 100); if (cleaned.get(k) === e && pct !== e.pct) { e.pct = pct; cleanHooks.progress(media, e); } });
+    if (cleaned.get(k) !== e) return;
     e.chans = out;
     const ab = new AudioBuffer({ length: out[0].length, numberOfChannels: 2, sampleRate: SR });
     out.forEach((o, i) => ab.copyToChannel(o, i));
@@ -71,7 +94,7 @@ async function runClean(media, p, e) {
     e.state = 'error';
     e.error = String(err?.message || err);
   }
-  cleanHooks.ready(media, e);
+  if (cleaned.get(k) === e) cleanHooks.ready(media, e);
 }
 
 /**

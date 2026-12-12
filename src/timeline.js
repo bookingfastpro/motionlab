@@ -33,6 +33,7 @@ export const isCentered = () => isIOS || !!coarse?.matches || !!compact?.matches
 let centerLine = null;
 let pad = 0;           // marge avant 0 s et après la fin : permet de centrer n'importe quel instant
 let appScroll = -1;    // dernière position imposée par l'app (lecture), à ne pas confondre avec le doigt
+let pinchActive = false;
 let touching = false;  // un doigt fait défiler la timeline
 let liftedId = null;   // clip soulevé par un appui long (garde son effet visuel pendant le déplacement)
 
@@ -54,8 +55,10 @@ export function init() {
   document.body.classList.toggle('tl-centered', isCentered());
   // le doigt fait défiler : la position au centre devient le temps courant
   scrollEl.addEventListener('scroll', () => {
+    updateRuler();
     if (!isCentered()) return;
-    if (Math.abs(scrollEl.scrollLeft - appScroll) < 1.5) return;
+    if (!scrollEl.clientWidth || pinchActive || Math.abs(scrollEl.scrollLeft - appScroll) < 1.5) return;
+    appScroll = scrollEl.scrollLeft;
     const t = Math.max(0, Math.min(projectDuration(), scrollEl.scrollLeft / state.pps));
     if (Math.abs(t - state.time) > 1e-4) player.seek(t);
   }, { passive: true });
@@ -69,7 +72,7 @@ export function init() {
       if (w === lastW) return;
       lastW = w;
       cancelAnimationFrame(raf);
-      if (w > 0) raf = requestAnimationFrame(() => { if (isCentered()) render(); else updatePlayhead(); });
+      if (w > 0) raf = requestAnimationFrame(() => { if (isCentered()) render(); else { updatePlayhead(); updateRuler(); } });
     }).observe(scrollEl);
   }
   render();
@@ -78,6 +81,29 @@ export function init() {
 function tickStep(pps) {
   const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   return steps.find((s) => s * pps >= 70) || 600;
+}
+
+// Conserver une largeur d'avance de chaque côté, même sur un montage de plusieurs heures.
+let rulerWindow;
+function updateRuler() {
+  const r = rulerWindow;
+  if (!r) return;
+  const w = scrollEl.clientWidth;
+  const x = scrollEl.scrollLeft - pad;
+  if (!w || (r.w === w && x >= r.left && x <= r.right)) return;
+  const { step, pps, total } = r;
+  r.w = w;
+  r.left = x - w / 2;
+  r.right = x + w / 2;
+  const start = Math.max(0, Math.floor((x - w) / (step * pps)) * step);
+  const end = Math.min(total, (x + 2 * w) / pps);
+  let ticks = '';
+  for (let s = start; s <= end; s += step) {
+    const label = fmt(s, false) + (s % 1 ? ',5' : '');
+    ticks += `<div class="tick" style="left:${s * pps}px">${label}</div>`;
+    ticks += `<div class="tick minor" style="left:${(s + step / 2) * pps}px"></div>`;
+  }
+  r.el.innerHTML = ticks;
 }
 
 export function render() {
@@ -99,14 +125,6 @@ export function render() {
   }).join('');
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
-  // règle
-  const step = tickStep(pps);
-  let ticks = '';
-  for (let s = 0; s <= total; s += step) {
-    ticks += `<div class="tick" style="left:${s * pps}px">${fmt(s, false)}</div>`;
-    ticks += `<div class="tick minor" style="left:${(s + step / 2) * pps}px"></div>`;
-  }
-
   // pistes + clips
   const rows = state.tracks.map((t) => {
     const clips = state.clips.filter((c) => c.track === t.id).map((c) => {
@@ -115,7 +133,7 @@ export function render() {
       const sel = c.id === state.selectedId && state.soundSel !== c.id ? ' selected' : ''; // son seul sélectionné : la vidéo ne l'est pas
       let bg = type !== 'audio' && m && m.thumb ? `background-image:url('${m.thumb}')` : '';
       if (type === 'audio' && m) {
-        const w = waveform(m, () => render());
+        const w = waveform(m, applyWave);
         if (w && w.url) {
           const k = pps / c.speed; // pixels par seconde de média
           bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 70%;background-position:${-c.in * k}px 60%;background-repeat:no-repeat`;
@@ -156,14 +174,39 @@ export function render() {
   contentEl.style.width = width + 2 * pad + 'px';
   contentEl.style.paddingLeft = pad + 'px';
   contentEl.style.paddingRight = pad + 'px';
-  contentEl.innerHTML = `<div class="ruler" id="ruler">${ticks}</div>${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
+  contentEl.innerHTML = `<div class="ruler" id="ruler"></div>${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
   playheadEl = $('playhead');
   if (centerLine) {
     centerLine.hidden = !centered;
     centerLine.style.left = `${scrollEl.offsetLeft + scrollEl.clientWidth / 2}px`;
   }
   updatePlayhead();
+  rulerWindow = { el: $('ruler'), step: tickStep(pps), pps, total };
+  updateRuler();
   bind();
+}
+
+// Une onde terminée ne doit pas reconstruire les pistes sous le doigt.
+function applyWave(media, wave) {
+  const clips = new Map(state.clips.filter(c => c.mediaId === media.id).map(c => [c.id, c]));
+  for (const el of contentEl.querySelectorAll('.vwave, .clip.audio')) {
+    const video = el.classList.contains('vwave');
+    const c = clips.get(video ? el.dataset.clip : el.dataset.id);
+    if (!c) continue;
+    if (video) {
+      el.classList.remove('loading');
+      el.classList.toggle('silent', !wave.url);
+      if (!wave.url && !el.firstElementChild) el.innerHTML = '<span>pas de son</span>';
+    }
+    if (!wave.url) continue;
+    const k = state.pps / c.speed;
+    Object.assign(el.style, {
+      backgroundImage: `url("${wave.url}")`,
+      backgroundSize: `${media.duration * k}px ${video ? 80 : 70}%`,
+      backgroundPosition: `${-c.in * k}px ${video ? 50 : 60}%`,
+      backgroundRepeat: 'no-repeat',
+    });
+  }
 }
 
 /** Clips de la piste vidéo principale qui ont un son à montrer. */
@@ -179,7 +222,7 @@ function videoSoundClips(track) {
 function videoSoundRow(track, pps) {
   const blocks = videoSoundClips(track).map((c) => {
     const m = mediaOf(c);
-    const w = m && waveform(m, () => render());
+    const w = m && waveform(m, applyWave);
     const k = pps / c.speed; // pixels par seconde de média
     const muted = c.volume <= 0.001 || state.clips.some((x) => x.audioOnly && x.mediaId === c.mediaId && x.extractedFrom === c.id);
     let bg = '';
@@ -358,23 +401,23 @@ function bindPan() {
   const track = (e) => { if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); };
   const release = (e) => {
     pts.delete(e.pointerId);
-    if (pinch && pts.size < 2) { pinch = null; touching = false; render(); }
+    if (pinch && pts.size < 2) { pinch = null; pinchActive = false; touching = false; cancelAnimationFrame(pinchRaf); render(); }
   };
   scrollEl.addEventListener('pointerdown', (e) => {
     if (!isCentered() || e.button > 0) return;
+    cancelAnimationFrame(inertia);
+    touching = false;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size >= 2) {
       // deuxième doigt : on abandonne le geste à un doigt (sauf un clip déjà en déplacement)
       if (g?.dragging) return;
       if (g) { clearTimeout(g.timer); g = null; }
-      cancelAnimationFrame(inertia);
       try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
       const d = pinchDist();
-      if (d > 10) { pinch = { d0: d, pps0: state.pps }; touching = false; if (state.playing) player.pause(); }
+      if (d > 10) { pinchActive = true; pinch = { d0: d, pps0: state.pps }; touching = false; if (state.playing) player.pause(); }
       return;
     }
     if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
-    cancelAnimationFrame(inertia);
     const clipEl = e.target.closest('.clip');
     const waveEl = e.target.closest('.vwave');
     g = { waveEl, id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
@@ -440,7 +483,7 @@ function bindPan() {
     touching = false;
     gesture.clipEl?.classList.remove('lifted');
     if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
-    if (gesture.dragging) return; // startDrag termine lui-même le déplacement
+    if (gesture.dragging || e.type === 'pointercancel') return; // startDrag termine lui-même le déplacement
     if (!gesture.moved) {
       // simple toucher : sélection (toucher l'onde d'une vidéo ouvre ses réglages de son)
       if (gesture.waveEl) { selectSound(gesture.waveEl.dataset.clip); return; }
@@ -453,7 +496,8 @@ function bindPan() {
     if (performance.now() - gesture.lt > 80) v = 0; // doigt arrêté avant d'être levé
     let last = performance.now();
     const step = (now) => {
-      const dt = now - last;
+      if (state.playing || document.hidden || !scrollEl.clientWidth) { touching = false; return; }
+      const dt = Math.min(40, Math.max(0, now - last));
       last = now;
       v *= Math.pow(0.992, dt);
       if (Math.abs(v) < 0.02) { touching = false; return; }

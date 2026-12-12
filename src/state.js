@@ -28,7 +28,7 @@ export const state = {
 };
 
 export function onChange(fn) { listeners.add(fn); }
-export function emit(what = 'all') { listeners.forEach((fn) => fn(what)); }
+export function emit(what = 'all', detail) { listeners.forEach((fn) => fn(what, detail)); }
 
 // ---------- helpers de clip ----------
 export const mediaOf = (clip) => state.media.find((m) => m.id === clip.mediaId);
@@ -90,6 +90,17 @@ export const canRedo = () => redoStack.length > 0;
 
 // ---------- actions ----------
 export function addClip(mediaId, trackId, start) {
+  if (insertClip(mediaId, trackId, start)) emit();
+}
+
+// Un seul rafraîchissement du lecteur et des pistes, en gardant une annulation par clip.
+export function appendClips(ids) {
+  const count = state.clips.length;
+  for (const id of ids) insertClip(id);
+  if (state.clips.length !== count) emit();
+}
+
+function insertClip(mediaId, trackId, start) {
   const m = state.media.find((x) => x.id === mediaId);
   if (!m) return;
   const kind = kindFor(m.type);
@@ -110,7 +121,7 @@ export function addClip(mediaId, trackId, start) {
   };
   state.clips.push(clip);
   state.selectedId = clip.id;
-  emit();
+  return true;
 }
 
 /** Piste vidéo la plus haute qui est libre sur [start, end] ; en crée une si besoin. */
@@ -486,10 +497,10 @@ const thumbTried = new Set();
 let thumbQueue = Promise.resolve();
 export function repairThumbs() {
   for (const m of state.media) {
-    if (m.type !== 'video' || m.pending || m.thumb || m.missing || thumbTried.has(m.id)) continue;
+    if (m.type !== 'video' || m.pending || m.thumb || m.missing || thumbTried.has(m.id) || !isPreviewReady(m)) continue;
     thumbTried.add(m.id);
     thumbQueue = thumbQueue.then(async () => {
-      const thumb = await captureThumb(m.url, m.duration, m.width, m.height).catch(() => null);
+      const thumb = await captureThumb(m.previewUrl || m.url, m.duration, m.width, m.height).catch(() => null);
       if (thumb && state.media.includes(m)) { m.thumb = thumb; emit('thumbs'); }
     });
   }
@@ -533,19 +544,24 @@ export async function importFiles(files) {
  */
 export async function importNative(pick) {
   let placeholders = [];
-  const items = await pick((count) => {
-    placeholders = Array.from({ length: count }, (_, i) => ({ id: newId('m'), name: `Import ${i + 1}…`, type: 'video', url: '', duration: NaN, thumb: null, pending: true }));
-    state.media.push(...placeholders);
-    emit('media');
-  });
-  state.media = state.media.filter((m) => !placeholders.includes(m));
+  let items;
+  try {
+    items = await pick((count) => {
+      placeholders = Array.from({ length: count }, (_, i) => ({ id: newId('m'), name: `Import ${i + 1}…`, type: 'video', url: '', duration: NaN, thumb: null, pending: true }));
+      state.media.push(...placeholders);
+      emit('media');
+    });
+  } finally {
+    state.media = state.media.filter((m) => !placeholders.includes(m));
+    if (!items) emit('media');
+  }
   const ids = [];
   for (const it of items) {
     const media = {
       id: newId('m'), name: it.name, type: it.type, url: it.url, native: true,
       file: it.path.split('/').pop(),
       duration: it.type === 'video' ? it.duration : Infinity,
-      width: it.width, height: it.height, fps: it.fps,
+      width: it.width, height: it.height, fps: it.fps, hasAudio: it.hasAudio,
       thumb: it.type === 'image' ? it.url : it.thumb || null,
     };
     state.media.push(media);
@@ -559,7 +575,7 @@ export async function importNative(pick) {
 const PROXY_V = 2; // format des copies de montage (2 : images clés rapprochées)
 let proxyChain = Promise.resolve();
 let proxyMaker = null;
-const proxyWaiters = new Map(); // mediaId -> [resolve]
+const proxyWaiters = new WeakMap(); // une instance par ouverture de projet
 
 /**
  * Vrai si l'aperçu peut lire ce média sans toucher à l'original lourd (4K de l'iPhone).
@@ -585,8 +601,8 @@ export function audioUrlOf(m) {
 export function waitPreview(m) {
   if (proxySettled(m)) return Promise.resolve();
   return new Promise((resolve) => {
-    if (!proxyWaiters.has(m.id)) proxyWaiters.set(m.id, []);
-    proxyWaiters.get(m.id).push(resolve);
+    if (!proxyWaiters.has(m)) proxyWaiters.set(m, []);
+    proxyWaiters.get(m).push(resolve);
   });
 }
 let audioExtractor = null;
@@ -637,7 +653,7 @@ export function canDecodeVideo(url, ms = 5000) {
  * en décoder l'image, on redemande au natif une autre méthode (jusqu'à 3). Une copie déjà présente mais jamais
  * vérifiée (projet d'une version précédente) est contrôlée et refaite si besoin.
  */
-export function queueProxy(m) {
+export function queueProxy(m, notify = true) {
   if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.proxyState) return;
   // Copie faite par une ancienne version (images clés espacées : défilement lent) : refaite une fois, au nouveau format.
   const stale = !!m.previewUrl && m.proxyV !== PROXY_V;
@@ -652,9 +668,9 @@ export function queueProxy(m) {
   m.proxyPct = 0;
   const onProgress = (p) => {
     const pct = Math.round(p * 100);
-    if (pct !== m.proxyPct) { m.proxyPct = pct; emit('proxy'); }
+    if (pct !== m.proxyPct) { m.proxyPct = pct; if (state.media.includes(m)) emit('proxy', m); }
   };
-  emit('media');
+  if (notify) emit('media');
   proxyChain = proxyChain.then(async () => {
     try {
       let ok = recheck ? await canDecodeVideo(m.previewUrl) : false;
@@ -662,7 +678,7 @@ export function queueProxy(m) {
       let start = 0;
       let force = recheck || stale;
       const tried = [];
-      while (!ok && start < 3) {
+      while (!ok && start < 4) {
         let r = await proxyMaker(m, { startAttempt: start, force, onProgress });
         if (!r) {
           // copie jugée inutile (original déjà léger) : encore faut-il que la vue web sache le lire
@@ -699,9 +715,9 @@ export function queueProxy(m) {
         } catch (err) { console.warn('Son seul impossible', err); }
       }
     }
-    for (const resolve of proxyWaiters.get(m.id) || []) resolve();
-    proxyWaiters.delete(m.id);
-    emit('thumbs'); // bibliothèque + timeline (onde sonore, aperçu) se mettent à jour
+    for (const resolve of proxyWaiters.get(m) || []) resolve();
+    proxyWaiters.delete(m);
+    if (state.media.includes(m)) emit('previewReady'); // bibliothèque + timeline (onde sonore, aperçu) se mettent à jour
   });
 }
 

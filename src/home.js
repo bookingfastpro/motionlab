@@ -1,7 +1,7 @@
 // Page d'accueil : nouvelle vidéo (avec son format), projets enregistrés, et raccourcis pour bien démarrer.
 // Elle s'affiche au lancement ; le logo de l'éditeur y ramène.
 import { icon, toast } from './ui.js';
-import { state, emit, importFiles, addClip, importNative } from './state.js';
+import { state, emit, importFiles, appendClips, importNative } from './state.js';
 import {
   current, listProjects, openProject, newProject, duplicateProject, renameProject, deleteProject,
   importProjectFile, saveNow,
@@ -135,7 +135,7 @@ async function start({ aspect, pick, tool }) {
     try {
       const ids = await importNative(nativePick);
       if (!ids.length) { await dropIfEmpty(prev); return; }
-      for (const id of ids) addClip(id);
+      appendClips(ids);
       toast(ids.length > 1 ? `${ids.length} médias ajoutés` : 'Média ajouté');
     } catch (err) { toast(`Import impossible : ${err.message}`, 'error'); }
   }
@@ -161,7 +161,7 @@ async function onPicked() {
   if (!p || !files.length) return;
   await p.ready;
   const ids = await importFiles(files);
-  for (const id of ids) addClip(id);
+  appendClips(ids);
   if (ids.length) toast(ids.length > 1 ? `${ids.length} médias ajoutés` : 'Média ajouté');
   if (p.tool) hooks.openTool(p.tool);
 }

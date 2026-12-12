@@ -1,5 +1,5 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
-import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy } from './state.js';
+import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS } from './native.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
@@ -44,6 +44,16 @@ export function init(c) {
   ctx2d = canvas.getContext('2d');
   setResolution(720);
   ensureLayer();
+  if (isIOS) document.addEventListener('visibilitychange', () => {
+    if (exporting || precise) return;
+    if (document.hidden) {
+      clearTimeout(idleWarmTimer);
+      if (state.playing) pause();
+      else for (const e of els.values()) {
+        if (e.warming) { e.warming = null; e.el.pause(); }
+      }
+    } else refresh();
+  });
 }
 
 // ---------- aperçu direct (iPhone / iPad) ----------
@@ -318,10 +328,10 @@ function getEl(clip) {
   // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
   // Pendant que la copie de montage se prépare : vignette fixe + indicateur de préparation. (Lire l'original 4K
   // en même temps que sa copie se fabrique saturait l'iPhone : l'app restait figée plusieurs secondes.)
-  const origLive = false;
-  const still = !exporting && !clip.audioOnly && !isPreviewReady(m);
+  const still = !exporting && !isPreviewReady(m) && !(clip.audioOnly && audioUrlOf(m));
   const kind = still ? 'image' : clip.audioOnly ? 'audio' : m.type;
   let src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
+  if (!exporting && clip.audioOnly && !still) src = audioUrlOf(m);
   // son nettoyé (réduction du bruit, isolation de la voix) : une fois prêt, il remplace le son d'origine
   const ce = !exporting && kind !== 'image' ? cleanStatus(m, clip) : null;
   const cleanUrl = ce?.state === 'ready' ? ce.url : null;
@@ -342,8 +352,7 @@ function getEl(clip) {
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
     // copie de travail illisible (erreur de décodage) : on la fait vérifier et refaire
-    if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => repairProxy(m), { once: true });
-    if (kind === 'video' && origLive) el.addEventListener('error', () => { m.origFail = true; requestDraw(); }, { once: true });
+    if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => { if (els.get(clip.id)?.el === el) repairProxy(m); }, { once: true });
     // défilement : la position demandée pendant une recherche en cours est appliquée dès qu'elle se termine
     el.addEventListener('seeked', () => {
       const x = els.get(clip.id);
@@ -363,7 +372,7 @@ function getEl(clip) {
       }
     });
     for (const ev of ['pause', 'waiting', 'seeking', 'emptied']) el.addEventListener(ev, () => { const x = els.get(clip.id); if (x && x.el === el) x.live = false; });
-    if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => primeFrame(el), { once: true });
+    if (kind === 'video' && isIOS) el.addEventListener('loadeddata', () => { if (!exporting && els.get(clip.id)?.el === el && !e.warming && el.paused) primeFrame(el, clip.id); }, { once: true });
   }
   e = { el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
   if (auxUrl) {
@@ -405,10 +414,12 @@ function scrubTo(e, target) {
  * iOS ne décode aucune image d'une vidéo jamais lancée : la copier dans le canvas donne du noir.
  * On la lance une fraction de seconde en muet pour obtenir une vraie image, puis on la remet en pause.
  */
-function primeFrame(el) {
+function primeFrame(el, id) {
   const wasMuted = el.muted;
   el.muted = true;
   el.play().then(() => {
+    const current = els.get(id);
+    if (current?.el !== el || current.warming) return;
     if (!state.playing) el.pause();
     el.muted = wasMuted;
     sync();
@@ -419,6 +430,9 @@ function primeFrame(el) {
 function dispose(id) {
   const e = els.get(id);
   if (!e) return;
+  e.warming = null;
+  if (e.snap) e.snap.width = 0;
+  e.src?.disconnect();
   if (e.kind !== 'image') { e.el.pause(); e.el.removeAttribute('src'); e.el.load(); e.el.remove?.(); }
   if (e.aux) { e.aux.pause(); e.aux.removeAttribute('src'); e.aux.load(); }
   if (e.gain) e.gain.disconnect();
@@ -444,11 +458,13 @@ function warm(e, at) {
   const el = e.el;
   if (!WARM || e.warming || exporting || precise) return;
   if (e.warmAt != null && Math.abs(e.warmAt - at) < 0.05 && performance.now() - e.warmedTime < 30000 && el.paused) return;
-  e.warming = true;
+  // Chaque préchauffage possède son propre jeton, y compris les rappels différés.
+  const token = { at };
+  e.warming = token;
   el.muted = true;
   if (Math.abs(el.currentTime - at) > 0.03) el.currentTime = at;
   const done = () => {
-    if (!e.warming) return; // la lecture a pris le relais entre-temps
+    if (e.warming !== token) return; // la lecture a pris le relais entre-temps
     e.warming = false;
     el.pause();
     if (Math.abs(el.currentTime - at) > 0.01) el.currentTime = at; // garé pile au bon endroit
@@ -458,16 +474,16 @@ function warm(e, at) {
   el.play().then(() => {
     if (el.requestVideoFrameCallback) el.requestVideoFrameCallback(() => setTimeout(done, 40));
     else setTimeout(done, 150);
-  }).catch(() => { e.warming = false; });
+  }).catch(() => { if (e.warming === token) e.warming = null; });
   setTimeout(done, 1500); // filet de sécurité
 }
 
 /** À l'arrêt, peu après le dernier déplacement : préchauffe les médias sous la tête de lecture. */
 function scheduleIdleWarm() {
-  if (!WARM) return;
+  if (!WARM || document.hidden) return;
   clearTimeout(idleWarmTimer);
   idleWarmTimer = setTimeout(() => {
-    if (state.playing || exporting) return;
+    if (state.playing || exporting || document.hidden) return;
     for (const c of state.clips) {
       if (c.text != null || !isActive(c, state.time)) continue;
       const e = els.get(c.id);
@@ -507,7 +523,11 @@ function sync() {
     const active = isActive(c, t);
     const preroll = state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(1, startLatency * 1.1);
     // pendant la lecture, un préchauffage en cours est rattrapé par la vraie lecture
-    if (e.warming && state.playing && (active || preroll)) e.warming = false;
+    if (e.warming && (document.hidden || (state.playing
+      ? active || preroll || t >= c.start || c.start - t >= WARM_AHEAD
+      : !active || Math.abs(e.warming.at - mediaTimeAt(c, t)) > 0.001))) {
+      e.warming = null;
+    }
     const vol = active && !e.warming ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
     if (e.gain) {
       setEnhance(e, !!c.enhance);
@@ -523,7 +543,7 @@ function sync() {
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
     if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing)) e.activeSince = 0;
-    if (state.playing) e.want = null; // une position de défilement en attente ne doit pas resurgir
+    if (state.playing || !active) e.want = null; // une position de défilement en attente ne doit pas resurgir
 
     if (active) {
       if (state.playing && !e.activeSince) e.activeSince = performance.now();
@@ -841,15 +861,27 @@ export function hitTest(x, y) {
 }
 
 function requestDraw() {
-  if (state.playing || drawQueued) return;
+  if (state.playing || drawQueued || precise) return;
   drawQueued = true;
-  requestAnimationFrame(() => { drawQueued = false; draw(); });
+  requestAnimationFrame(() => { drawQueued = false; if (!state.playing && !precise) draw(); });
 }
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
   if (state.playing) pause();
+  clearTimeout(idleWarmTimer);
   for (const id of [...els.keys()]) dispose(id);
+}
+
+export const updatePreparation = () => showPrep(state.time);
+
+export function refreshPreview(shortSide) {
+  if (exporting || precise) return;
+  if (shortSide) {
+    baseShort = shortSide;
+    applySize(lightPreview() ? Math.min(playShort, shortSide) : shortSide);
+  }
+  refresh();
 }
 
 /** Après toute modification du projet. */
@@ -1027,6 +1059,10 @@ export async function renderAt(t) {
   state.time = t;
   sync();
   const waits = [];
+  const listeners = new AbortController();
+  const once = (el, event) => new Promise(resolve => {
+    el.addEventListener(event, resolve, { once: true, signal: listeners.signal });
+  });
   for (const c of state.clips) {
     if (c.text != null) continue;
     const e = els.get(c.id);
@@ -1036,12 +1072,20 @@ export async function renderAt(t) {
     const el = e.el;
     if (el.seeking) {
       // « seeked » arrive parfois avant que la nouvelle image soit décodée : on vérifie l'horodatage de l'image disponible
-      waits.push(new Promise((r) => el.addEventListener('seeked', r, { once: true })).then(() => frameAt(el, el.currentTime)));
+      waits.push(once(el, 'seeked').then(() => frameAt(el, el.currentTime)));
     } else if (el.readyState < 2) {
-      waits.push(new Promise((r) => el.addEventListener('loadeddata', r, { once: true })));
+      waits.push(once(el, 'loadeddata'));
     }
   }
-  if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 3000))]);
+  if (waits.length) {
+    let timer;
+    try {
+      await Promise.race([Promise.all(waits), new Promise(resolve => { timer = setTimeout(resolve, 3000); })]);
+    } finally {
+      clearTimeout(timer);
+      listeners.abort();
+    }
+  }
   draw();
 }
 export const endPrecise = () => { precise = false; };

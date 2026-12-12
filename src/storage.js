@@ -121,6 +121,7 @@ export const setPlayerReset = (fn) => { resetPlayer = fn; };
 async function applyData(data) {
   for (const m of state.media) URL.revokeObjectURL(m.url);
   resetPlayer();
+  thumbImgs.clear();
   const media = [];
   for (const m of data.media) {
     if (m.native) {
@@ -147,7 +148,7 @@ async function applyData(data) {
   }
   Object.assign(state, {
     aspect: data.aspect, background: data.background, tracks: data.tracks, clips: data.clips,
-    media, pps: data.pps || 60, time: 0, playing: false, selectedId: null,
+    media, pps: data.pps || 60, time: 0, playing: false, selectedId: null, soundSel: null,
   });
   resetHistory();
   emit('media');
