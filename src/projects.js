@@ -14,16 +14,22 @@ const mb = (b) => (b / 1e6 >= 1000 ? `${(b / 1e9).toFixed(1)} Go` : `${Math.roun
 let onOpened = () => {};
 export const setOnOpened = (fn) => { onOpened = fn; };
 
+const ratio = (a) => { const [w, h] = String(a || '9:16').split(':').map(Number); return w > 0 && h > 0 ? `${w} / ${h}` : '9 / 16'; };
+
 function card(p) {
   const cur = p.id === current.id;
+  const main = p.template ? 'use' : cur ? 'close' : 'open';
+  const label = p.template ? `Utiliser le modèle ${p.name}` : cur ? `${p.name}, projet ouvert` : `Ouvrir ${p.name}`;
   return `<div class="proj${cur ? ' current' : ''}" data-id="${p.id}">
-    <div class="proj-thumb">${p.thumb ? `<img src="${p.thumb}" alt="" />` : icon('layer-video')}</div>
-    <div class="proj-name" title="${esc(p.name)}">${esc(p.name)}${cur ? ' <em>(ouvert)</em>' : ''}</div>
-    <div class="hint">Modifié le ${date(p.updatedAt)}</div>
-    <div class="hint">${p.clips} clip${p.clips > 1 ? 's' : ''}, ${fmt(p.duration, false)}</div>
+    <button class="proj-thumb" data-act="${main}" style="aspect-ratio:${ratio(p.aspect)}" aria-label="${esc(label)}">
+      ${p.thumb ? `<img src="${p.thumb}" alt="" />` : icon('layer-video')}
+      ${cur ? '<span class="proj-open">Ouvert</span>' : ''}
+      <span class="proj-dur">${fmt(p.duration, false)}</span>
+    </button>
+    <div class="proj-name" title="${esc(p.name)}">${esc(p.name)}</div>
+    <div class="proj-meta">${date(p.updatedAt)} · ${p.clips} clip${p.clips > 1 ? 's' : ''}</div>
     <div class="proj-actions">
-      ${p.template ? '<button data-act="use" class="primary">Utiliser</button>' : (cur ? '' : '<button data-act="open" class="primary">Ouvrir</button>')}
-      ${p.template ? '<button data-act="edit">Modifier</button>' : ''}
+      ${p.template ? '<button data-act="use" class="primary">Utiliser</button><button data-act="edit">Modifier</button>' : ''}
       <span class="spacer"></span>
       <button data-act="rename" class="icon-btn" title="Renommer" aria-label="Renommer">${icon('text')}</button>
       <button data-act="dup" class="icon-btn" title="Dupliquer" aria-label="Dupliquer">${icon('copy')}</button>
@@ -54,6 +60,7 @@ async function renderList() {
       b.onclick = async () => {
         try {
           switch (b.dataset.act) {
+            case 'close': $('projectsModal').hidden = true; return;
             case 'open': case 'edit':
               await openProject(id); onOpened(); $('projectsModal').hidden = true; return;
             case 'use': {

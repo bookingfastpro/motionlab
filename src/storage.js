@@ -49,14 +49,38 @@ function serialize() {
   return JSON.parse(JSON.stringify(data));
 }
 
+const thumbImgs = new Map(); // vignettes des médias déjà chargées (pour la miniature du projet)
+function mediaImage(url) {
+  if (!url) return null;
+  let img = thumbImgs.get(url);
+  if (!img) { img = new Image(); img.src = url; thumbImgs.set(url, img); }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+/** Miniature du projet (fenêtre « Mes projets »), au format du projet. */
 function thumbnail() {
   const src = document.getElementById('canvas');
   if (!src || !src.width) return null;
   const c = document.createElement('canvas');
-  const k = 160 / Math.max(src.width, src.height);
+  const k = 360 / Math.max(src.width, src.height);
   c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.7);
+  const g = c.getContext('2d');
+  if (document.body.classList.contains('direct-video')) {
+    // app iOS : les vidéos sont affichées hors du canvas (transparent) ; on part de la vignette du clip affiché
+    g.fillStyle = state.background || '#000';
+    g.fillRect(0, 0, c.width, c.height);
+    const vis = state.clips.filter((x) => x.text == null && !x.audioOnly);
+    const clip = vis.find((x) => state.time >= x.start && state.time < x.start + (x.out - x.in) / x.speed) || vis.sort((a, b) => a.start - b.start)[0];
+    const m = clip && state.media.find((x) => x.id === clip.mediaId);
+    const img = m && m.type !== 'audio' ? mediaImage(m.thumb) : null;
+    if (img) {
+      const f = (clip.fit === 'cover' ? Math.max : Math.min)(c.width / img.naturalWidth, c.height / img.naturalHeight);
+      const w = img.naturalWidth * f, h = img.naturalHeight * f;
+      g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+    }
+  }
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.75);
 }
 
 export async function saveNow() {
@@ -87,7 +111,7 @@ export function scheduleSave() {
 
 // ---------- liste des projets ----------
 export const listProjects = () => tx('projects', 'readonly', (s) => req(s.getAll()))
-  .then((all) => all.map(({ data, ...meta }) => ({ ...meta, clips: data.clips.length, duration: data.clips.reduce((m, c) => Math.max(m, c.start + (c.out - c.in) / c.speed), 0) }))
+  .then((all) => all.map(({ data, ...meta }) => ({ ...meta, aspect: data.aspect || '9:16', clips: data.clips.length, duration: data.clips.reduce((m, c) => Math.max(m, c.start + (c.out - c.in) / c.speed), 0) }))
     .sort((a, b) => b.updatedAt - a.updatedAt));
 
 let resetPlayer = () => {};
