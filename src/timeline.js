@@ -60,6 +60,18 @@ export function init() {
     if (Math.abs(t - state.time) > 1e-4) player.seek(t);
   }, { passive: true });
   bindPan();
+  // La timeline est cachée (largeur 0) quand un panneau prend sa place sur téléphone : à son retour, on
+  // recalcule les marges et la ligne centrale, et on se replace sur le temps courant.
+  if (typeof ResizeObserver === 'function') {
+    let lastW = scrollEl.clientWidth, raf = 0;
+    new ResizeObserver(() => {
+      const w = scrollEl.clientWidth;
+      if (w === lastW) return;
+      lastW = w;
+      cancelAnimationFrame(raf);
+      if (w > 0) raf = requestAnimationFrame(() => { if (isCentered()) render(); else updatePlayhead(); });
+    }).observe(scrollEl);
+  }
   render();
 }
 
