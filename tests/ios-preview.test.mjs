@@ -51,6 +51,49 @@ function playback(t) {
   return { video: created[0], frame(ms) { now += ms; next(now); } };
 }
 
+test('MP3 seul : le fond reste fixe, le son pilote la timeline même après un retard', t => {
+  let paints = 0;
+  player.init({ getContext: () => ({ fillRect() { paints++; } }) });
+  Object.assign(state.media[0], { type: 'audio', url: 'music.mp3' });
+  const { video: audio, frame } = playback(t);
+  t.after(() => player.init({ getContext: () => null }));
+  paints = 0; // exclure le dessin initial du projet à l'arrêt
+  audio.readyState = 4;
+  for (let i = 1; i <= 60; i++) {
+    audio.currentTime = i / 60;
+    frame(1000 / 60);
+  }
+  assert.equal(player.debugState().mode, 'audio seul');
+  assert.equal(paints, 1);
+  assert.ok(Math.abs(state.time - 1) < 0.02);
+  for (let i = 0; i < 40; i++) frame(16);
+  assert.equal(audio.currentTime, 1);
+  assert.ok(state.time <= 1.1);
+  player.setPreviewVolume(0);
+  frame(16);
+  assert.equal(audio.muted, true);
+  player.setPreviewVolume(1);
+  player.seek(3);
+  assert.equal(audio.currentTime, 3);
+  assert.equal(audio.muted, false);
+});
+
+test('Le son seul rend la main avant le prochain rush', t => {
+  state.media.push({ id: 'song', type: 'audio', duration: 10, url: 'music.mp3' });
+  appendClips(['song']);
+  const { video: audio, frame } = playback(t);
+  state.clips[1].start = 4;
+  player.refresh();
+  audio.readyState = 4;
+  audio.currentTime = 0.02;
+  frame(20);
+  assert.equal(player.debugState().mode, 'audio seul');
+  audio.currentTime = 1.6;
+  frame(1580);
+  assert.notEqual(player.debugState().mode, 'audio seul');
+  assert.ok(created.some(el => el.kind === 'video' && !el.removed));
+});
+
 test('La timeline suit la première image même si WebKit tarde à terminer la recherche', t => {
   const { video, frame } = playback(t);
   Object.assign(video, { seeking: true, readyState: 1, currentTime: 0.016 });

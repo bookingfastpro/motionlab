@@ -21,6 +21,7 @@ const els = new Map(); // clipId -> { el, kind, gain?, mediaId }
 let raf = 0;
 let playStartT = 0;
 let playStartPerf = 0;
+let solo = null;
 let drawQueued = false;
 const tickListeners = new Set();
 let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), dans l'ordre de dessin
@@ -561,6 +562,7 @@ function continuousCut(left, right) {
 }
 
 function sync(explicitSeek = false) {
+  solo = null;
   if (single || awaitingPreview) return;
   const t = state.time;
   // Sur une piste découpée en petits plans, réserver un seul décodeur d'avance.
@@ -1263,6 +1265,7 @@ function showPrep(t) {
 // les suivants doivent être composés dessus, sans percer les calques du dessous.
 let compositeAbove = false;
 export function draw() {
+  solo = null;
   if (!ctx2d || awaitingPreview) return;
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
@@ -1400,7 +1403,7 @@ export function debugState() {
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  const mode = single ? (single.entry.file.composed ? 'modèle préparé' : single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
+  const mode = solo ? 'audio seul' : single ? (single.entry.file.composed ? 'modèle préparé' : single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
   return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode, sequence: entryAt(state.time)?.status, players: single ? 1 : els.size, els: list };
 }
 
@@ -1446,6 +1449,46 @@ function waitForPreview(entry, now) {
   return now - awaitingPreview.since < (entry.plan.tiles ? 6000 : 1200);
 }
 
+// Après avoir peint le fond une fois, garder le lecteur audio jusqu'au
+// prochain changement. Laisser au prochain plan sa fenêtre de préchargement.
+function soloPlayback(now) {
+  if (!isIOS || !lightPreview() || single || els.size !== 1) return null;
+  const e = els.values().next().value;
+  if (e.kind !== 'audio' || e.el.paused || e.el.error || e.el.seeking || e.el.readyState < 2) return null;
+  const c = state.clips.find(x => x.id === e.id);
+  if (!c || !isActive(c, state.time)) return null;
+  let until = clipEnd(c);
+  for (const other of state.clips) {
+    if (other === c || clipEnd(other) <= state.time) continue;
+    until = Math.min(until, other.start - Math.max(2.5, other.trans?.dur || 0));
+  }
+  if (until <= state.time) return null;
+  return { c, el: e.el, until, position: e.el.currentTime, moved: now };
+}
+
+function advanceSolo(now) {
+  const { c, el, until } = solo;
+  if (el.paused || el.error || el.ended || el.seeking || !lightPreview()) return false;
+  if (el.currentTime !== solo.position) {
+    solo.position = el.currentTime;
+    solo.moved = now;
+  }
+  // WebKit donne parfois le temps par paliers. Interpoler entre deux relevés,
+  // sans laisser le curseur filer pendant une mise en mémoire tampon.
+  if (now - solo.moved > 1500) return false;
+  const audio = c.start + (solo.position - c.in) / c.speed;
+  const predicted = playStartT + (now - playStartPerf) / 1000;
+  const delta = audio - predicted;
+  const time = Math.abs(delta) > 0.1 ? audio : predicted + delta * 0.1;
+  state.time = Math.max(state.time, time);
+  playStartT = state.time;
+  playStartPerf = now;
+  if (state.time >= until) return false;
+  const mute = clipGain(c, state.time) < 0.02 || previewVol < 0.02;
+  if (el.muted !== mute) el.muted = mute;
+  return true;
+}
+
 function loop() {
   if (!state.playing) return;
   const end = projectDuration();
@@ -1467,7 +1510,7 @@ function loop() {
   }
   if (single && now - single.movingAt > 1500 && !single.el.ended &&
       (single.el.seeking || single.el.readyState < 2 || single.el.currentTime + single.offset <= state.time)) fallback(single);
-  if (!single && !precise && !exporting && waitingForMedia(now)) {
+  if (!solo && !single && !precise && !exporting && waitingForMedia(now)) {
     // l'image reste sur le début du clip au lieu de laisser filer le temps sur une image figée
     playStartT = state.time;
     playStartPerf = now;
@@ -1478,6 +1521,7 @@ function loop() {
   }
   if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
   lastLoopAt = now;
+  const audioOnly = solo && advanceSolo(now);
   if (single) {
     const { el, entry, offset } = single;
     const position = el.currentTime + offset;
@@ -1489,7 +1533,7 @@ function loop() {
       state.time = position;
       single.movingAt = now;
     }
-  } else advanceClock(now);
+  } else if (!audioOnly) advanceClock(now);
   if ((stopAt != null && state.time >= stopAt) || state.time >= end) {
     state.time = Math.min(end, stopAt ?? end);
     pause();
@@ -1498,6 +1542,11 @@ function loop() {
   }
   const oldSpan = activeSpan;
   const entry = hasNativeImport && lightPreview() ? moveWindow() : null;
+  if (audioOnly && !entry) {
+    tickListeners.forEach((fn) => fn(false));
+    raf = requestAnimationFrame(loop);
+    return;
+  }
   if (!single && entry && (entry.plan.tiles || oldSpan !== activeSpan)) {
     if (!entry.timedOut && waitForPreview(entry, now)) {
       raf = requestAnimationFrame(loop);
@@ -1517,6 +1566,7 @@ function loop() {
   if (!liveModel || now - lastModelDraw >= 30) {
     if (liveModel) { lastModelDraw = now; applySize(360); }
     draw();
+    solo = soloPlayback(now);
   }
   tickListeners.forEach((fn) => fn(false));
   raf = requestAnimationFrame(loop);
