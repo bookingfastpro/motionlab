@@ -3,6 +3,7 @@ import UIKit
 import Capacitor
 import PhotosUI
 import AVFoundation
+import VideoToolbox
 import CoreImage
 import UniformTypeIdentifiers
 
@@ -750,15 +751,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
                 do {
                     var copying = false
-                    let result: (codec: String, frames: [String])
-                    do {
-                        result = try self.writeMovie(call, job, token, dest, copying: &copying)
-                    } catch {
-                        guard copying, !token.isCancelled else { throw error }
-                        try? FileManager.default.removeItem(at: dest)
+                    func encode(_ retry: Bool, _ alternate: Bool? = nil) throws -> (codec: String, frames: [String]) {
                         copying = false
-                        result = try self.writeMovie(call, job, token, dest, copying: &copying, retry: true)
+                        do {
+                            return try self.writeMovie(call, job, token, dest, copying: &copying, retry: retry, alternate: alternate)
+                        } catch {
+                            guard !token.isCancelled, call.getBool("preview") != true else { throw error }
+                            let refused = error as? EncoderRefused
+                            guard (copying && !retry) || (refused != nil && alternate == nil) else { throw error }
+                            try? FileManager.default.removeItem(at: dest)
+                            return try encode(true, copying ? nil : refused.map { !$0.hevc })
+                        }
                     }
+                    let result = try encode(false)
                     let size = try dest.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard !token.isCancelled, size > 0 else { throw ProxyError(message: "Export interrompu") }
                     call.resolve(["uri": dest.absoluteString, "size": size, "codec": result.codec, "frames": result.frames, "copied": copying])
@@ -842,8 +847,105 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         }
     }
 
+    private struct EncoderRefused: LocalizedError {
+        let hevc: Bool
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    // Interroger l'appareil à la résolution de sortie, sans présumer du modèle d'iPhone.
+    private func hardwareEncoder(_ codec: CMVideoCodecType, _ width: Int, _ height: Int) -> Bool {
+        guard #available(iOS 17.4, *) else { return false }
+        let spec = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
+        var properties: CFDictionary?
+        return VTCopySupportedPropertyDictionaryForEncoder(width: Int32(width), height: Int32(height),
+            codecType: codec, encoderSpecification: spec as CFDictionary, encoderIDOut: nil,
+            supportedPropertiesOut: &properties) == noErr
+    }
+
+    // Une file par flux : l'attente de la prochaine image ne retient jamais l'AAC.
+    // La surveillance se fait hors de ces files, même si copyNextSampleBuffer bloque.
+    private final class MoviePump: @unchecked Sendable {
+        let source: AVAssetReaderOutput
+        let input: AVAssetWriterInput
+        let queue: DispatchQueue
+        private let lock = NSLock()
+        private var position = -1.0
+        private var finished = false
+        private var failed = false
+        private var last = ProcessInfo.processInfo.systemUptime
+
+        init(_ pair: (AVAssetReaderOutput, AVAssetWriterInput)) {
+            source = pair.0
+            input = pair.1
+            queue = DispatchQueue(label: "motionlab.export." + input.mediaType.rawValue, qos: .userInitiated)
+        }
+
+        func snapshot() -> (time: Double, finished: Bool, failed: Bool, last: Double) {
+            lock.lock(); defer { lock.unlock() }
+            return (position, finished, failed, last)
+        }
+
+        private func consume() -> Bool {
+            guard let sample = source.copyNextSampleBuffer() else {
+                input.markAsFinished()
+                lock.lock()
+                finished = true
+                lock.unlock()
+                return false
+            }
+            let ok = input.append(sample)
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            lock.lock()
+            failed = !ok
+            position = max(position, pts)
+            last = ProcessInfo.processInfo.systemUptime
+            lock.unlock()
+            return ok
+        }
+
+        func start() {
+            input.requestMediaDataWhenReady(on: queue) { [weak self] in
+                guard let self else { return }
+                let status = self.snapshot()
+                guard !status.finished && !status.failed else { return }
+                while self.input.isReadyForMoreMediaData {
+                    if !autoreleasepool(invoking: { self.consume() }) { break }
+                }
+            }
+        }
+    }
+
+    private func pumpMovie(_ streams: [(AVAssetReaderOutput, AVAssetWriterInput)], _ reader: AVAssetReader,
+                           _ writer: AVAssetWriter, _ job: String, _ token: Progress, _ duration: Double,
+                           _ copied: Bool, _ codec: String) throws -> Double {
+        let pumps = streams.map { MoviePump($0) }
+        var reported = -1.0
+        pumps.forEach { $0.start() }
+        while true {
+            let states = pumps.map { $0.snapshot() }
+            guard !token.isCancelled else { throw ProxyError(message: "Export annulé") }
+            if reader.status == .failed || writer.status != .writing || states.contains(where: { $0.failed }) {
+                throw ProxyError(message: reader.error?.localizedDescription ?? writer.error?.localizedDescription ?? "Écriture du MP4 interrompue")
+            }
+            let videoTime = states[0].time
+            if states.allSatisfy({ $0.finished }) { return videoTime }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - (states.map { $0.last }.max() ?? now) > 20 {
+                throw EncoderRefused(hevc: codec == "HEVC", message: "Aucune donnée reçue pendant 20 s (" + codec + ")")
+            }
+            if now - reported > 0.12 {
+                reported = now
+                let event: JSObject = ["job": job, "progress": max(0, min(1, videoTime / duration)),
+                                       "copied": copied, "codec": codec]
+                notifyListeners("exportProgress", data: event)
+            }
+            Thread.sleep(forTimeInterval: 0.04)
+        }
+    }
+
     private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL,
-                            copying: inout Bool, retry: Bool = false) throws -> (codec: String, frames: [String]) {
+                            copying: inout Bool, retry: Bool, alternate: Bool?) throws -> (codec: String, frames: [String]) {
         let preview = call.getBool("preview") == true
         let composition = preview ? nil : call.getObject("composition")
         let invalid = ProxyError(message: "Composition incompatible avec le rendu natif")
@@ -1044,6 +1146,15 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         reader.add(output)
         let writer = try AVAssetWriter(outputURL: dest, fileType: .mp4)
         var hevc = !preview && (max(width, height) >= 3840 || fps > 60)
+        if let alternate {
+            hevc = alternate
+        } else if !preview && copyFormat == nil {
+            let preferred = hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
+            let other = hevc ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC
+            if !hardwareEncoder(preferred, outW, outH) && hardwareEncoder(other, outW, outH) {
+                hevc.toggle()
+            }
+        }
         var settings: [String: Any] = [
             AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
             AVVideoWidthKey: outW, AVVideoHeightKey: outH,
@@ -1056,7 +1167,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
             input.transform = copyTransform
         } else {
-            if !preview && !writer.canApply(outputSettings: settings, forMediaType: .video) {
+            if !preview && alternate == nil && !writer.canApply(outputSettings: settings, forMediaType: .video) {
                 hevc.toggle()
                 settings[AVVideoCodecKey] = hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264
             }
@@ -1092,14 +1203,28 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             if reader.status == .reading { reader.cancelReading() }
             if writer.status == .writing { writer.cancelWriting() }
         }
-        guard writer.startWriting(), reader.startReading() else { throw invalid }
+        guard writer.startWriting() else {
+            throw EncoderRefused(hevc: hevc, message: writer.error?.localizedDescription ?? "Encodeur indisponible")
+        }
+        guard reader.startReading() else { throw ProxyError(message: reader.error?.localizedDescription ?? "Lecture des médias impossible") }
         writer.startSession(atSourceTime: .zero)
         let context = CIContext(options: [.cacheIntermediates: false])
-        var lastUpdate = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
+        var lastSample = ProcessInfo.processInfo.systemUptime
         var videoEnd = -1.0
         let cuts = preview && !tiled ? clips.dropFirst().map { number($0, "start") } : []
         var frames = [String]()
-        while !streams.isEmpty {
+        if !preview {
+            do {
+                videoEnd = try pumpMovie(streams, reader, writer, job, token, cursor.seconds,
+                                         copyFormat != nil, hevc ? "HEVC" : "H.264")
+            } catch {
+                if writer.status == .failed && reader.status != .failed && !copying {
+                    throw EncoderRefused(hevc: hevc, message: error.localizedDescription)
+                }
+                throw error
+            }
+        }
+        while preview && !streams.isEmpty {
             guard !token.isCancelled, writer.status == .writing, reader.status != .failed else { throw invalid }
             var advanced = false
             for i in streams.indices.reversed() {
@@ -1141,20 +1266,13 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     if dst !== input { return }
                     videoEnd = max(videoEnd, CMSampleBufferGetPresentationTimeStamp(sample).seconds)
                     // Image entrante déjà cadrée, sans relire le fichier au raccord.
-                    if preview {
-                        if frames.count < cuts.count && videoEnd + 0.0001 >= cuts[frames.count] {
-                            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw invalid }
-                            let image = CIImage(cvPixelBuffer: buffer)
-                            guard let cg = context.createCGImage(image, from: image.extent),
-                                  let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.86) else { throw invalid }
-                            frames.append("data:image/jpeg;base64," + data.base64EncodedString())
-                        }
-                        return
+                    if frames.count < cuts.count && videoEnd + 0.0001 >= cuts[frames.count] {
+                        guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw invalid }
+                        let image = CIImage(cvPixelBuffer: buffer)
+                        guard let cg = context.createCGImage(image, from: image.extent),
+                              let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.86) else { throw invalid }
+                        frames.append("data:image/jpeg;base64," + data.base64EncodedString())
                     }
-                    if lastSample - lastUpdate < 0.12 { return }
-                    lastUpdate = lastSample
-                    let event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds, "copied": copyFormat != nil]
-                    notifyListeners("exportProgress", data: event)
                 }
             }
             if !advanced {

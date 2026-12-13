@@ -1806,7 +1806,8 @@ export function seek(t) {
  * Dessine l'image exacte de l'instant t (pour l'export image par image) :
  * cale chaque vidéo visible, attend qu'elle ait décodé l'image, puis dessine.
  */
-export async function renderAt(t) {
+export async function renderAt(t, signal) {
+  signal?.throwIfAborted();
   precise = true;
   state.time = t;
   sync();
@@ -1833,11 +1834,16 @@ export async function renderAt(t) {
     }
   }
   if (waits.length) {
-    let timer;
+    let timer, cancel;
     try {
-      await Promise.race([Promise.all(waits), new Promise(resolve => { timer = setTimeout(resolve, 3000); })]);
+      await Promise.race([Promise.all(waits), new Promise((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal?.addEventListener('abort', cancel, { once: true });
+        timer = setTimeout(() => reject(new Error('Décodage vidéo bloqué à ' + t.toFixed(2) + ' s. Vérifie le rush à cet endroit.')), 8000);
+      })]);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
       listeners.abort();
     }
   }
@@ -1845,28 +1851,36 @@ export async function renderAt(t) {
 }
 export const endPrecise = () => { precise = false; };
 
-/** Attend que l'image affichable de la vidéo soit celle de l'instant `t` (max ~0,4 s). */
+/** Après seeked, la durée annoncée peut être nominale sur une vidéo à cadence variable. */
 async function frameAt(el, t, fps) {
   if (typeof VideoFrame === 'undefined') return;
   let last = null, stable = 0;
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 12; i++) {
     let ts = null, dur = null;
-    try { const f = new VideoFrame(el); ts = f.timestamp / 1e6; dur = f.duration ? f.duration / 1e6 : null; f.close(); } catch { /* pas encore prête */ }
+    try { const f = new VideoFrame(el); ts = f.timestamp / 1e6; dur = f.duration ? f.duration / 1e6 : null; f.close(); }
+    catch {
+      // Si WebKit sait dessiner la vidéo mais refuse VideoFrame(video),
+      // ne pas répéter 80 fois la même conversion après chaque seeked.
+      if (i >= 2 && el.readyState >= 2 && !el.seeking) return;
+    }
     if (ts != null) {
-      // l'image doit couvrir exactement l'instant t : début ≤ t < fin
-      if (dur && ts <= t + 0.0005 && t < ts + dur - 0.0002) return;
-      // durée inconnue : on accepte une image proche, ou stable depuis quelques essais
-      if (!dur && ts <= t + 0.0005 && t - ts < (fps > 0 ? 1 / fps : 0.012)) return;
+      if (coversFrame(ts, dur, t, fps)) return;
       stable = ts === last ? stable + 1 : 0;
       last = ts;
-      if (!dur && stable >= (isIOS ? 2 : 6)) return;
-      // Certains lecteurs iOS renvoient toujours un horodatage nul après « seeked ».
-      if (isIOS && ts === 0 && stable >= 3 && el.readyState >= 2 && !el.seeking) return;
+      // Une image disponible, stable et voisine après la recherche est prête.
+      // WebKit renvoie aussi parfois zéro pour toutes les images.
+      if (stable >= 2 && el.readyState >= 2 && !el.seeking &&
+          ((isIOS && ts === 0) || Math.abs(ts-t) <= 2 * Math.max(dur || 0, 1/(fps || 24)))) return;
     }
     await new Promise((r) => setTimeout(r, 4));
   }
 }
 
+export function coversFrame(ts, duration, target, fps) {
+  const span = duration > 0 ? duration : fps > 0 ? 1 / fps : .012;
+  const tolerance = Math.min(.002, span / 10);
+  return ts <= target + tolerance && target < ts + span;
+}
 
 export async function waitReady(timeoutMs = 4000) {
   const t0 = performance.now();

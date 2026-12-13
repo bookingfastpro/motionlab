@@ -8,6 +8,7 @@ import { state, projectDuration } from './state.js';
 import { mixProject, SR } from './audiomix.js';
 import * as player from './player.js';
 import { toast } from './ui.js';
+import { encoderDeadline, waitForCapacity } from './encoderWatch.js';
 
 const $ = (id) => document.getElementById(id);
 const RES = [[720, '720p'], [1080, '1080p'], [1440, '2K'], [2160, '4K']];
@@ -35,7 +36,10 @@ async function pickVideoCodec(w, h, fps, bitrate) {
   for (const [lv, maxMbps, maxFs, maxBr] of AVC_LEVELS) {
     if (mbps <= maxMbps && fs <= maxFs && bitrate / 1e6 <= maxBr) { cands.push([`avc1.6400${lv.toString(16)}`, 'avc', 'H.264']); break; }
   }
-  cands.push(['hvc1.1.6.L186.B0', 'hevc', 'H.265'], ['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
+  const hevc = ['hvc1.1.6.L186.B0', 'hevc', 'HEVC'];
+  if (hasNativeImport && (Math.max(w,h) >= 3840 || fps > 60)) cands.unshift(hevc);
+  else cands.push(hevc);
+  if (!hasNativeImport) cands.push(['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
   const configs = cands.map(([codec, mux, label]) => {
     const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
     if (mux === 'avc') cfg.avc = { format: 'avc' };
@@ -44,7 +48,6 @@ async function pickVideoCodec(w, h, fps, bitrate) {
   // Sur iPhone, essayer les deux codecs accélérés avant les réglages par défaut.
   for (const hardware of hasNativeImport ? [true, false] : [false]) {
     for (const { cfg, mux, label } of configs) {
-      if (hardware && mux !== 'avc' && mux !== 'hevc') continue;
       const choice = hardware ? { ...cfg, hardwareAcceleration: 'prefer-hardware' } : cfg;
       try {
         if ((await VideoEncoder.isConfigSupported(choice)).supported) return { cfg: choice, mux, label };
@@ -256,12 +259,20 @@ async function startExport() {
         controller.signal.throwIfAborted();
         progress(0.06, 'Démarrage de l’encodage iOS');
         const since = performance.now();
+        let lastCodec;
         result = await encodeNative({ ...payload, width, height, fps, bitrate, allowCopy: copyCandidate(payload, opt.rateTouched) },
-          mix && audioBufferToWav(mix), controller.signal, (p, copying) => rendering(p, since, copying));
+          mix && audioBufferToWav(mix), controller.signal, (p, copying, codec) => {
+            if (codec && lastCodec !== codec) {
+              if (lastCodec) $('exportStatus').textContent = 'Nouvel essai avec le codec ' + codec + '.';
+              lastCodec = codec;
+            }
+            if (codec) $('exportEngine').textContent = (copying ? 'Copie directe · ' : 'iOS natif · ') + codec;
+            rendering(p, since, copying);
+          });
       } catch (error) {
         controller.signal.throwIfAborted();
         console.warn('Rendu natif indisponible', error);
-        $('exportStatus').textContent = 'Reprise avec le moteur de rendu MotionLab.';
+        $('exportStatus').textContent = 'Rendu web de secours · ' + error.message;
         progress(0, 'Préparation du rendu');
       }
     }
@@ -324,7 +335,7 @@ async function runEncode(preparedMix) {
   }
 
   usingCanvas = true;
-  $('exportEngine').textContent = video.label + ' · MotionLab';
+  $('exportEngine').textContent = (hasNativeImport ? 'Rendu web · ' : 'MotionLab · ') + video.label;
   player.setExporting(true);
   player.setResolution(res);
   try {
@@ -362,8 +373,8 @@ async function runEncode(preparedMix) {
         aenc.encode(ad);
         ad.close();
       }
-      await aenc.flush();
-      aenc.close();
+      try { await encoderDeadline(aenc.flush(), controller.signal, 30000); }
+      finally { if (aenc.state !== 'closed') aenc.close(); }
       if (aerr) throw aerr;
     }
     let ai = 0;
@@ -386,18 +397,20 @@ async function runEncode(preparedMix) {
     for (let j = 0; j < total; j++) {
       if (cancelled) break;
       if (verr) throw verr;
-      await player.renderAt(Math.min(duration - 1e-4, j / fps));
+      await player.renderAt(Math.min(duration - 1e-4, j / fps), controller.signal);
+      controller.signal.throwIfAborted();
       const frame = new VideoFrame(cv, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps) });
       venc.encode(frame, { keyFrame: j % gop === 0 });
       frame.close();
-      while (!cancelled && !verr && venc.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 2));
+      if (venc.encodeQueueSize > 4) await waitForCapacity(venc, controller.signal);
+      if (verr) throw verr;
       if (j % 3 === 0 || j === total - 1) {
         rendering((j + 1) / total, tStart);
       }
     }
     controller.signal.throwIfAborted();
     progress(0.95, 'Finalisation du fichier');
-    await venc.flush();
+    await encoderDeadline(venc.flush(), controller.signal, 30000);
     venc.close();
     if (verr) throw verr;
     pushAudioUntil(Infinity);

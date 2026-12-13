@@ -21,6 +21,14 @@ globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const player = await import('../src/player.js');
 
+test('Export : tolérer les arrondis sans valider une image entière de décalage', () => {
+  assert.equal(player.coversFrame(.202, .033, .2008, 30), true);
+  assert.equal(player.coversFrame(.135, .033, .167466, 30), true);
+  assert.equal(player.coversFrame(.1, .033, .134133, 30), false);
+  assert.equal(player.coversFrame(1 / 120, 1 / 120, 0, 120), false);
+  assert.equal(player.coversFrame(0, null, .016, 60), true);
+});
+
 test('Aperçu natif à 540 pixels sur le petit côté, sans changer la résolution de sortie', () => {
   assert.deepEqual(player.liveSize('9:16'), [540,960]);
   assert.deepEqual(player.liveSize('16:9'), [960,540]);
