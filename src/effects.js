@@ -1,5 +1,6 @@
 // Effets visuels : images clés, animations, transitions, filtres couleur, fond vert, masques.
 import { FILTERS } from './filters.js';
+import { motionPose } from './movements.js';
 
 // ---------- outils ----------
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -99,6 +100,10 @@ export function animFx(c, t) {
   let f = neutral();
   const since = t - c.start;
   const until = c.start + clipLen(c) - t;
+  if(c.motion){
+    const pose=motionPose(c.motion,since,clipLen(c));
+    if(pose) f=merge(f,pose);
+  }
   if (c.animIn && c.animIn.type !== 'none' && since < c.animIn.dur) f = merge(f, animShape(c.animIn.type, clamp(since / c.animIn.dur, 0, 1)));
   if (c.animOut && c.animOut.type !== 'none' && until < c.animOut.dur) f = merge(f, animShape(c.animOut.type, clamp(until / c.animOut.dur, 0, 1)));
   const loop = c.animLoop?.type;

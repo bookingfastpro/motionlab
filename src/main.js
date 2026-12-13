@@ -20,6 +20,7 @@ import * as stateMod from './state.js';
 import { openCaptions } from './captions.js';
 import { preloadFonts } from './text.js';
 import { renderGallery, repaintGallery, setOnPick } from './textgallery.js';
+import { initFxPack } from './fxpack.js';
 import { renderFilters, refreshFilters } from './filtergallery.js';
 import { icon, toast } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
@@ -96,6 +97,7 @@ function openTool(name) {
   if (name === 'filters') renderFilters();
   if (name === 'montages') openMontages();
   if (name === 'elements' && !$('elementStyles').childElementCount) renderGallery(true);
+  if (name === 'fxpack') fxPack.open();
 }
 /** Ouvre un panneau sans le refermer s'il est déjà ouvert (barre d'outils du clip). */
 function showTool(name) {
@@ -124,7 +126,7 @@ function renderCtxBar() {
   const soundOnly = state.soundSel === c.id && type === 'video';
   const tabs = propsTabs(c);
   const open = body.classList.contains('sheet-open');
-  const active = !open ? '' : tool === 'props' ? `tab:${propsTabOf(c)}` : tool === 'filters' ? 'filters' : '';
+  const active = !open ? '' : tool === 'props' ? `tab:${propsTabOf(c)}` : ['filters','fxpack'].includes(tool) ? tool : '';
   const T = (id) => tabs.find((tb) => tb.id === id);
   const items = [];
   const tab = (id, label) => { const tb = T(id); if (tb) items.push({ act: `tab:${id}`, icon: tb.icon, label: label || tb.label }); };
@@ -151,6 +153,7 @@ function renderCtxBar() {
         toggleSound();
         tab('sound', 'Volume');
       }
+      action('fxpack','fx','Effets +');
       tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
       items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
       tab('fx'); tab('quality'); tab('ai');
@@ -205,6 +208,7 @@ $('ctxBar').addEventListener('click', (e) => {
   }
   if (b.classList.contains('on')) { closeSheet(); renderCtxBar(); return; } // retoucher = refermer
   if (act === 'filters') { showTool('filters'); renderCtxBar(); return; }
+  if (act === 'fxpack') { showTool('fxpack'); renderCtxBar(); return; }
   if (act.startsWith('tab:')) { setPropsTab(c, act.slice(4)); showTool('props'); renderCtxBar(); }
 });
 new MutationObserver(() => renderCtxBar()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -514,6 +518,10 @@ $('musicInput').onchange = async (e) => {
   if (id) addMusic(id, at);
 };
 initSounds({ pause: player.pause, add: addMusic, projectId: () => current.id });
+const fxPack=initFxPack({player,projectId:()=>current.id,edit:()=>{
+  setPropsTab(selectedClip(),'text');
+  if(isPhone()) showTool('props');
+}});
 function addMusic(id, at, fx = false) {
   const item = state.media.find(m => m.id === id);
   if (!item || item.type !== 'audio' || !Number.isFinite(item.duration) || item.duration <= 0) {

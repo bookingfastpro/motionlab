@@ -92,6 +92,7 @@
     <nav class="rail" aria-label="Outils">
       <button data-tool="media" class="active"><svg><use href="#i-media"/></svg><span>Médias</span></button>
       <button data-tool="montages"><svg><use href="#i-tpl"/></svg><span>Modèles</span></button>
+      <button data-tool="fxpack"><svg><use href="#i-fx"/></svg><span>Effets +</span></button>
       <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
       <button data-tool="elements"><svg viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM18 2v6m-3-3h6"/></svg><span>Éléments</span></button>
       <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
@@ -147,6 +148,24 @@
         <div id="textStyles"></div>
       </div>
 
+      <div class="tool-panel" data-panel="fxpack" id="fxPack" hidden>
+        <h2 class="panel-h">Effets +</h2>
+        <div class="fx-import">
+          <button id="fxImport" class="btn-wide"><svg><use href="#i-media"/></svg>Importer des images</button>
+          <input type="file" id="fxFiles" hidden multiple accept="image/*">
+          <select id="fxLibrary" aria-label="Insérer une image du projet"></select>
+          <label><input id="fxOverlay" type="checkbox"> En incrustation sur la vidéo</label>
+        </div>
+        <div id="fxMode"><button data-mode="motion" aria-pressed="true">Mouvements</button><button data-mode="accent" aria-pressed="false">Superpositions</button></div>
+        <div id="fxTarget"></div>
+        <div id="fxControls" hidden>
+          <label>Intensité<input type="range" min="0" max="150" value="100" id="fxStrength"><output></output></label>
+          <label>Vitesse<input type="range" min="50" max="250" step="5" value="100" id="fxSpeed"><output></output></label>
+          <button id="fxReplay">▶ Rejouer</button><button id="fxClear">Retirer</button>
+        </div>
+        <div id="fxChips" class="cat-chips"></div>
+        <div id="fxGrid" class="tpl-grid"></div>
+      </div>
       <div class="tool-panel" data-panel="elements" hidden>
         <h2 class="panel-h">Éléments animés</h2>
         <p class="hint">Appuie sur ▶ pour essayer, puis sur la vignette pour ajouter au curseur.</p>

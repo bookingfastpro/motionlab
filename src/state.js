@@ -168,6 +168,27 @@ function insertClip(mediaId, trackId, start) {
   return true;
 }
 
+// Une série de photos est insérée dans l'ordre et s'annule en une seule fois.
+export function placePhotos(ids,start,overlay=false){
+  const photos=ids.map(id=>state.media.find(m=>m.id===id && m.type==='image' && !m.pending)).filter(Boolean);
+  if(!photos.length)return;
+  checkpoint();
+  const end=start+photos.length*4;
+  const occupied=state.clips.filter(c=>c.text==null && !c.audioOnly && c.start<end && clipEnd(c)>start && trackOf(c.track)?.kind==='video');
+  const top=Math.min(...occupied.map(c=>state.tracks.indexOf(trackOf(c.track))));
+  const free=state.tracks.filter((track,i)=>track.kind==='video' && i<top &&
+    !state.clips.some(c=>c.track===track.id && c.start<end && clipEnd(c)>start));
+  const track=free.at(-1) || createTrack('video');
+  const clips=photos.map((m,i)=>baseClip({mediaId:m.id,track:track.id,start:start+4*i,out:4,
+    scale:overlay ? .55 : 1,fit:'contain'}));
+  state.clips.push(...clips);
+  state.selectedId=clips[0].id;
+  state.soundSel=null;
+  state.time=start;
+  emit();
+  return clips;
+}
+
 /** Piste vidéo la plus haute qui est libre sur [start, end] ; en crée une si besoin. */
 function freeTopVideoTrack(start, end, avoidCaptions = true) {
   for (const t of state.tracks.filter((x) => x.kind === 'video')) {

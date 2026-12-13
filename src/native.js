@@ -133,10 +133,10 @@ export async function encodeNative(plan, wav, signal, progress) {
 }
 
 /** Ouvre la photothèque. onStart(n) est appelé dès la sélection, avant la copie des fichiers. */
-export async function nativePick(onStart) {
+export async function nativePick(onStart, imagesOnly=false) {
   const sub = await MediaImport.addListener('pickStart', (d) => onStart?.(d.count));
   try {
-    const { items } = await MediaImport.pick({ limit: 0 });
+    const { items } = await MediaImport.pick({ limit: 0, imagesOnly });
     return items || [];
   } finally {
     sub.remove();

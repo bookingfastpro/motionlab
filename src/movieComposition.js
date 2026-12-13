@@ -6,11 +6,12 @@ import { drawText } from './text.js';
 import { motionUnit, introLength } from './kinetic.js';
 import { elementOf, elementIntro } from './elements.js';
 import { editorialOf, editorialIntro } from './editorial.js';
+import { accentOf, accentIntro } from './accents.js';
 import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
   'white', 'black', 'wipe', 'zoom', 'blur', 'circle']);
-const animated = c => c.frame || c.keys?.length ||
+const animated = c => c.motion || c.frame || c.keys?.length ||
   [c.animIn, c.animOut, c.animLoop].some(a => a && a.type !== 'none');
 
 // Dernière validation côté iOS sur la piste réelle (format, durée, débit et cadence).
@@ -24,6 +25,7 @@ export function copyCandidate(plan, customRate) {
 // Fin de l'animation interne de drawText, en temps source. Après l'entrée
 // une seule texture suffit, même si le titre reste affiché plusieurs minutes.
 function titleIntro(c) {
+  if (accentOf(c)) return accentIntro;
   if (editorialOf(c)) return editorialIntro;
   if (elementOf(c)) return elementIntro;
   if (motionUnit(c.style?.textAnim)) return introLength;

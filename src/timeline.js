@@ -719,7 +719,7 @@ function startDrag(e, el) {
     // Tant que le curseur reste dans le plan, son image ne change pas.
     const visible = state.time >= clip.start && state.time < clipEnd(clip);
     if (visible !== wasVisible || clip.trans || type === 'text' || clip.keys?.length ||
-        clip.animIn || clip.animOut || clip.fadeIn || clip.fadeOut) player.refreshPreview();
+        clip.motion || clip.animIn || clip.animOut || clip.fadeIn || clip.fadeOut) player.refreshPreview();
     wasVisible = visible;
   };
   let wasVisible = state.time >= clip.start && state.time < clipEnd(clip);

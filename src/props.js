@@ -3,6 +3,7 @@ import { adjacentBlock } from './cut.js';
 import { toast, icon } from './ui.js';
 import { elementOf, cropAvatar } from './elements.js';
 import { editorialOf, motions } from './editorial.js';
+import { accentOf } from './accents.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
@@ -192,6 +193,11 @@ const gradStop = (i) => ({
   set: (c, v) => { const g = [...(c.style.grad || DEFAULT_STYLE.grad)]; g[i] = v; c.style.grad = g; },
 });
 function elementControls(item) {
+  if(item.accent) return [
+    card(item.name),colr('Couleur',st('color')),
+    rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
+    rng('Opacité',prop('opacity',1),0,1,.01,{unit:'%',k:100,reset:1}),
+  ];
   if(item.key) return [
     card(item.name),
     {type:'elementField',key:'text',label:'Titre'},
@@ -543,7 +549,7 @@ export function renderProps() {
   if (type === 'text') c.style = { ...DEFAULT_STYLE, ...c.style };
   const tabs = TABS.filter((tb) => (!c.linkId || tb.id === 'trans') && tb.when(type, c));
   const tab = tabs.find((tb) => tb.id === lastTab[type]) || tabs[0];
-  const item = tab.id==='text' && (editorialOf(c)||elementOf(c));
+  const item = tab.id==='text' && (accentOf(c)||editorialOf(c)||elementOf(c));
   const controls = (item ? elementControls(item) : tab.controls).filter((ctl) => !ctl.when || ctl.when(type, c));
   const [typeLabel, typeColor] = TYPE_INFO[type];
   const canReplace = !c.linkId && type !== 'text';
@@ -927,7 +933,7 @@ export function renderProps() {
         break;
       }
       case 'base': Object.assign(c, { x: 0, y: c.caption ? c.y : 0, scale: 1, rot: 0, opacity: 1, keys: null }); if (type === 'video') c.speed = 1; break;
-      case 'anim': c.animIn = c.animOut = c.animLoop = null; break;
+      case 'anim': c.animIn = c.animOut = c.animLoop = c.motion = null; break;
       case 'trans': c.trans = null; break;
       case 'color': c.color = null; c.filter = null; break;
       case 'ai': c.removeBg = false; break;

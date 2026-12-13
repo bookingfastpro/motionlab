@@ -892,6 +892,9 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   const W = canvas.width, H = canvas.height;
   const v = propsAt(c, t);
   let f = frozen ? animFx({ ...c, animIn: null }, t) : animFx(c, t);
+  // Garder les photos visibles à l’arrêt au début d’une entrée animée.
+  if(c.motion && !frozen && !state.playing && !exporting && !precise && t===c.start && f.alpha<1)
+    f=animFx({...c,motion:null},t);
   if (extra) f = { alpha: f.alpha * extra.alpha, dx: f.dx + extra.dx, dy: f.dy + extra.dy, scale: f.scale * extra.scale, rot: f.rot + extra.rot, blur: f.blur + extra.blur };
   const alpha = Math.max(0, Math.min(1, v.opacity * f.alpha));
   if (alpha <= 0.001) return null;
@@ -974,7 +977,7 @@ function canMixDirect(c, n, type) {
   const a = els.get(c.id), b = els.get(n.id);
   if (!a || !b || !directOK(c, a) || !directOK(n, b)) return false;
   for (const clip of [c, n]) {
-    if (clip.frame || clip.animLoop || clip.animIn || clip.animOut || clip.keys?.length ||
+    if (clip.frame || clip.motion || clip.animLoop || clip.animIn || clip.animOut || clip.keys?.length ||
         clip.opacity !== 1 || clip.rot || clip.x || clip.y || clip.scale !== 1) return false;
   }
   // Un plan recadré ne doit pas déborder dans l'autre moitié d'une poussée.

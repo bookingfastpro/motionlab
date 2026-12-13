@@ -197,7 +197,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             config.selectionLimit = call.getInt("limit") ?? 0 // 0 = illimité
             config.preferredAssetRepresentationMode = .current // pas de conversion de format
             config.selection = .ordered
-            config.filter = .any(of: [.videos, .images])
+            config.filter = call.getBool("imagesOnly") == true ? .images : .any(of: [.videos, .images])
             let picker = PHPickerViewController(configuration: config)
             picker.delegate = self
             self.pickCall = call
@@ -226,8 +226,9 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
 
         for (index, result) in results.enumerated() {
             let provider = result.itemProvider
-            let isVideo = provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
-            let typeId = isVideo ? UTType.movie.identifier : UTType.image.identifier
+            let isVideo = call.getBool("imagesOnly") != true && provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+            let png = provider.hasItemConformingToTypeIdentifier(UTType.png.identifier)
+            let typeId = isVideo ? UTType.movie.identifier : (png ? UTType.png.identifier : UTType.image.identifier)
             let baseName = provider.suggestedName ?? (isVideo ? "Vidéo" : "Photo")
             group.enter()
             provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, _ in
@@ -241,6 +242,9 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     if isVideo {
                         let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()
                         dest = dir.appendingPathComponent("\(id).\(ext)")
+                        try FileManager.default.copyItem(at: url, to: dest)
+                    } else if png || url.pathExtension.lowercased() == "png" {
+                        dest = dir.appendingPathComponent("\(id).png")
                         try FileManager.default.copyItem(at: url, to: dest)
                     } else {
                         // photos (souvent HEIC) : on enregistre en JPEG, lisible partout

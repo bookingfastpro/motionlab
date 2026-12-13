@@ -7,7 +7,7 @@ import { transitionSource, modelCuts, modelTiming } from './cut.js';
 const transitions = new Set(['fade','slideLeft','slideRight','slideUp','slideDown','white','black','wipe','zoom','blur','circle']);
 const end = c => c.start + (c.out - c.in) / c.speed;
 const duration = c => end(c) - c.start;
-const animated = c => c.frame || c.keys?.length || [c.animIn,c.animOut,c.animLoop].some(a => a && a.type !== 'none');
+const animated = c => c.motion || c.frame || c.keys?.length || [c.animIn,c.animOut,c.animLoop].some(a => a && a.type !== 'none');
 
 // Décision synchrone, avant tout décodage. Ne jamais ignorer un effet non pris en charge.
 export function livePlan(state, width, height) {
