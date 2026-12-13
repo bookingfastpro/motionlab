@@ -93,6 +93,7 @@
       <button data-tool="media" class="active"><svg><use href="#i-media"/></svg><span>Médias</span></button>
       <button data-tool="montages"><svg><use href="#i-tpl"/></svg><span>Modèles</span></button>
       <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
+      <button data-tool="elements"><svg viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM18 2v6m-3-3h6"/></svg><span>Éléments</span></button>
       <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
       <button data-tool="sounds"><svg viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/></svg><span>Son</span></button>
       <button data-tool="audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
@@ -146,6 +147,12 @@
         <div id="textStyles"></div>
       </div>
 
+      <div class="tool-panel" data-panel="elements" hidden>
+        <h2 class="panel-h">Éléments animés</h2>
+        <p class="hint">Appuie sur ▶ pour essayer, puis sur la vignette pour ajouter au curseur.</p>
+        <div class="cat-chips" id="elementCats"></div>
+        <div id="elementStyles"></div>
+      </div>
       <!-- Sous-titres -->
       <div class="tool-panel" data-panel="captions" hidden>
         <h2 class="panel-h">Sous-titres automatiques</h2>

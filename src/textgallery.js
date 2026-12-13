@@ -1,10 +1,9 @@
 // Galerie des modèles de texte : aperçus dessinés avec le vrai moteur de rendu, animés au survol.
 import { TEXT_TEMPLATES as TEMPLATES, drawText, DEFAULT_STYLE } from './text.js';
+import { elements } from './elements.js';
 
 const PW = 320, PH = 180;
 const STATIC_T = 2.2; // instant montré quand on ne survole pas (animations terminées)
-const CATS = [...new Set(TEMPLATES.map((t) => t.cat))];
-let current = 'Tous';
 let onPick = () => {};
 export const setOnPick = (fn) => { onPick = fn; };
 
@@ -86,38 +85,43 @@ export function renderCaptionGallery(host, templates, selected, pick) {
   }
 }
 
-let stopPreview, visibleCards;
-export function renderGallery() {
+let stopPreview;
+const observers = new Map();
+export function renderGallery(pack=false,current='Tous') {
   stopPreview?.();
-  visibleCards?.disconnect();
-  const chips = document.getElementById('textCats');
+  const templates = pack ? elements : TEMPLATES;
+  const CATS = [...new Set(templates.map(t=>t.cat))];
+  observers.get(pack)?.disconnect();
+  const chips = document.getElementById(pack?'elementCats':'textCats');
   chips.innerHTML = ['Tous', ...CATS].map((c) => `<button data-cat="${c}" class="${c === current ? 'active' : ''}">${c}</button>`).join('');
-  chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => { current = b.dataset.cat; renderGallery(); }; });
+  chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => renderGallery(pack,b.dataset.cat); });
 
-  const host = document.getElementById('textStyles');
+  const host = document.getElementById(pack?'elementStyles':'textStyles');
   const cats = current === 'Tous' ? CATS : [current];
   const sections = cats.flatMap(cat => {
-    const items = TEMPLATES.filter(t=>t.cat===cat);
+    const items = templates.filter(t=>t.cat===cat);
     if (cat !== 'Animés') return [[cat,items]];
     return ['Lettres en mouvement','Révélations','Rythme des mots','Électrique','Titres de cinéma','Autres animations']
       .map((label,i)=>[label,items.slice(i*10,i===5 ? undefined : (i+1)*10)]);
   });
   host.innerHTML = sections.map(([label,items]) => `
     <h3 class="gallery-h">${label}</h3>
-    <div class="tpl-grid">${items.map((t) => `
+    <div class="tpl-grid${pack && [0,4].includes(items[0]?.family)?' wide-elements':''}">${items.map((t) => `
       <div class="text-tile"><button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
         <canvas width="${PW}" height="${PH}"></canvas><span>${t.name}</span>
-      </button>${t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
+      </button>${pack || t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
 
-  visibleCards = new IntersectionObserver(entries=>{
+  const still = tpl=>tpl.style.element && tpl.style.button ? .52 : STATIC_T;
+  const visibleCards = new IntersectionObserver(entries=>{
     for (const {target,isIntersecting} of entries) if (isIntersecting) {
       visibleCards.unobserve(target);
       target._visible = true;
-      paint(target,target._template,STATIC_T);
+      paint(target,target._template,still(target._template));
     }
   },{rootMargin:'140px'});
+  observers.set(pack,visibleCards);
   host.querySelectorAll('.tpl-card').forEach((card) => {
-    const tpl = TEMPLATES.find((t) => t.name === card.dataset.name);
+    const tpl = templates.find((t) => t.name === card.dataset.name);
     const cv = card.querySelector('canvas');
     cv._template = tpl;
     visibleCards.observe(cv);
@@ -139,7 +143,7 @@ export function renderGallery() {
       if (stopPreview !== stop) return;
       stopPreview = null;
       cancelAnimationFrame(raf);
-      paint(cv, tpl, STATIC_T);
+      paint(cv, tpl, still(tpl));
     };
     const auto = () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start(); };
     card.onpointerenter = e => { if (e.pointerType === 'mouse') auto(); };

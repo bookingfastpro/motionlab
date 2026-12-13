@@ -1,6 +1,7 @@
 // Panneau « Réglages » du clip sélectionné : en-tête avec aperçu, onglets à icônes, réglages groupés en cartes.
 import { adjacentBlock } from './cut.js';
 import { toast, icon } from './ui.js';
+import { elementOf, cropAvatar } from './elements.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
@@ -189,6 +190,23 @@ const gradStop = (i) => ({
   get: (c) => (c.style.grad || DEFAULT_STYLE.grad)[i] || '#ffffff',
   set: (c, v) => { const g = [...(c.style.grad || DEFAULT_STYLE.grad)]; g[i] = v; c.style.grad = g; },
 });
+function elementControls(item) {
+  const profile = !!item.style.button;
+  const numeric = item.family===2 && item.id!=='count';
+  return [
+    card(item.name),
+    {type:'elementField',key:'text',label:profile?'Nom du profil':numeric?'Valeur finale':'Texte'},
+    ...(profile ? [
+      {type:'photo'},
+      {type:'elementField',key:'handle',label:'Pseudo'},
+      {type:'elementField',key:'button',label:'Bouton'},
+      ...(item.id==='live'?[]:[{type:'elementField',key:'confirmed',label:'Après le clic'}])
+    ] : []),
+    ...([1,3,5].includes(item.family) && item.id!=='underline' ? [sw('Afficher le texte',st('showLabel'))] : []),
+    colr('Couleur',st('color')),
+    rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
+  ];
+}
 const TEXT = [
   { type: 'textarea' },
   { type: 'templateStrip' },
@@ -329,6 +347,8 @@ function controlHtml(ctl, i, c, type) {
     }
     case 'hint': return `<p class="hint">${ctl.text}</p>`;
     case 'button': return `<button class="btn-block${ctl.primary ? ' btn-primary' : ''}" id="${ctl.id}">${ctl.label}</button>`;
+    case 'elementField': return `<label class="element-field">${ctl.label}<input type="text" maxlength="60" data-element-field="${ctl.key}" value="${esc(ctl.key==='text'?c.text:c.style[ctl.key])}"></label>`;
+    case 'photo': return `<div class="row"><label class="btn-like">${icon('upload')} Photo de profil<input type="file" id="avatarFile" accept="image/*" hidden></label>${c.style.avatar?'<button id="clearAvatar">Retirer</button>':''}</div>`;
     case 'textarea':
       return `<div class="text-edit"><textarea id="textInput" rows="2" placeholder="Ton texte">${esc(c.text)}</textarea>
         ${c.style.sub && !c.words ? '<p class="hint">Va à la ligne : la deuxième ligne prend le style du sous-titre.</p>' : ''}</div>`;
@@ -494,7 +514,8 @@ export function renderProps() {
   if (type === 'text') c.style = { ...DEFAULT_STYLE, ...c.style };
   const tabs = TABS.filter((tb) => (!c.linkId || tb.id === 'trans') && tb.when(type, c));
   const tab = tabs.find((tb) => tb.id === lastTab[type]) || tabs[0];
-  const controls = tab.controls.filter((ctl) => !ctl.when || ctl.when(type, c));
+  const item = tab.id==='text' && elementOf(c);
+  const controls = (item ? elementControls(item) : tab.controls).filter((ctl) => !ctl.when || ctl.when(type, c));
   const [typeLabel, typeColor] = TYPE_INFO[type];
   const canReplace = !c.linkId && type !== 'text';
   const name = c.linkId ? c.modelName || 'Modèle lié' : clipLabel(c);
@@ -614,6 +635,26 @@ export function renderProps() {
   if ($('replaceInput')) $('replaceInput').onchange = e => replaceFromFile(e, c);
 
   // texte
+  body.querySelectorAll('[data-element-field]').forEach(input=>{
+    const key=input.dataset.elementField;
+    input.oninput=()=>{
+      begin();
+      if(key==='text') c.text=input.value;
+      else c.style[key]=input.value;
+      live(key==='text');
+    };
+    input.onchange=end;
+  });
+  const photo=$('avatarFile');
+  if(photo) photo.onchange=async()=>{
+    if(!photo.files[0]) return;
+    try {
+      const src=await cropAvatar(photo.files[0]);
+      if(!state.clips.includes(c)) return;
+      checkpoint(); c.style.avatar=src; emit();
+    } catch { toast('Impossible de lire la photo. Essaie un JPEG ou un PNG.','error'); }
+  };
+  if($('clearAvatar')) $('clearAvatar').onclick=()=>{checkpoint(); delete c.style.avatar; emit();};
   const ta = $('textInput');
   if (ta) {
     ta.oninput = () => { begin(); setClipText(c, ta.value); live(true); };
@@ -821,7 +862,7 @@ export function renderProps() {
   $('resetTab').onclick = () => {
     checkpoint();
     switch (tab.id) {
-      case 'text': c.style = { ...DEFAULT_STYLE }; break;
+      case 'text': c.style = { ...DEFAULT_STYLE, ...(item?.style || {}) }; break;
       case 'base': Object.assign(c, { x: 0, y: c.caption ? c.y : 0, scale: 1, rot: 0, opacity: 1, keys: null }); if (type === 'video') c.speed = 1; break;
       case 'anim': c.animIn = c.animOut = c.animLoop = null; break;
       case 'trans': c.trans = null; break;

@@ -1,6 +1,7 @@
 // Textes et sous-titres : styles, modèles et rendu sur le canvas (effets, fonds, décors, animations).
 import { TEMPLATES as originals } from './templates.js';
 import { kineticTemplates, motionNames, motionUnit, animateUnit } from './kinetic.js';
+import { elementOf, drawElement } from './elements.js';
 const TEMPLATES = [...kineticTemplates, ...originals];
 
 export const FONTS = [
@@ -200,6 +201,7 @@ function paint(ctx, text, x, y, s, u, fill, rgb) {
  * Retourne la boîte englobante { x, y, w, h } en pixels du canvas.
  */
 export function drawText(ctx, c, local, W, H) {
+  if (elementOf(c)) return drawElement(ctx,c,local,W,H);
   const st = { ...DEFAULT_STYLE, ...c.style };
   c.style = st;
   const S = Math.min(W, H);

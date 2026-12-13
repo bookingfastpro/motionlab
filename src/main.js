@@ -95,6 +95,7 @@ function openTool(name) {
   if (name === 'audio') openVoice();
   if (name === 'filters') renderFilters();
   if (name === 'montages') openMontages();
+  if (name === 'elements' && !$('elementStyles').childElementCount) renderGallery(true);
 }
 /** Ouvre un panneau sans le refermer s'il est déjà ouvert (barre d'outils du clip). */
 function showTool(name) {
@@ -544,6 +545,7 @@ window.addEventListener('drop', (e) => {
 // ---------- texte : galerie de modèles ----------
 setOnPick((tpl) => {
   addText(tpl.text, tpl.style, { ...(tpl.clip || {}) });
+  if (tpl.style.element) setPropsTab(selectedClip(),'text');
   toast(`Modèle « ${tpl.name} » ajouté`);
   if (isPhone()) openTool('props'); // téléphone : on passe directement aux réglages du texte pour l'éditer
 });

@@ -508,6 +508,12 @@ body.home-open .toasts, body:has(.modal:not([hidden])) .toasts {
 .text-tile:has(.text-demo) span { padding-right:32px; }
 .text-demo { position:absolute; right:0; bottom:1px; min-height:32px; width:32px; padding:0; border-radius:50%; color:var(--beam); background:transparent; }
 .text-demo svg { width:13px; height:13px; }
+.element-field { display:grid; gap:5px; font-size:12px; color:var(--muted); margin:8px 0; }
+.element-field input { width:100%; min-width:0; border-radius:10px; padding:10px 12px; background:var(--g850); color:var(--text); font-size:16px; }
+#elementStyles .tpl-grid { grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); }
+#elementStyles .wide-elements { grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); }
+#elementStyles .tpl-card span { font-size:12px; }
+.rail button[data-tool="elements"] { min-width:61px; }
 #capStyles .tpl-card { position: relative; grid-template-columns: minmax(0, 1fr); min-width: 0; scroll-margin-bottom: 112px; }
 #capWords { width: 100%; }
 #capStyles .tpl-card span, .cap-choice strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -1,5 +1,6 @@
 // Sauvegarde des projets dans le navigateur (IndexedDB) : projets, modèles et fichiers médias.
 import { deliverFile, mediaFileUrl } from './native.js';
+import { avatar } from './elements.js';
 import { toast } from './ui.js';
 import { state, newId, emit, resetHistory, setMediaHook, getHistory, setHistory } from './state.js';
 
@@ -144,6 +145,8 @@ async function applyData(data) {
     media.push({ ...m, duration: m.duration ?? Infinity, url, thumb: m.type === 'image' ? url : m.thumb, missing: !blob });
   }
   // ancien ajustement auto (écrit dans l'onglet Couleur) : on le range dans son propre réglage
+  await Promise.all([...new Set(data.clips.map(c=>c.style?.avatar).filter(Boolean))]
+    .map(src=>avatar(src)?.decode().catch(()=>{})));
   for (const c of data.clips) {
     if (c.quality?.wb && !c.quality.auto) {
       const col = c.color || {};
