@@ -176,14 +176,16 @@
               <option value="onnx-community/whisper-small_timestamped">Précise (250 Mo, plus lente)</option>
             </select>
           </label>
-          <div class="two">
-            <label>Style<select id="capStyle"></select></label>
-            <label>Mots à l'écran<input type="number" id="capWords" min="1" max="12" value="3" /></label>
-          </div>
+          <label>Mots à l'écran<input type="number" id="capWords" min="1" max="12" value="3" /></label>
         </div>
-        <button id="capStart" class="btn-primary btn-wide"><svg><use href="#i-spark"/></svg>Générer les sous-titres</button>
-        <div class="progress"><div id="capBar"></div></div>
-        <p id="capStatus" class="status"></p>
+        <h3 class="gallery-h" id="capStylesTitle">Style des sous-titres</h3>
+        <div class="tpl-grid" id="capStyles" role="group" aria-labelledby="capStylesTitle"></div>
+        <div class="cap-actions">
+          <div class="cap-choice">Style choisi <strong id="capStyle"></strong></div>
+          <button id="capStart" class="btn-primary btn-wide"><svg><use href="#i-spark"/></svg>Générer les sous-titres</button>
+          <div class="progress"><div id="capBar"></div></div>
+          <p id="capStatus" class="status" role="status"></p>
+        </div>
       </div>
 
       <!-- Filtres -->

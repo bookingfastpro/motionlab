@@ -489,6 +489,22 @@ table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 16px;
 .tpl-card:hover canvas, .tpl-card:focus-visible canvas { box-shadow: 0 0 0 2px var(--beam); }
 .tpl-card span { font-size: 12px; color: var(--muted); font-weight: 500; padding-left: 2px; }
 .tpl-card:hover span { color: var(--text); }
+#capStyles .tpl-card { position: relative; grid-template-columns: minmax(0, 1fr); min-width: 0; scroll-margin-bottom: 112px; }
+#capWords { width: 100%; }
+#capStyles .tpl-card span, .cap-choice strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#capStyles [aria-pressed="true"] canvas { outline: 2px solid var(--beam); }
+#capStyles [aria-pressed="true"] span, .cap-choice strong { color: var(--beam); }
+#capStyles [aria-pressed="true"]::after {
+  content: "✓"; position: absolute; top: 4px; right: 4px; width: 17px; line-height: 17px;
+  border-radius: 50%; text-align: center; background: var(--beam); color: var(--beam-ink); font-size: 12px; font-weight: 800;
+}
+.cap-actions { position: sticky; bottom: 0; z-index: 1; background: var(--g800); margin-top: 12px; padding: 10px 0 4px; border-top: 1px solid var(--line); }
+.cap-choice { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+#capStatus:empty, .cap-actions .progress:has(+ #capStatus:empty) { display: none; }
+@media (max-width: 900px) {
+  [data-panel="captions"] .form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  [data-panel="captions"] .form label { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* filtres */
 .flt-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 4px; }

@@ -1,5 +1,5 @@
 // Galerie des modèles de texte : aperçus dessinés avec le vrai moteur de rendu, animés au survol.
-import { TEMPLATES, drawText, DEFAULT_STYLE } from './text.js';
+import { TEXT_TEMPLATES as TEMPLATES, drawText, DEFAULT_STYLE } from './text.js';
 
 const PW = 320, PH = 180;
 const STATIC_T = 2.2; // instant montré quand on ne survole pas (animations terminées)
@@ -19,7 +19,7 @@ function fakeClip(tpl) {
   // taille d'aperçu : le texte remplit la vignette sans déborder
   const probe = document.createElement('canvas').getContext('2d');
   probe.canvas.width = PW; probe.canvas.height = PH;
-  const box = drawText(probe, { ...c, scale: 1, words: c.words && c.words.length ? c.words : null }, STATIC_T, PW, PH);
+  const box = drawText(probe, { ...c, scale: 1 }, STATIC_T, PW, PH);
   if (box) c.scale = Math.min(3.2, (PW * 0.8) / box.w, (PH * 0.72) / box.h);
   return c;
 }
@@ -40,6 +40,51 @@ function paint(canvas, tpl, t) {
   g.restore();
 }
 
+
+// Une seule animation courte à la fois, y compris au toucher sur iOS.
+let captionFrame = 0;
+export function renderCaptionGallery(host, templates, selected, pick) {
+  cancelAnimationFrame(captionFrame);
+  host.replaceChildren();
+  for (const tpl of templates) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'tpl-card';
+    card.setAttribute('aria-pressed', String(tpl === selected));
+    const cv = document.createElement('canvas');
+    cv.width = PW;
+    cv.height = PH;
+    cv._template = tpl;
+    const label = document.createElement('span');
+    label.textContent = tpl.name;
+    card.append(cv, label);
+    host.append(card);
+    paint(cv, tpl, STATIC_T);
+    card.onclick = () => {
+      cancelAnimationFrame(captionFrame);
+      const old = host.querySelector('[aria-pressed="true"]');
+      if (old) {
+        old.setAttribute('aria-pressed', 'false');
+        const previous = old.querySelector('canvas');
+        paint(previous, previous._template, STATIC_T);
+      }
+      card.setAttribute('aria-pressed', 'true');
+      pick(tpl);
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const start = performance.now();
+      const tick = now => {
+        const t = (now - start) / 1000;
+        if (t >= 2.2 || !cv.isConnected || host.closest('[hidden]')) {
+          paint(cv, tpl, STATIC_T);
+          return;
+        }
+        paint(cv, tpl, t);
+        captionFrame = requestAnimationFrame(tick);
+      };
+      captionFrame = requestAnimationFrame(tick);
+    };
+  }
+}
 
 export function renderGallery() {
   const chips = document.getElementById('textCats');
@@ -81,8 +126,8 @@ export function renderGallery() {
 
 /** Redessine les aperçus (après le chargement des polices). */
 export function repaintGallery() {
-  document.querySelectorAll('#textStyles .tpl-card').forEach((card) => {
-    const tpl = TEMPLATES.find((t) => t.name === card.dataset.name);
+  document.querySelectorAll('#textStyles .tpl-card, #capStyles .tpl-card').forEach((card) => {
+    const tpl = card.querySelector('canvas')._template || TEMPLATES.find((t) => t.name === card.dataset.name);
     if (!tpl) return;
     const cv = card.querySelector('canvas');
     cv._clip = null; // les mesures changent quand la police arrive

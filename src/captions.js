@@ -1,6 +1,7 @@
 // Sous-titres automatiques : extrait l'audio des clips, transcrit avec Whisper, crée les clips de sous-titres.
 import { state, mediaOf, clipType, setCaptions } from './state.js';
-import { PRESETS, DEFAULT_STYLE, groupWords, TEMPLATES, customPresets } from './text.js';
+import { DEFAULT_STYLE, groupWords, CAPTION_TEMPLATES, customPresets } from './text.js';
+import { renderCaptionGallery } from './textgallery.js';
 import * as player from './player.js';
 import { decodeMono } from './audio.js';
 
@@ -63,12 +64,20 @@ function setStatus(text, progress) {
   if (progress != null) $('capBar').style.width = `${Math.round(progress * 100)}%`;
 }
 
+let selectedStyle = CAPTION_TEMPLATES.find(t => t.name === 'TikTok') || CAPTION_TEMPLATES[0];
+function chooseStyle(tpl) {
+  selectedStyle = tpl;
+  $('capStyle').textContent = tpl.name;
+}
+
 export function openCaptions() {
-  const sel = $('capStyle');
-  if (!sel.options.length) {
-    const names = [...TEMPLATES.filter((t) => t.caption).map((t) => t.name), ...Object.keys(customPresets())];
-    sel.innerHTML = names.map((k) => `<option ${k === 'TikTok' ? 'selected' : ''}>${k}</option>`).join('');
-  }
+  if (busy) return;
+  const saved = Object.entries(customPresets()).map(([name, style]) => ({
+    name, style, caption: true, custom: true, text: 'Voici mon style',
+  }));
+  const choices = [...CAPTION_TEMPLATES, ...saved];
+  chooseStyle(choices.find(t => t.name === selectedStyle.name && t.custom === selectedStyle.custom) || choices[0]);
+  renderCaptionGallery($('capStyles'), choices, selectedStyle, chooseStyle);
 }
 
 $('capStart').onclick = run;
@@ -93,7 +102,8 @@ async function run() {
   player.pause();
   const model = $('capModel').value;
   const language = $('capLang').value;
-  const styleName = $('capStyle').value;
+  const style = { ...DEFAULT_STYLE, ...selectedStyle.style };
+  $('capStyles').inert = true;
   const maxWords = Math.max(1, Math.min(12, +$('capWords').value || 3));
 
   try {
@@ -121,16 +131,15 @@ async function run() {
       return;
     }
     const segments = groupWords(all, { maxWords, maxDur: maxWords <= 1 ? 1.5 : 3 });
-    const preset = PRESETS[styleName] || {};
-    const style = { ...DEFAULT_STYLE, ...preset };
     const y = state.aspect === '9:16' ? 0.18 : 0.32;
     setCaptions(segments, style, y);
-    setStatus(`Terminé : ${segments.length} sous-titres, ${all.length} mots. Clique sur un sous-titre pour le corriger.`, 1);
+    setStatus(`${segments.length} sous-titre${segments.length > 1 ? 's générés' : ' généré'}. Sélectionne un sous-titre pour le corriger.`, 1);
   } catch (e) {
     console.error(e);
     setStatus(`Erreur : ${e.message}. Vérifie ta connexion (le modèle doit être téléchargé la première fois).`, 0);
   } finally {
     busy = false;
+    $('capStyles').inert = false;
     $('capStart').disabled = false;
   }
 }

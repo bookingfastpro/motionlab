@@ -64,6 +64,8 @@ export const BG_SHAPES = { box: 'Bandeau par ligne', pill: 'Pastille', block: 'B
 // ---------- modèles ----------
 export const PRESETS = Object.fromEntries(TEMPLATES.map((t) => [t.name, t.style]));
 export { TEMPLATES };
+export const TEXT_TEMPLATES = TEMPLATES.filter(t => !t.caption);
+export const CAPTION_TEMPLATES = TEMPLATES.filter(t => t.caption);
 const CUSTOM_KEY = 'studio.textPresets';
 export const customPresets = () => { try { return JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}'); } catch { return {}; } };
 Object.assign(PRESETS, customPresets());

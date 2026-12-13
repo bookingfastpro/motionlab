@@ -6,7 +6,7 @@ import {
   extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
 import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
-import { FONTS, PRESETS, DEFAULT_STYLE, saveCustomPreset, TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
+import { FONTS, PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
   valueAt, setKeyed, toggleKey, keyAt, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
@@ -332,11 +332,12 @@ function controlHtml(ctl, i, c, type) {
       return `<div class="text-edit"><textarea id="textInput" rows="2" placeholder="Ton texte">${esc(c.text)}</textarea>
         ${c.style.sub && !c.words ? '<p class="hint">Va à la ligne : la deuxième ligne prend le style du sous-titre.</p>' : ''}</div>`;
     case 'templateStrip': {
+      const templates = c.caption ? CAPTION_TEMPLATES : TEXT_TEMPLATES;
       const custom = Object.keys(customPresets());
       return `<div class="tpl-strip-head"><span class="ctl-label">Modèles</span><select id="tplPick" class="mini-select"><option value="">Tous les modèles…</option>
-        ${[...new Set(TEMPLATES.map((t) => t.cat))].map((cat) => `<optgroup label="${cat}">${TEMPLATES.filter((t) => t.cat === cat).map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}
+        ${[...new Set(templates.map((t) => t.cat))].map((cat) => `<optgroup label="${cat}">${templates.filter((t) => t.cat === cat).map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}
         ${custom.length ? `<optgroup label="Mes modèles">${custom.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</optgroup>` : ''}</select></div>
-        <div class="tpl-strip">${TEMPLATES.map((t) => `<button class="tpl-mini" data-tpl="${esc(t.name)}" title="${esc(t.name)}"><img alt="" src="${templateThumb(t.name)}" /></button>`).join('')}</div>`;
+        <div class="tpl-strip">${templates.map((t) => `<button class="tpl-mini" data-tpl="${esc(t.name)}" title="${esc(t.name)}"><img alt="" src="${templateThumb(t.name)}" /></button>`).join('')}</div>`;
     }
     case 'textToggles':
       return `<div class="ctl"><div class="toggles">
@@ -619,7 +620,7 @@ export function renderProps() {
   const applyTemplate = (name) => {
     if (!name || !PRESETS[name]) return;
     checkpoint();
-    const keep = c.words ? { mode: c.style.mode } : {};
+    const keep = c.words && !c.caption ? { mode: c.style.mode } : {};
     c.style = { ...DEFAULT_STYLE, ...keep, ...JSON.parse(JSON.stringify(PRESETS[name])) };
     emit();
     toast(`Modèle « ${name} » appliqué`);
