@@ -1,5 +1,5 @@
 // Panneau « Modèles » : galerie animée des modèles de montage, choix des médias, création.
-import { state, importFiles, importNative, projectDuration } from './state.js';
+import { state, importFiles, importNative, montageStart } from './state.js';
 import { MONTAGES, MONTAGE_CATS, layersOf, drawMontage, applyMontage, aspectRatio } from './montages.js';
 import { hasNativeImport, nativePick, haptic } from './native.js';
 import { toast } from './ui.js';
@@ -168,13 +168,13 @@ async function apply() {
   renderPick();
   const m = current;
   try {
-    const at = state.clips.length ? projectDuration() : 0;
+    const at = montageStart();
     await applyMontage(m, chosen, at);
     hooks.seek(at);
     const empty = chosen.filter((x) => !x).length;
     toast(empty
       ? `Modèle « ${m.name} » ajouté. Touche un emplacement numéroté puis « Remplacer le média ».`
-      : `Modèle « ${m.name} » ajouté${at > 0 ? ' à la fin du montage' : ''}.`);
+      : `Modèle « ${m.name} » ajouté${at > 0 ? ' après le dernier plan' : ''}.`);
     closeDetail();
     if (hooks.isPhone()) hooks.closeSheet();
   } catch (err) {

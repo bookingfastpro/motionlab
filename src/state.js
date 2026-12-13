@@ -45,6 +45,13 @@ export const isActive = (c, t) => t >= c.start && t < clipEnd(c);
 export const trackOf = (id) => state.tracks.find((t) => t.id === id);
 export const selectedClip = () => state.clips.find((c) => c.id === state.selectedId) || null;
 export const projectDuration = () => state.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+// Les musiques, les sons détachés et les titres peuvent dépasser la dernière image.
+export function montageStart() {
+  return state.clips.reduce((end, clip) => {
+    const type = clipType(clip);
+    return type === 'video' || type === 'image' ? Math.max(end, clipEnd(clip)) : end;
+  }, 0);
+}
 export const kindFor = (mediaType) => (mediaType === 'audio' ? 'audio' : 'video');
 
 // ---------- historique ----------
