@@ -1,6 +1,8 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
-import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame } from './native.js';
+import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame, livePreview } from './native.js';
+import { livePlan } from './liveplan.js';
+import { liveClock } from './liveclock.js';
 import { scrubQueue } from './scrub.js';
 import { sequenceCache } from './sequence.js';
 import { previewWindows, windowPlan, nearby } from './previewwindows.js';
@@ -27,7 +29,16 @@ const tickListeners = new Set();
 let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), dans l'ordre de dessin
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
+const monitorIOS = liveClock(livePreview, () => {
+  const { x,y,width,height } = canvas.getBoundingClientRect();
+  return { x,y,width,height,viewport:window.innerWidth };
+});
+function closeLive() {
+  monitorIOS.close();
+  if (hasNativeImport) document.body.classList.remove('native-monitor');
+}
 export const setExporting = (v) => {
+  if (v) closeLive();
   if (v) { awaitingPreview = null; stopSequence(); clearWindows(); }
   if (!v && exporting) releaseLayers();
   exporting = v;
@@ -98,6 +109,7 @@ function ensureLayer() {
     }
     // position exacte (au sous-pixel près) du canvas : offsetLeft/offsetWidth sont arrondis, ce qui décalait la couche
     const pr = canvas.parentElement.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+    monitorIOS.layout();
     Object.assign(videoLayer.style, { left: `${cr.left - pr.left}px`, top: `${cr.top - pr.top}px`, width: `${cr.width}px`, height: `${cr.height}px` });
     requestDraw();
   };
@@ -290,6 +302,7 @@ function connect(e) {
 /** Volume d'écoute de l'aperçu, de 0 à 1,5 : agit seulement sur les haut-parleurs, jamais sur l'export. */
 export function setPreviewVolume(v) {
   previewVol = Math.max(0, Math.min(1.5, v));
+  monitorIOS.volume(previewVol);
   if (single) single.el.muted = previewVol < 0.02 || !single.entry.plan.request.audio.length;
   if (monitor) monitor.gain.setTargetAtTime(previewVol, audioCtx.currentTime, 0.02);
 }
@@ -563,7 +576,7 @@ function continuousCut(left, right) {
 
 function sync(explicitSeek = false) {
   solo = null;
-  if (single || awaitingPreview) return;
+  if (single || awaitingPreview || monitorIOS.session) return;
   const t = state.time;
   // Sur une piste découpée en petits plans, réserver un seul décodeur d'avance.
   const next = new Map();
@@ -1121,9 +1134,25 @@ function moveWindow(rebuild = false) {
   return entryAt(state.time);
 }
 
-function prepareSequence() {
+function prepareSequence(forceWeb = false) {
   if (!hasNativeImport || exporting || precise) return;
   clearTimeout(idleSeek);
+  if (!forceWeb) {
+    closeLive();
+    const plan = livePlan(state, ...canvasSize(state.aspect, 360));
+    if (plan) {
+      stopSequence();
+      clearWindows();
+      awaitingPreview = null;
+      if (state.playing) {
+        solo = null;
+        boxes = [];
+        for (const id of [...els.keys()]) dispose(id);
+        monitorIOS.open(plan, state.time, previewVol);
+      }
+      return;
+    }
+  }
   windows = previewWindows(state);
   return moveWindow(true);
 }
@@ -1245,7 +1274,8 @@ function showPrep(t) {
     const x = mediaOf(c);
     if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
   }
-  const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
+  const text = monitorIOS.session?.note && !monitorIOS.session.ready ? 'Préparation de la lecture…' :
+    m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
     awaitingPreview ? (awaitingPreview.entry.plan.tiles ? 'Préparation du modèle avant lecture…' : 'Préparation de la lecture…') :
     !state.playing && cache.current?.plan.tiles && cache.current.status === 'préparation' ? 'Optimisation du modèle…' :
     !state.playing && cache.current?.status === 'préparation' ? 'Optimisation de la lecture…' : '';
@@ -1266,7 +1296,7 @@ function showPrep(t) {
 let compositeAbove = false;
 export function draw() {
   solo = null;
-  if (!ctx2d || awaitingPreview) return;
+  if (!ctx2d || awaitingPreview || monitorIOS.session) return;
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
   if (single) return drawSequence(single, W, H);
@@ -1334,6 +1364,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  closeLive();
   releaseLayers();
   if (state.playing) pause();
   clearWindows();
@@ -1387,6 +1418,9 @@ function mediaClock(t) {
 let loopFps = 0, lastLoopAt = 0;
 /** État des lecteurs, pour le diagnostic affichable sur l'iPhone (5 appuis sur le minuteur). */
 export function debugState() {
+  const live = monitorIOS.session, metrics = monitorIOS.diagnostics;
+  if (live) return { playing:state.playing, fps:Math.round(loopFps), canvas:`${canvas.width}x${canvas.height}`,
+    time:+state.time.toFixed(2), audio:'AVFoundation', mode:live.plan.layers.length ? 'AVPlayer + Core Image' : 'AVPlayer audio', players:1, els:[], metrics };
   const list = [];
   for (const [id, e] of els) {
     const c = state.clips.find((x) => x.id === id);
@@ -1404,7 +1438,7 @@ export function debugState() {
     });
   }
   const mode = solo ? 'audio seul' : single ? (single.entry.file.composed ? 'modèle préparé' : single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
-  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode, sequence: entryAt(state.time)?.status, players: single ? 1 : els.size, els: list };
+  return { metrics, playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode, sequence: entryAt(state.time)?.status, players: single ? 1 : els.size, els: list };
 }
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
@@ -1489,8 +1523,60 @@ function advanceSolo(now) {
   return true;
 }
 
+function tickLive(now) {
+  const run = monitorIOS.session;
+  const sample = monitorIOS.tick(state.time);
+  if (sample.fallback) {
+    closeLive();
+    playStartT = state.time;
+    playStartPerf = now;
+    const entry = prepareSequence(true);
+    if (!waitForPreview(entry,now)) { startSequence(entry); sync(true); }
+    showPrep(state.time);
+    return false;
+  }
+  if (sample.waiting) {
+    if (!run.note && now-run.began > 300) { run.note = true; showPrep(state.time); }
+    raf = requestAnimationFrame(loop);
+    return true;
+  }
+  if (lastLoopAt) loopFps = loopFps * 0.9 + 100 / Math.max(1,now-lastLoopAt);
+  lastLoopAt = now;
+  state.time = sample.time;
+  if (sample.end || (stopAt != null && state.time >= stopAt)) {
+    state.time = Math.min(state.time,stopAt ?? run.plan.length);
+    pause();
+    tickListeners.forEach(fn => fn(true));
+    return true;
+  }
+  if (!run.shown) {
+    run.shown = true;
+    document.body.classList.toggle('native-monitor',!!run.plan.layers.length);
+    showPrep(state.time);
+    monitorIOS.layout();
+  }
+  // Seuls les titres éditables restent sur le canvas.
+  const frame = Math.floor(state.time*30);
+  if (run.frame !== frame) {
+    const titles = run.plan.titles.filter(c => isActive(c,state.time));
+    const visible = run.plan.layers.some(l => isActive(l.clip,state.time));
+    if (run.dirty !== false || titles.length || visible !== run.visible) {
+      if (visible) ctx2d.clearRect(0,0,canvas.width,canvas.height);
+      else { ctx2d.fillStyle = state.background; ctx2d.fillRect(0,0,canvas.width,canvas.height); }
+      for (const title of titles) drawClip(title,state.time);
+    }
+    run.visible = visible;
+    run.dirty = !!titles.length;
+    run.frame = frame;
+  }
+  tickListeners.forEach(fn => fn(false));
+  raf = requestAnimationFrame(loop);
+  return true;
+}
+
 function loop() {
   if (!state.playing) return;
+  if (monitorIOS.session && tickLive(performance.now())) return;
   const end = projectDuration();
   const now = performance.now();
   if (awaitingPreview) {
@@ -1602,7 +1688,7 @@ export function play() {
   const entry = prepareSequence();
   const waiting = waitForPreview(entry, playStartPerf);
   if (!waiting) startSequence(entry);
-  if (!waiting && lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(single ? 360 : Math.min(playShort, baseShort)); }
+  if (!waiting && lightPreview() && !monitorIOS.session) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(single ? 360 : Math.min(playShort, baseShort)); }
   showPrep(state.time);
   if (!waiting) sync();
   if (isIOS && !exporting) tickListeners.forEach((fn) => fn(false));
@@ -1614,6 +1700,7 @@ export function pause() {
   stopAt = null;
   if (!state.playing) return;
   state.playing = false;
+  closeLive();
   releaseStandby();
   awaitingPreview = null;
   lastLoopAt = 0;

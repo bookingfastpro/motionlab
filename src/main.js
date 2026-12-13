@@ -22,7 +22,7 @@ import { renderGallery, repaintGallery, setOnPick } from './textgallery.js';
 import { renderFilters, refreshFilters } from './filtergallery.js';
 import { icon, toast } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
-import { initNative, haptic, hasNativeImport, nativePick, nativeFiles, nativeProxy, nativeExtractAudio, mediaFilePath } from './native.js';
+import { initNative, isIOS, haptic, hasNativeImport, nativePick, nativeFiles, nativeProxy, nativeExtractAudio, mediaFilePath } from './native.js';
 import { onLayoutChange, placeGutters } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -413,6 +413,11 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
       const version = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
       const lines = [`version ${version}`, `lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas} ${d.mode}  t=${d.time}  son:${d.audio}  lecteurs:${d.players}`];
       if (d.sequence) lines.push('Aperçu continu : ' + d.sequence);
+      if (d.metrics) {
+        const { latency, stalls, drops, reason } = d.metrics;
+        lines.push(`AVPlayer · démarrage ${latency ?? '…'} ms · attentes ${stalls} · pertes signalées ${drops}`);
+        if (reason) lines.push('Retour au lecteur web · ' + reason);
+      }
       for (const e of d.els) {
         lines.push(`${e.active ? '▶' : '·'} ${e.name} [${e.kind}] prêt:${e.ready} réseau:${e.net} ${e.paused ? 'pause' : 'lit'} t=${e.t} l=${e.w} err:${e.err ?? '-'} copie:${e.proxy} son:${e.sound} ${e.view}`);
         if (e.msg) lines.push(`   erreur iOS : ${e.msg}`);
@@ -740,6 +745,7 @@ onChange((what, detail) => {
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
   if (what === 'transport' && !state.playing) refreshIfKeyed();
+  if (what === 'transport' && !state.playing && isIOS) timeline.updatePlayhead();
   if (what === 'proxy') {
     const id = CSS.escape(detail.id);
     const badge = document.querySelector(`[data-opt="${id}"]`);
@@ -763,7 +769,7 @@ onChange((what, detail) => {
   if (libKey !== lastLibKey) renderLibrary();
   if (what !== 'transport') {
     if (what === 'remove' && state.playing) player.seek(state.time);
-    else player.refreshPreview(720);
+    else if (!(what === 'selection' && state.playing && hasNativeImport)) player.refreshPreview(720);
     timeline.render();
     if (what === 'remove' && state.time === 0) timeline.updatePlayhead(true);
     renderProps();

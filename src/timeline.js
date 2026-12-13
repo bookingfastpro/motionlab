@@ -33,6 +33,7 @@ export const isCentered = () => isIOS || !!coarse?.matches || !!compact?.matches
 let centerLine = null;
 let pad = 0;           // marge avant 0 s et après la fin : permet de centrer n'importe quel instant
 let appScroll = -1;    // dernière position imposée par l'app (lecture), à ne pas confondre avec le doigt
+let glide = false;
 let pinchActive = false;
 let touching = false;  // un doigt fait défiler la timeline
 let liftedId = null;   // clip soulevé par un appui long (garde son effet visuel pendant le déplacement)
@@ -110,6 +111,7 @@ function updateRuler() {
 }
 
 export function render() {
+  if (glide) { glide = false; contentEl.style.transform = ''; }
   const pps = state.pps;
   const centered = isCentered();
   pad = centered ? Math.round(scrollEl.clientWidth / 2) : 0;
@@ -254,6 +256,23 @@ function escapeHtml(s) {
 export function updatePlayhead(follow = false) {
   if (!playheadEl) return;
   const x = state.time * state.pps;
+  // Pendant la lecture, déplacer la piste sur le compositeur, au sous-pixel.
+  // Recaler le scroll réel par petites sections pour garder la règle à jour.
+  if (isIOS && state.playing && isCentered() && !pinchActive) {
+    if (!glide || Math.abs(appScroll-x) > 64) {
+      scrollEl.scrollLeft = Math.round(x);
+      appScroll = scrollEl.scrollLeft;
+      glide = true;
+    }
+    contentEl.style.transform = `translate3d(${appScroll-x}px,0,0)`;
+    return;
+  }
+  if (glide) {
+    glide = false;
+    contentEl.style.transform = '';
+    scrollEl.scrollLeft = Math.round(x);
+    appScroll = scrollEl.scrollLeft;
+  }
   if (isCentered()) {
     // la ligne reste au centre : c'est la timeline qui se déplace
     if (!touching || (isIOS && state.playing)) {
@@ -459,7 +478,10 @@ function bindPan() {
     if (!g.moved) {
       g.moved = true;
       clearTimeout(g.timer);
-      if (state.playing) player.pause();
+      if (state.playing) {
+        player.pause();
+        if (isIOS) g.sl = scrollEl.scrollLeft;
+      }
       // Sur un rush, même sélectionné, un glissement court sert à placer le curseur.
       if (!g.rush && g.clipEl && g.clipEl.dataset.id === state.selectedId) {
         g.dragging = true;

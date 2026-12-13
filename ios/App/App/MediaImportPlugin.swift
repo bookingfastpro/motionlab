@@ -17,6 +17,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     public let identifier = "MediaImportPlugin"
     public let jsName = "MediaImport"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "openPreview", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "controlPreview", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
@@ -27,6 +29,28 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         CAPPluginMethod(name: "cancelExport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "extractAudio", returnType: CAPPluginReturnPromise)
     ]
+
+    private let monitor = LiveMonitor()
+    @objc func openPreview(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let id = call.getString("id"), let plan = call.getObject("plan"),
+                  let box = call.getObject("box"), let web = self.bridge?.webView,
+                  let dir = try? self.mediaDir() else { call.reject("Aperçu indisponible"); return }
+            self.monitor.open(id, plan, dir, web, call.getDouble("start") ?? 0, box,
+                              Float(call.getDouble("volume") ?? 1)) { [weak self] event in
+                self?.notifyListeners("previewClock", data: event)
+            }
+            call.resolve()
+        }
+    }
+
+    @objc func controlPreview(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.monitor.control(call.getString("id") ?? "", call.getString("action") ?? "",
+                                 call.getObject("box"), call.getDouble("volume").map { Float($0) })
+            call.resolve()
+        }
+    }
 
     private var pickCall: CAPPluginCall?
     private var fileCall: CAPPluginCall?

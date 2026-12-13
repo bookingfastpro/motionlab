@@ -1004,6 +1004,10 @@ body.tl-centered .ruler { cursor: grab; }
 #videoLayer { position: absolute; z-index: 0; overflow: hidden; border-radius: 8px; pointer-events: none; background: transparent; }
 #videoLayer video { position: absolute; object-fit: fill; pointer-events: none; transform-origin: 50% 50%; }
 body.direct-video #canvas { background: transparent; z-index: 1; }
+/* L'AVPlayerLayer est sous WebKit. Les titres, gestes et panneaux restent au-dessus. */
+body.native-monitor, body.native-monitor .viewer, body.native-monitor .stage { background: transparent; }
+body.native-monitor #videoLayer { visibility: hidden; }
+body.native-monitor .transport { background: var(--g800); }
 body.is-empty #videoLayer { visibility: hidden; }
 
 /* préparation de la copie de montage (app iOS) */

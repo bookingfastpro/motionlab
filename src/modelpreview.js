@@ -17,7 +17,7 @@ export function modelPose(c, t, W, H, w, h) {
     g.x-cx, g.y-cy, g.dw, g.dh].map(n => Math.round(n * 10000) / 10000);
 }
 
-async function bitmap(url) {
+export async function bitmap(url) {
   const img = new Image();
   img.src = url;
   await img.decode();

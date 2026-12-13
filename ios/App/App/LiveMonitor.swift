@@ -1,0 +1,410 @@
+import AVFoundation
+import Capacitor
+import CoreImage
+import Metal
+import UIKit
+import WebKit
+
+private let badPreview = NSError(domain: "MotionLab.Preview", code: 1)
+private func stamp(_ t: Double) -> CMTime { CMTime(seconds: t, preferredTimescale: 60000) }
+private func num(_ c: JSObject, _ key: String) -> Double { (c[key] as? NSNumber)?.doubleValue ?? 0 }
+private func ink(_ value: String, _ alpha: CGFloat = 1) -> CIColor {
+    let rgb = UInt32(value.dropFirst(), radix: 16) ?? 0
+    return CIColor(red: CGFloat(rgb >> 16)/255, green: CGFloat((rgb >> 8)&255)/255,
+                   blue: CGFloat(rgb&255)/255, alpha: alpha)
+}
+
+private struct Visual {
+    let id: CMPersistentTrackID
+    let orientation: CGAffineTransform
+    let image: CIImage?
+    let poses: [[CGFloat]]
+    let start, end, overlap: Double
+    let transition: String
+    let style: JSObject
+
+    init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform) throws {
+        guard let frames = c["poses"] as? [[NSNumber]], !frames.isEmpty else { throw badPreview }
+        poses = frames.map { $0.map { CGFloat($0.doubleValue) } }
+        start = num(c,"start")
+        end = num(c,"end")
+        overlap = num(c,"overlap")
+        transition = c["transition"] as? String ?? ""
+        id = track
+        orientation = transform
+        style = c
+        if let text = c["data"] as? String {
+            guard let data = Data(base64Encoded: text), let pic = CIImage(data: data) else { throw badPreview }
+            image = pic
+        } else { image = nil }
+    }
+
+    func draw(_ input: CIImage, _ t: Double, _ height: CGFloat) -> CIImage? {
+        let p = poses[min(poses.count-1, max(0,Int((t-start)*30+0.0001)))]
+        guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
+        // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
+        var pic = input.transformed(by: orientation)
+        let box = pic.extent
+        let rect = CGRect(x:p[6], y:-p[7]-p[9], width:p[8], height:p[9])
+        pic = pic.transformed(by: CGAffineTransform(translationX:p[11], y:-p[12]-p[14])
+            .scaledBy(x:p[13]/box.width, y:p[14]/box.height).translatedBy(x:-box.minX, y:-box.minY))
+        let br = num(style,"brightness"), sat = num(style,"saturation"), contrast = num(style,"contrast")
+        if br != 0 { pic = pic.applyingFilter("CIExposureAdjust",parameters:["inputEV":log2(max(0.001,1+br/100))]) }
+        if sat != 0 || contrast != 0 {
+            pic = pic.applyingFilter("CIColorControls",parameters:["inputSaturation":max(0,1+sat/100),"inputContrast":max(0,1+contrast/100)])
+        }
+        if num(style,"hue") != 0 { pic = pic.applyingFilter("CIHueAdjust",parameters:["inputAngle":-num(style,"hue")*Double.pi/100]) }
+        if num(style,"sepia") != 0 { pic = pic.applyingFilter("CISepiaTone",parameters:["inputIntensity":num(style,"sepia")/100]) }
+        if num(style,"blur") > 0 { pic = pic.clampedToExtent().applyingGaussianBlur(sigma:num(style,"blur")*0.72) }
+        let line = CGFloat(num(style,"line")), shadow = CGFloat(num(style,"shadow"))
+        func shape(_ color: CIColor, _ inset: CGFloat = 0) -> CIImage {
+            let r = rect.insetBy(dx:inset,dy:inset)
+            if p[10] <= 0.5 { return CIImage(color:color).cropped(to:r) }
+            return CIFilter(name:"CIRoundedRectangleGenerator",parameters:[
+                "inputExtent":CIVector(cgRect:r),"inputRadius":max(0,p[10]-inset),"inputColor":color
+            ])?.outputImage?.cropped(to:r) ?? CIImage(color:color).cropped(to:r)
+        }
+        pic = pic.cropped(to:rect)
+        if p[10] > 0.5 || line > 0 {
+            let mask = shape(.white, min(line,min(rect.width,rect.height)*0.45))
+            let base = line > 0 ? shape(ink(style["stroke"] as? String ?? "#ffffff")) : CIImage(color:ink("#000000",0)).cropped(to:rect)
+            pic = pic.applyingFilter("CIBlendWithAlphaMask", parameters:["inputMaskImage":mask,"inputBackgroundImage":base])
+        }
+        if shadow > 0 {
+            let glow = style["glow"] as? String ?? ""
+            let shade = shape(glow.isEmpty ? ink("#000000",0.55*shadow) : ink(glow))
+                .applyingGaussianBlur(sigma:9*shadow).transformed(by:CGAffineTransform(translationX:0,y:glow.isEmpty ? -6.48*shadow : 0))
+            pic = pic.composited(over:shade)
+        }
+        let matrix = CGAffineTransform(translationX:p[1],y:height-p[2]).rotated(by:-p[3]).scaledBy(x:p[4],y:p[5])
+        return opacity(pic.transformed(by:matrix),p[0])
+    }
+}
+
+private func opacity(_ image: CIImage, _ a: CGFloat) -> CIImage {
+    if a >= 1 { return image }
+    return image.applyingFilter("CIColorMatrix",parameters:["inputAVector":CIVector(x:0,y:0,z:0,w:max(0,a))])
+}
+
+private final class Slice: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
+    let timeRange: CMTimeRange
+    let layers: [Visual]
+    let background: CIColor
+    let enablePostProcessing = false
+    let containsTweening = true
+    let passthroughTrackID = kCMPersistentTrackID_Invalid
+    var requiredSourceTrackIDs: [NSValue]? { layers.filter { $0.image == nil }.map { NSNumber(value:$0.id) } }
+    init(_ range: CMTimeRange, _ layers: [Visual], _ background: CIColor) {
+        self.timeRange = range
+        self.layers = layers
+        self.background = background
+    }
+}
+
+// Un seul passage Core Image sur Metal, sans copie des pixels vers JavaScript.
+private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Sendable {
+    private let queue = DispatchQueue(label:"motionlab.render",qos:.userInteractive)
+    private let gpu: CIContext = {
+        if let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice:device,options:[.cacheIntermediates:false]) }
+        return CIContext(options:[.cacheIntermediates:false])
+    }()
+    private let lock = NSLock()
+    private var epoch = 0
+    private func generation(_ cancel: Bool = false) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        if cancel { epoch += 1 }
+        return epoch
+    }
+    var sourcePixelBufferAttributes: [String:any Sendable]? {
+        [kCVPixelBufferPixelFormatTypeKey as String:[kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,kCVPixelFormatType_32BGRA],
+         kCVPixelBufferMetalCompatibilityKey as String:true]
+    }
+    var requiredPixelBufferAttributesForRenderContext: [String:any Sendable] {
+        [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,kCVPixelBufferMetalCompatibilityKey as String:true]
+    }
+    func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
+    func cancelAllPendingVideoCompositionRequests() { _ = generation(true) }
+    func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        let token = generation()
+        queue.async { [self] in
+            autoreleasepool {
+                guard token == generation() else { request.finishCancelledRequest(); return }
+                guard let slice = request.videoCompositionInstruction as? Slice,
+                      let dst = request.renderContext.newPixelBuffer() else { request.finish(with:badPreview); return }
+                let t = request.compositionTime.seconds
+                let bounds = CGRect(origin:.zero,size:request.renderContext.size)
+                let bg = CIImage(color:slice.background).cropped(to:bounds)
+                var output = bg
+                for l in slice.layers {
+                    let source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) }
+                    guard let source = source else { continue }
+                    guard let image = l.draw(source,t,bounds.height) else { continue }
+                    if t < l.start && l.overlap > 0 {
+                        let p = CGFloat(max(0,min(1,1-(l.start-t)/l.overlap)))
+                        output = self.mix(output,image.composited(over:bg).cropped(to:bounds),l.transition,p,bounds)
+                    } else { output = image.composited(over:output) }
+                }
+                gpu.render(output.cropped(to:bounds),to:dst,bounds:bounds,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
+                request.finish(withComposedVideoFrame:dst)
+            }
+        }
+    }
+
+    private func mix(_ a: CIImage, _ b: CIImage, _ kind: String, _ p: CGFloat, _ r: CGRect) -> CIImage {
+        let q = p < 0.5 ? 4*p*p*p : 1-4*(1-p)*(1-p)*(1-p)
+        let w = r.width, h = r.height
+        func shift(_ img: CIImage,_ x: CGFloat,_ y: CGFloat) -> CIImage {
+            img.cropped(to:r).transformed(by:CGAffineTransform(translationX:x*w,y:y*h))
+        }
+        switch kind {
+        case "black","white":
+            let color: CIColor = kind == "black" ? .black : .white
+            let alpha = pow(1-abs(p*2-1),kind == "white" ? CGFloat(1.5) : CGFloat(1))
+            return opacity(CIImage(color:color).cropped(to:r),alpha).composited(over:p < 0.5 ? a : b)
+        case "slideLeft": return shift(b,1-q,0).composited(over:shift(a,-q,0))
+        case "slideRight": return shift(b,q-1,0).composited(over:shift(a,q,0))
+        case "slideUp": return shift(b,0,q-1).composited(over:shift(a,0,q))
+        case "slideDown": return shift(b,0,1-q).composited(over:shift(a,0,-q))
+        case "wipe": return b.cropped(to:CGRect(x:0,y:0,width:w*q,height:h)).composited(over:a)
+        case "circle":
+            let radius = hypot(w,h)*q/2
+            if radius < 0.1 { return a }
+            guard let mask = CIFilter(name:"CIRoundedRectangleGenerator",parameters:[
+                "inputExtent":CIVector(cgRect:CGRect(x:w/2-radius,y:h/2-radius,width:2*radius,height:2*radius)),
+                "inputRadius":radius,"inputColor":CIColor.white])?.outputImage else { return a }
+            return b.applyingFilter("CIBlendWithAlphaMask",parameters:["inputMaskImage":mask,"inputBackgroundImage":a])
+        case "zoom":
+            let scale = 0.6+0.4*q
+            let transform = CGAffineTransform(translationX:w/2,y:h/2).scaledBy(x:scale,y:scale).translatedBy(x:-w/2,y:-h/2)
+            return opacity(b.transformed(by:transform),q).composited(over:a)
+        case "blur": return (p < 0.5 ? a : b).cropped(to:r).clampedToExtent().applyingGaussianBlur(sigma:14*(1-abs(2*p-1)))
+        default: return opacity(b,q).composited(over:a)
+        }
+    }
+}
+
+private struct LiveComposition {
+    let composition = AVMutableComposition()
+    let video: AVMutableVideoComposition?
+    let audio = AVMutableAudioMix()
+    init(_ plan: JSObject, _ directory: URL, _ token: Progress) throws {
+        guard let visuals = plan["visual"] as? [JSObject], let sounds = plan["audio"] as? [JSObject],
+              let background = plan["background"] as? String else { throw badPreview }
+        let length = stamp(num(plan,"length"))
+        let comp = composition
+        var sources = [String:AVURLAsset]()
+        var lanes = [AVMutableCompositionTrack]()
+        var params = [CMPersistentTrackID:AVMutableAudioMixInputParameters]()
+        var layers = [Visual]()
+        var points = Set<Int64>([0,length.value])
+        func insert(_ c: JSObject, _ type: AVMediaType) throws -> (AVMutableCompositionTrack,CGAffineTransform) {
+            guard !token.isCancelled, let file = c["file"] as? String, file != ".", file != "..",
+                  !file.isEmpty, file == (file as NSString).lastPathComponent else { throw badPreview }
+            let asset = sources[file] ?? AVURLAsset(url:directory.appendingPathComponent(file),
+                options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+            sources[file] = asset
+            guard let src = asset.tracks(withMediaType:type).first else { throw badPreview }
+            let start = stamp(num(c,"start"))
+            let overlap = stamp(num(c,"overlap"))
+            let first = CMTimeSubtract(start,overlap)
+            let from = max(num(c,"from"),src.timeRange.start.seconds)
+            let to = min(num(c,"to"),CMTimeRangeGetEnd(src.timeRange).seconds)
+            guard to > from, first >= .zero, num(c,"speed") > 0 else { throw badPreview }
+            let track: AVMutableCompositionTrack
+            if let lane = lanes.first(where:{ $0.mediaType == type && CMTimeRangeGetEnd($0.timeRange) <= first }) {
+                track = lane
+            } else {
+                guard let lane = comp.addMutableTrack(withMediaType:type,preferredTrackID:kCMPersistentTrackID_Invalid) else { throw badPreview }
+                track = lane
+                lanes.append(lane)
+            }
+            if overlap > .zero {
+                // Maintenir la première image du rush entrant sans avancer sa bande son.
+                let frozen = CMTimeRange(start:stamp(from),duration:stamp(min(to-from,1.0/120)))
+                try track.insertTimeRange(frozen,of:src,at:first)
+                track.scaleTimeRange(CMTimeRange(start:first,duration:frozen.duration),toDuration:overlap)
+            }
+            let segment = CMTimeRange(start:stamp(from),duration:stamp(to-from))
+            try track.insertTimeRange(segment,of:src,at:start)
+            let target = CMTimeSubtract(stamp(num(c,"end")),start)
+            if segment.duration != target {
+                track.scaleTimeRange(CMTimeRange(start:start,duration:segment.duration),toDuration:target)
+            }
+            return (track,src.preferredTransform)
+        }
+
+        for c in visuals.sorted(by:{ num($0,"start")-num($0,"overlap") < num($1,"start")-num($1,"overlap") }) {
+            var id = kCMPersistentTrackID_Invalid
+            var transform = CGAffineTransform.identity
+            if c["data"] == nil {
+                let (track,orientation) = try insert(c,.video)
+                id = track.trackID
+                transform = orientation
+            }
+            let layer = try Visual(c,id,transform)
+            points.insert(stamp(layer.start-layer.overlap).value)
+            points.insert(stamp(layer.end).value)
+            layers.append(layer)
+        }
+        for c in sounds {
+            let (track,_) = try insert(c,.audio)
+            let input = params[track.trackID] ?? AVMutableAudioMixInputParameters(track:track)
+            let volume = Float(num(c,"volume"))
+            let fade = num(c,"fadeIn"), out = num(c,"fadeOut"), start = stamp(num(c,"start"))
+            if fade > 0 {
+                input.setVolumeRamp(fromStartVolume:0,toEndVolume:volume,timeRange:CMTimeRange(start:start,duration:stamp(fade)))
+            } else { input.setVolume(volume,at:start) }
+            if out > 0 {
+                input.setVolumeRamp(fromStartVolume:volume,toEndVolume:0,timeRange:CMTimeRange(start:stamp(num(c,"end")-out),duration:stamp(out)))
+            }
+            params[track.trackID] = input
+        }
+        audio.inputParameters = Array(params.values)
+        if comp.duration < length { comp.insertEmptyTimeRange(CMTimeRange(start:comp.duration,end:length)) }
+        if layers.isEmpty { video = nil; return }
+        let output = AVMutableVideoComposition()
+        output.customVideoCompositorClass = PreviewRenderer.self
+        output.frameDuration = CMTime(value:1,timescale:30)
+        output.renderSize = CGSize(width:num(plan,"width"),height:num(plan,"height"))
+        layers.sort { num($0.style,"z") == num($1.style,"z") ? $0.start < $1.start : num($0.style,"z") < num($1.style,"z") }
+        let cuts = points.sorted()
+        var slices = [Slice]()
+        for (lo,hi) in zip(cuts,cuts.dropFirst()) {
+            let mid = Double(lo+hi)/120000
+            let active = layers.filter { $0.start-$0.overlap <= mid && mid < $0.end }
+            let range = CMTimeRange(start:CMTime(value:lo,timescale:60000),duration:CMTime(value:hi-lo,timescale:60000))
+            slices.append(Slice(range,active,ink(background)))
+        }
+        output.instructions = slices
+        video = output
+    }
+}
+
+final class LiveMonitor {
+    private let queue = DispatchQueue(label:"motionlab.playback",qos:.userInitiated)
+    private var token: Progress?
+    private var session = ""
+    private var player: AVPlayer?
+    private var layer: AVPlayerLayer?
+    private var observer: Any?
+    private var finished: NSObjectProtocol?
+    private var status: NSKeyValueObservation?
+    private var report: ((JSObject)->Void)?
+    private var startTime = 0.0
+    private var position: JSObject = [:]
+    private var volume: Float = 1
+    private var stalls = 0
+    private var wasRunning = false
+    private var revealed = false
+    private var drops = 0, events = 0
+
+    func close() {
+        token?.cancel()
+        token = nil
+        status = nil
+        if let handle = observer { player?.removeTimeObserver(handle) }
+        if let handle = finished { NotificationCenter.default.removeObserver(handle) }
+        observer = nil
+        finished = nil
+        player?.pause()
+        layer?.removeFromSuperlayer()
+        player = nil
+        layer = nil
+        report = nil
+        session = ""
+    }
+
+    private func send(_ event: String) {
+        let moving = player?.timeControlStatus == .playing
+        if wasRunning && player?.timeControlStatus == .waitingToPlayAtSpecifiedRate { stalls += 1 }
+        wasRunning = moving
+        let now = player?.currentTime().seconds ?? startTime
+        if events % 24 == 0 { drops = player?.currentItem?.accessLog()?.events.last?.numberOfDroppedVideoFrames ?? 0 }
+        events += 1
+        report?(["id":session,"event":event,"time":now.isFinite ? now : startTime,
+                 "running":moving,"stalls":stalls,"drops":drops])
+    }
+
+    func control(_ id: String, _ action: String, _ box: JSObject?, _ level: Float?) {
+        guard id == session else { return }
+        if action == "stop" { close(); return }
+        if let level = level { volume = min(1,max(0,level)); player?.volume = volume }
+        if let box = box { position = box }
+        if let surface = layer, let host = surface.superlayer {
+            let k = host.bounds.width / max(1,num(position,"viewport"))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            surface.frame = CGRect(x:num(position,"x")*k,y:num(position,"y")*k,
+                                   width:num(position,"width")*k,height:num(position,"height")*k)
+            surface.cornerRadius = 8*k
+            CATransaction.commit()
+        }
+    }
+
+    func open(_ id: String, _ plan: JSObject, _ dir: URL, _ web: WKWebView,
+              _ start: Double, _ box: JSObject, _ level: Float, _ notify: @escaping (JSObject)->Void) {
+        close()
+        let job = Progress(totalUnitCount:1)
+        token = job
+        session = id
+        startTime = start
+        position = box
+        volume = min(1,max(0,level))
+        report = notify
+        stalls = 0
+        events = 0
+        wasRunning = false
+        revealed = false
+        queue.async { [weak self,weak web] in
+            let result = Result { try LiveComposition(plan,dir,job) }
+            DispatchQueue.main.async {
+                guard let self = self, self.token === job, !job.isCancelled else { return }
+                guard let web = web, case .success(let composition) = result else { self.send("error"); self.close(); return }
+                let item = AVPlayerItem(asset:composition.composition)
+                item.audioMix = composition.audio
+                item.videoComposition = composition.video
+                let av = AVPlayer(playerItem:item)
+                self.player = av
+                av.volume = self.volume
+                av.automaticallyWaitsToMinimizeStalling = false
+                if composition.video != nil {
+                    let screen = AVPlayerLayer(player:av)
+                    screen.videoGravity = .resize
+                    screen.masksToBounds = true
+                    screen.backgroundColor = UIColor.black.cgColor
+                    web.isOpaque = false
+                    web.backgroundColor = .clear
+                    web.superview?.backgroundColor = UIColor(red:23/255,green:22/255,blue:29/255,alpha:1)
+                    web.scrollView.backgroundColor = .clear
+                    web.layer.insertSublayer(screen,at:0)
+                    self.layer = screen
+                    self.control(id,"layout",nil,nil)
+                }
+                self.finished = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
+                    guard let self = self, self.token === job else { return }
+                    self.send("end")
+                }
+                self.status = item.observe(\.status,options:[.initial,.new]) { [weak self] item,_ in
+                    DispatchQueue.main.async {
+                        guard let self = self, self.token === job else { return }
+                        if item.status == .failed { self.send("error"); self.close(); return }
+                        guard item.status == .readyToPlay, self.observer == nil else { return }
+                        self.observer = av.addPeriodicTimeObserver(forInterval:CMTime(value:1,timescale:12),queue:.main) { [weak self] time in
+                            guard let self = self, self.token === job, time.seconds >= start-0.05 else { return }
+                            if !self.revealed && (self.layer?.isReadyForDisplay ?? true) {
+                                self.revealed = true
+                                self.send("ready")
+                            } else if self.revealed { self.send("tick") }
+                        }
+                        av.seek(to:stamp(start),toleranceBefore:.zero,toleranceAfter:.zero) { ok in
+                            DispatchQueue.main.async {
+                                guard self.token === job else { return }
+                                if ok { av.play() } else { self.send("error"); self.close() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

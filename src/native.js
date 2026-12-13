@@ -76,6 +76,11 @@ async function watchKeyboard() {
 // Module Swift de l'app (ios/App/App/MediaImportPlugin.swift) : sélecteur Photos sans conversion,
 // infos et vignette par AVFoundation, copie de travail 540p pour un aperçu fluide.
 const MediaImport = registerPlugin('MediaImport');
+export const livePreview = {
+  listen: fn => MediaImport.addListener('previewClock', fn),
+  open: options => MediaImport.openPreview(options),
+  control: options => MediaImport.controlPreview(options),
+};
 export const hasNativeImport = isNative && platform === 'ios';
 export const nativeFiles = (audioOnly = false) => MediaImport.pickFile({ audioOnly });
 export async function nativeScrubFrame(file, time) {
