@@ -21,6 +21,14 @@ globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const player = await import('../src/player.js');
 
+test('Aperçu natif à 540 pixels sur le petit côté, sans changer la résolution de sortie', () => {
+  assert.deepEqual(player.liveSize('9:16'), [540,960]);
+  assert.deepEqual(player.liveSize('16:9'), [960,540]);
+  assert.deepEqual(player.liveSize('1:1'), [540,540]);
+  assert.deepEqual(player.liveSize('4:5'), [540,676]);
+  assert.deepEqual(player.canvasSize('9:16',2160), [2160,3840]);
+});
+
 test('Le préroll du modèle reste muet et ne peut pas interrompre la reprise', async () => {
   for (const takeover of [false, true]) {
     let finish, pauses = 0;

@@ -19,11 +19,12 @@ private struct Visual {
     let orientation: CGAffineTransform
     let image: CIImage?
     let poses: [[CGFloat]]
-    let start, end, overlap: Double
+    let start, end, overlap, fps: Double
     let transition: String
     let style: JSObject
 
-    init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform) throws {
+    init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32) throws {
+        self.fps = Double(fps)
         guard let frames = c["poses"] as? [[NSNumber]], !frames.isEmpty else { throw badPreview }
         poses = frames.map { $0.map { CGFloat($0.doubleValue) } }
         start = num(c,"start")
@@ -39,8 +40,10 @@ private struct Visual {
         } else { image = nil }
     }
 
-    func draw(_ input: CIImage, _ t: Double, _ height: CGFloat) -> CIImage? {
-        let p = poses[min(poses.count-1, max(0,Int((t-start)*30+0.0001)))]
+    func draw(_ input: CIImage, _ t: Double, _ size: CGSize) -> CIImage? {
+        let height = size.height
+        let unit = min(size.width, height) / 1000
+        let p = poses[min(poses.count-1, max(0,Int((t-start)*fps+0.0001)))]
         guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
         // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
         var pic = input.transformed(by: orientation)
@@ -55,7 +58,7 @@ private struct Visual {
         }
         if num(style,"hue") != 0 { pic = pic.applyingFilter("CIHueAdjust",parameters:["inputAngle":-num(style,"hue")*Double.pi/100]) }
         if num(style,"sepia") != 0 { pic = pic.applyingFilter("CISepiaTone",parameters:["inputIntensity":num(style,"sepia")/100]) }
-        if num(style,"blur") > 0 { pic = pic.clampedToExtent().applyingGaussianBlur(sigma:num(style,"blur")*0.72) }
+        if num(style,"blur") > 0 { pic = pic.clampedToExtent().applyingGaussianBlur(sigma:CGFloat(num(style,"blur"))*2*unit) }
         let line = CGFloat(num(style,"line")), shadow = CGFloat(num(style,"shadow"))
         func shape(_ color: CIColor, _ inset: CGFloat = 0) -> CIImage {
             let r = rect.insetBy(dx:inset,dy:inset)
@@ -73,7 +76,7 @@ private struct Visual {
         if shadow > 0 {
             let glow = style["glow"] as? String ?? ""
             let shade = shape(glow.isEmpty ? ink("#000000",0.55*shadow) : ink(glow))
-                .applyingGaussianBlur(sigma:9*shadow).transformed(by:CGAffineTransform(translationX:0,y:glow.isEmpty ? -6.48*shadow : 0))
+                .applyingGaussianBlur(sigma:25*unit*shadow).transformed(by:CGAffineTransform(translationX:0,y:glow.isEmpty ? -18*unit*shadow : 0))
             pic = pic.composited(over:shade)
         }
         let matrix = CGAffineTransform(translationX:p[1],y:height-p[2]).rotated(by:-p[3]).scaledBy(x:p[4],y:p[5])
@@ -138,7 +141,7 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                 for l in slice.layers {
                     let source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) }
                     guard let source = source else { continue }
-                    guard let image = l.draw(source,t,bounds.height) else { continue }
+                    guard let image = l.draw(source,t,bounds.size) else { continue }
                     if t < l.start && l.overlap > 0 {
                         let p = CGFloat(max(0,min(1,1-(l.start-t)/l.overlap)))
                         output = self.mix(output,image.composited(over:bg).cropped(to:bounds),l.transition,p,bounds)
@@ -177,7 +180,9 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
             let scale = 0.6+0.4*q
             let transform = CGAffineTransform(translationX:w/2,y:h/2).scaledBy(x:scale,y:scale).translatedBy(x:-w/2,y:-h/2)
             return opacity(b.transformed(by:transform),q).composited(over:a)
-        case "blur": return (p < 0.5 ? a : b).cropped(to:r).clampedToExtent().applyingGaussianBlur(sigma:14*(1-abs(2*p-1)))
+        case "blur":
+            let radius = min(w,h) * (14.0 / 360.0) * (1-abs(2*p-1))
+            return (p < 0.5 ? a : b).cropped(to:r).clampedToExtent().applyingGaussianBlur(sigma:radius)
         default: return opacity(b,q).composited(over:a)
         }
     }
@@ -191,6 +196,7 @@ private struct LiveComposition {
         guard let visuals = plan["visual"] as? [JSObject], let sounds = plan["audio"] as? [JSObject],
               let background = plan["background"] as? String else { throw badPreview }
         let length = stamp(num(plan,"length"))
+        let fps: Int32 = num(plan,"fps") == 60 ? 60 : 30
         let comp = composition
         var sources = [String:AVURLAsset]()
         var lanes = [AVMutableCompositionTrack]()
@@ -241,7 +247,7 @@ private struct LiveComposition {
                 id = track.trackID
                 transform = orientation
             }
-            let layer = try Visual(c,id,transform)
+            let layer = try Visual(c,id,transform,fps)
             points.insert(stamp(layer.start-layer.overlap).value)
             points.insert(stamp(layer.end).value)
             layers.append(layer)
@@ -264,7 +270,7 @@ private struct LiveComposition {
         if layers.isEmpty { video = nil; return }
         let output = AVMutableVideoComposition()
         output.customVideoCompositorClass = PreviewRenderer.self
-        output.frameDuration = CMTime(value:1,timescale:30)
+        output.frameDuration = CMTime(value:1,timescale:fps)
         output.renderSize = CGSize(width:num(plan,"width"),height:num(plan,"height"))
         layers.sort { num($0.style,"z") == num($1.style,"z") ? $0.start < $1.start : num($0.style,"z") < num($1.style,"z") }
         let cuts = points.sorted()

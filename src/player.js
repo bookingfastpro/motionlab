@@ -1134,12 +1134,16 @@ function moveWindow(rebuild = false) {
   return entryAt(state.time);
 }
 
+// Les copies 16:9 ont déjà 960 px sur le grand côté. Conserver leurs détails
+// en lecture native sans alourdir les copies ni le lecteur web de secours.
+export const liveSize = aspect => canvasSize(aspect, 540);
+
 function prepareSequence(forceWeb = false) {
   if (!hasNativeImport || exporting || precise) return;
   clearTimeout(idleSeek);
   if (!forceWeb) {
     closeLive();
-    const plan = livePlan(state, ...canvasSize(state.aspect, 360));
+    const plan = livePlan(state, ...liveSize(state.aspect));
     if (plan) {
       stopSequence();
       clearWindows();
@@ -1204,7 +1208,7 @@ function startSequence(entry) {
 function drawSequence(run, W, H) {
   const { el, entry } = run;
   if (el.readyState < 2 || el.seeking) return;
-  const t = state.time, frame = Math.floor((t - run.offset) * 30);
+  const t = state.time, frame = Math.floor((t - run.offset) * entry.plan.request.fps);
   if (frame === run.frame && !poster && run.width === W && run.height === H) return;
   if (entry.plan.tiles) {
     if (entry.file.composed) {
@@ -1419,8 +1423,8 @@ let loopFps = 0, lastLoopAt = 0;
 /** État des lecteurs, pour le diagnostic affichable sur l'iPhone (5 appuis sur le minuteur). */
 export function debugState() {
   const live = monitorIOS.session, metrics = monitorIOS.diagnostics;
-  if (live) return { playing:state.playing, fps:Math.round(loopFps), canvas:`${canvas.width}x${canvas.height}`,
-    time:+state.time.toFixed(2), audio:'AVFoundation', mode:live.plan.layers.length ? 'AVPlayer + Core Image' : 'AVPlayer audio', players:1, els:[], metrics };
+  if (live) return { playing:state.playing, fps:Math.round(loopFps), canvas:`${live.plan.width}x${live.plan.height}`,
+    time:+state.time.toFixed(2), audio:'AVFoundation', mode:live.plan.layers.length ? `AVPlayer + Core Image (cible ${live.plan.fps} i/s)` : 'AVPlayer audio', players:1, els:[], metrics };
   const list = [];
   for (const [id, e] of els) {
     const c = state.clips.find((x) => x.id === id);
@@ -1556,7 +1560,7 @@ function tickLive(now) {
     monitorIOS.layout();
   }
   // Seuls les titres éditables restent sur le canvas.
-  const frame = Math.floor(state.time*30);
+  const frame = Math.floor(state.time*run.plan.fps);
   if (run.frame !== frame) {
     const titles = run.plan.titles.filter(c => isActive(c,state.time));
     const visible = run.plan.layers.some(l => isActive(l.clip,state.time));

@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// - `pick` : sélecteur Photos d'iOS, **sans conversion** (la vidéo HEVC 4K reste telle quelle, alors que le
 ///   sélecteur web la convertit, ce qui prend de longues secondes). Le fichier est copié dans l'app
 ///   (copie instantanée sur APFS), puis on lit sa durée, sa taille et une vignette avec AVFoundation.
-/// - `makeProxy` : copie de travail légère (720p, 30 i/s, H.264) pour un aperçu fluide. L'original sert à l'export.
+/// - `makeProxy` : copie de travail légère (jusqu'à 60 i/s, H.264). L'original sert à l'export.
 @objc(MediaImportPlugin)
 public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     public let identifier = "MediaImportPlugin"
@@ -332,13 +332,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let startAttempt = max(0, call.getInt("startAttempt") ?? 0)
         let force = call.getBool("force") ?? false
         let src = URL(fileURLWithPath: path)
-        let dest = src.deletingPathExtension().appendingPathExtension("proxy.mp4")
+        let fps = call.getInt("fps") == 60 ? 60 : 30
+        let dest = src.deletingPathExtension().appendingPathExtension(fps == 60 ? "proxy60.mp4" : "proxy.mp4")
         if force { try? FileManager.default.removeItem(at: dest) }
-        if FileManager.default.fileExists(atPath: dest.path) {
-            call.resolve(["path": dest.path, "url": webURL(dest), "skipped": false])
-            return
-        }
         proxyQueue.async {
+            func rate(_ url: URL) -> Int {
+                guard fps == 60 else { return 30 }
+                let actual = AVURLAsset(url: url).tracks(withMediaType: .video).first?.nominalFrameRate ?? 0
+                return actual >= 55 ? 60 : 30
+            }
+            if FileManager.default.fileExists(atPath: dest.path) {
+                call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "fps": rate(dest)])
+                return
+            }
             let asset = AVURLAsset(url: src)
             guard let track = asset.tracks(withMediaType: .video).first else {
                 call.resolve(["skipped": true])
@@ -346,19 +352,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             }
             let size = track.naturalSize.applying(track.preferredTransform)
             let longSide = max(abs(size.width), abs(size.height))
-            // déjà léger (720p, 30 i/s ou moins) : la vidéo d'origine suffit (sauf si l'app demande une copie)
-            if !force && longSide <= CGFloat(maxSide) && track.nominalFrameRate <= 31 {
+            // Une source déjà légère peut être lue directement.
+            if !force && longSide <= CGFloat(maxSide) && track.nominalFrameRate <= Float(fps) + 1 {
                 call.resolve(["skipped": true])
                 return
             }
             let preset = maxSide <= 960 ? AVAssetExportPreset960x540 : AVAssetExportPreset1280x720
             // Plusieurs tentatives : la 4K HDR de l'iPhone fait parfois échouer la première.
-            //  1) taille réduite + 30 i/s + couleurs converties en SDR (Rec. 709)
+            //  1) taille réduite + cadence d'aperçu + couleurs converties en SDR (Rec. 709)
             //  2) taille réduite, sans retouche d'image
             //  3) qualité moyenne (le plus tolérant)
             let sdr: AVMutableVideoComposition = {
                 let c = AVMutableVideoComposition(propertiesOf: asset)
-                c.frameDuration = CMTime(value: 1, timescale: 30)
+                c.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
                 c.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
                 c.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
                 c.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
@@ -374,7 +380,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             func attempt(_ n: Int) {
                 if n == 0 {
                     do {
-                        try self.fastProxy(asset: asset, track: track, dest: dest, maxSide: maxSide, srcPath: path)
+                        try self.fastProxy(asset: asset, track: track, dest: dest, maxSide: maxSide, srcPath: path, fps: fps)
                         call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": 1])
                     } catch {
                         errors.append("1: \(error.localizedDescription)")
@@ -403,7 +409,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                         do {
                             try? FileManager.default.removeItem(at: dest)
                             try FileManager.default.moveItem(at: tmp, to: dest)
-                            call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": n + 1])
+                            call.resolve(["path": dest.path, "url": self.webURL(dest), "skipped": false, "attempt": n + 1, "fps": rate(dest)])
                         } catch {
                             errors.append(error.localizedDescription)
                             attempt(n + 1)
@@ -424,11 +430,11 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         var errorDescription: String? { return message }
     }
 
-    /// Copie de montage : petite (960 px), 30 i/s, H.264 sans images B et avec une image clé toutes les 10 images.
+    /// Copie de montage : petite (960 px), H.264 sans images B et avec une image clé toutes les 10 images.
     /// Chaque position est donc atteinte presque instantanément quand on fait défiler la timeline, ce que les
     /// préréglages d'iOS (une image clé toutes les quelques secondes) ne permettent pas.
     /// La vidéo est décodée directement à la petite taille et convertie en SDR ; le son est recopié en AAC.
-    private func fastProxy(asset: AVURLAsset, track: AVAssetTrack, dest: URL, maxSide: Int, srcPath: String) throws {
+    private func fastProxy(asset: AVURLAsset, track: AVAssetTrack, dest: URL, maxSide: Int, srcPath: String, fps: Int) throws {
         let tmp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp.mp4")
         defer { try? FileManager.default.removeItem(at: tmp) }
         let reader = try AVAssetReader(asset: asset)
@@ -455,7 +461,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         guard reader.canAdd(vOut) else { throw ProxyError(message: "lecture de l'image impossible") }
         reader.add(vOut)
 
-        let bitrate = max(900_000, Int(Double(w * h) * 6.5))
+        let bitrate = max(900_000, Int(Double(w * h) * (fps == 60 ? 9.75 : 6.5)))
         let vSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: w,
@@ -465,7 +471,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 AVVideoAverageBitRateKey: bitrate,
                 AVVideoMaxKeyFrameIntervalKey: 10,
                 AVVideoAllowFrameReorderingKey: false,
-                AVVideoExpectedSourceFrameRateKey: 30,
+                AVVideoExpectedSourceFrameRateKey: fps,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
             ] as [String: Any]
         ]
@@ -526,7 +532,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
 
         let total = max(0.1, CMTimeGetSeconds(asset.duration))
         let group = DispatchGroup()
-        let frame = 1.0 / 30.0
+        let frame = 1.0 / Double(fps)
+        let downsample = track.nominalFrameRate > Float(fps) + 1 || track.nominalFrameRate <= 0
         var nextKeep = -1.0
         var lastNote = Date.distantPast
         var vDone = false
@@ -543,8 +550,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 }
                 let t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
                 if !t.isFinite { continue }
-                // 30 images par seconde au plus : une image sur deux d'une source à 60 i/s est sautée
-                if t + 0.002 < nextKeep { continue }
+                // Conserver tous les horodatages à 59,94 et 60 i/s. Limiter les sources 120/240.
+                if downsample && t + 0.002 < nextKeep { continue }
                 nextKeep = (nextKeep < 0 || t - nextKeep > frame) ? t + frame : nextKeep + frame
                 if !vIn.append(sample) {
                     vDone = true

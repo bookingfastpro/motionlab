@@ -16,6 +16,22 @@ const project = () => {
 const plan = p => livePlan(p,360,640);
 const payload = p => livePayload(plan(p),new AbortController().signal);
 
+test('Un montage mixte 30 et 59,94 conserve sa durée et calcule les animations à 60 i/s', async () => {
+  const p = project();
+  p.media[0].fps = 30;
+  assert.equal(plan(p).fps,30);
+  p.media.push({...p.media[0],id:'fast',fps:59.94,proxyFile:'fast.proxy60.mp4'});
+  assert.equal(plan(p).fps,30);
+  Object.assign(p.clips[1],{mediaId:'fast',animLoop:{type:'pulse'}});
+  const data = await payload(p);
+  assert.equal(data.fps,60);
+  assert.equal(data.visual[1].poses.length,120);
+  assert.equal(data.visual[1].end,4);
+  assert.equal(data.audio.find(a=>a.file==='song.mp3').to,20);
+  p.media.at(-1).proxyFps = 30;
+  assert.equal(plan(p).fps,30);
+});
+
 test('Une seule composition garde le MP3 au-delà des images et préserve le point de coupe', async () => {
   const p = project();
   const data = await payload(p);

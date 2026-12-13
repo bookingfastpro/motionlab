@@ -1,4 +1,5 @@
 import { exportPlan } from './exportPlan.js';
+import { previewRate } from './previewrate.js';
 
 const endOf = c => c.start + (c.out - c.in) / c.speed;
 function previewFile(m) {
@@ -46,8 +47,9 @@ export function previewPlans(state, width, height) {
     }
   }
   const side = slots.length <= 2 ? 448 : 352;
+  const fps = previewRate(slots, sources);
   const request = { preview: true, tiled: true, video, audio, width: side * Math.min(2, slots.length),
-    height: side * Math.ceil(slots.length / 2), fps: 30, bitrate: 3000000, background: '#000000' };
+    height: side * Math.ceil(slots.length / 2), fps, bitrate: fps === 60 ? 4500000 : 3000000, background: '#000000' };
   const order = c => tracks.findIndex(t => t.id === c.track);
   const visual = layers.filter(c => !sound(c)).sort((a,b) => order(b) - order(a) || a.start - b.start);
   const tiles = new Map(slots.map((c,i) => [c.id, { x: i % 2 * side, y: Math.floor(i / 2) * side,
@@ -66,8 +68,9 @@ export function sequencePlan({ clips, tracks, media, background }, width, height
   const videos = clips.filter(c => !c.audioOnly && sources.get(c.mediaId)?.type === 'video')
     .sort((a, b) => a.start - b.start);
   // Borner les images de raccord décodées et le travail en arrière-plan.
+  const fps = previewRate(videos, sources);
   if (!videos.length || videos.length > 24 ||
-      videos.some(c => c.track !== videos[0].track || (c.out - c.in) / c.speed < 1 / 30)) return null;
+      videos.some(c => c.track !== videos[0].track || (c.out - c.in) / c.speed < 1 / fps)) return null;
   const last = videos.at(-1);
   const end = last.start + (last.out - last.in) / last.speed;
   if (end > 90) return null;
@@ -95,7 +98,7 @@ export function sequencePlan({ clips, tracks, media, background }, width, height
     }),
   });
   if (!plan || plan.mix) return null;
-  const request = { ...plan, width, height, fps: 30, bitrate: 1800000, preview: true };
+  const request = { ...plan, width, height, fps, bitrate: fps === 60 ? 2700000 : 1800000, preview: true };
   return { request, key: JSON.stringify(request), videos, titles, end };
 }
 

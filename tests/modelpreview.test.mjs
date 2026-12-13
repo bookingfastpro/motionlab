@@ -22,6 +22,10 @@ test('Un calque par vidéo, textes indépendants, repli si un effet exige le can
   const scene = await render();
   assert.equal(scene.layers.length, 1);
   assert.equal(scene.layers[0].poses.length, 120);
+  plan.request = { fps: 60 };
+  const fast = await render();
+  assert.equal(fast.layers[0].poses.length, 240);
+  assert.deepEqual(fast.layers[0].poses[90], scene.layers[0].poses[45]);
   assert.deepEqual(scene.layers[0].crop, [448,0,448]);
   plan.visual = [title, clip];
   assert.equal(await render(), null);

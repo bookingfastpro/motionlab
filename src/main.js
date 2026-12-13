@@ -758,6 +758,8 @@ onChange((what, detail) => {
   }
   if (what === 'previewReady') {
     renderLibrary();
+    // La lecture en cours conserve son fichier. La suivante prendra la nouvelle copie.
+    if (detail?.upgrade && state.playing) return;
     timeline.render();
     player.refreshPreview();
     return;

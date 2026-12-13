@@ -1,5 +1,6 @@
 import { bitmap, modelPose } from './modelpreview.js';
 import { needsPixels, lookOf } from './effects.js';
+import { previewRate } from './previewrate.js';
 
 const transitions = new Set(['fade','slideLeft','slideRight','slideUp','slideDown','white','black','wipe','zoom','blur','circle']);
 const end = c => c.start + (c.out - c.in) / c.speed;
@@ -9,6 +10,7 @@ const animated = c => c.frame || c.keys?.length || [c.animIn,c.animOut,c.animLoo
 // Décision synchrone, avant tout décodage. Ne jamais ignorer un effet non pris en charge.
 export function livePlan(state, width, height) {
   const sources = new Map(state.media.map(m => [m.id,m]));
+  const fps = previewRate(state.clips, sources);
   const z = new Map(state.tracks.map((t,i) => [t.id, -i]));
   const layers = [], audio = [], titles = [];
   let length = 0, samples = 0;
@@ -38,8 +40,8 @@ export function livePlan(state, width, height) {
     if (c.stab || c.removeBg || needsPixels(c) || (c.mask && c.mask !== 'none') ||
         c.bgFill === 'blur' || (c.blend && c.blend !== 'source-over') ||
         !(m.width && m.height) || (image && !m.url)) return null;
-    const count = animated(c) ? Math.ceil(duration(c)*30) : 1;
-    if ((samples += count) > 12000) return null;
+    const count = animated(c) ? Math.ceil(duration(c)*fps) : 1;
+    if ((samples += count) > 400*fps) return null;
     const { brightness, contrast, saturation, hue, sepia, blur } = lookOf(c);
     const item = { ...part, z:z.get(c.track), brightness, contrast, saturation, hue, sepia, blur,
       line:(c.frame?.bw || 0)*Math.min(width,height)/1000, stroke:c.frame?.bc || '#ffffff',
@@ -58,7 +60,7 @@ export function livePlan(state, width, height) {
   }
   titles.sort((a,b)=>z.get(a.track)-z.get(b.track));
   layers.sort((a,b)=>a.item.z-b.item.z || a.item.start-b.item.start);
-  return { width, height, layers, titles, audio, length, background:state.background };
+  return { width, height, fps, layers, titles, audio, length, background:state.background };
 }
 
 export async function livePayload(plan, signal) {
@@ -68,7 +70,7 @@ export async function livePayload(plan, signal) {
     signal.throwIfAborted();
     const poses = [];
     for (let i=0; i<count; i++) {
-      poses.push(modelPose(clip, clip.start+i/30, base.width, base.height, media.width, media.height));
+      poses.push(modelPose(clip, clip.start+i/base.fps, base.width, base.height, media.width, media.height));
       if (i && i%300 === 0) {
         await new Promise(resolve => setTimeout(resolve,0));
         signal.throwIfAborted();

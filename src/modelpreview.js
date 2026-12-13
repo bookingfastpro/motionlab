@@ -32,6 +32,7 @@ export async function bitmap(url) {
 }
 
 export async function modelScene(plan, signal) {
+  const fps = plan.request?.fps || 30;
   const { visual, tiles, start, end, size: [width, height], images } = plan;
   const layers = [];
   let title = false;
@@ -43,8 +44,8 @@ export async function modelScene(plan, signal) {
     const tile = tiles.get(c.id);
     const source = tile || await bitmap(images.get(c.mediaId));
     const poses = [];
-    for (let i = 0; i < Math.ceil((end-start)*30); i++) {
-      poses.push(modelPose(c, start + i/30, width, height, source.width, source.height));
+    for (let i = 0; i < Math.ceil((end-start)*fps); i++) {
+      poses.push(modelPose(c, start + i/fps, width, height, source.width, source.height));
     }
     layers.push({ poses, ...(tile ? { crop: [tile.x, tile.y, tile.side] } : { data: source.data }),
       stroke: c.frame?.bc || '#ffffff', line: (c.frame?.bw || 0) * .36,

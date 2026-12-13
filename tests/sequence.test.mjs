@@ -53,6 +53,12 @@ test('Le modèle muet conserve le MP3, puis un seul rush au choix', () => {
   }
 });
 
+test('Les aperçus de secours des transitions et modèles conservent 60 i/s', () => {
+  const p = withModel(4);
+  p.media[0].fps = 60;
+  assert.deepEqual(previewPlans(p,360,640).map(x => x.request.fps),[60,60]);
+});
+
 test('Un modèle décalé après le MP3 conserve le cache des rushs et leurs transitions', () => {
   const p = withModel();
   const [base, model] = previewPlans(p, 360, 640);

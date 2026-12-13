@@ -143,10 +143,10 @@ export async function nativePick(onStart) {
   }
 }
 /** Copie de travail légère d'une vidéo ; renvoie null si l'original est déjà assez léger. */
-export async function nativeProxy(path, { startAttempt = 0, force = false, onProgress = null } = {}) {
+export async function nativeProxy(path, { startAttempt = 0, force = false, onProgress = null, fps = 30 } = {}) {
   const sub = onProgress ? await MediaImport.addListener('proxyProgress', (d) => { if (d.path === path) onProgress(d.progress); }) : null;
   try {
-    const r = await MediaImport.makeProxy({ path, maxSide: 960, startAttempt, force });
+    const r = await MediaImport.makeProxy({ path, maxSide: 960, startAttempt, force, fps });
     return r.skipped ? null : r;
   } finally {
     sub?.remove();

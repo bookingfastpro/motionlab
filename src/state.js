@@ -1,5 +1,6 @@
 // État du projet, historique (annuler/rétablir) et import des médias.
 import { toast } from './ui.js';
+import { proxyRate } from './previewrate.js';
 
 const listeners = new Set();
 let uid = 1;
@@ -626,7 +627,9 @@ export async function importNative(pick) {
   return ids;
 }
 
-const PROXY_V = 2; // format des copies de montage (2 : images clés rapprochées)
+// Le format 2 reste valide pour les vidéos à 30 i/s. Seules les copies
+// d'anciens rushs rapides doivent être mises à niveau.
+const proxyVersion = m => proxyRate(m) === 60 ? 3 : 2;
 let proxyChain = Promise.resolve();
 let proxyMaker = null;
 const proxyWaiters = new WeakMap(); // une instance par ouverture de projet
@@ -710,14 +713,17 @@ export function canDecodeVideo(url, ms = 5000) {
 export function queueProxy(m, notify = true) {
   if (!proxyMaker || !m || !m.native || m.type !== 'video' || m.proxyState) return;
   // Copie faite par une ancienne version (images clés espacées : défilement lent) : refaite une fois, au nouveau format.
-  const stale = !!m.previewUrl && m.proxyV !== PROXY_V;
-  if (m.proxyOk && !stale) {
+  const fps = proxyRate(m);
+  const stale = !!m.previewUrl && m.proxyV !== proxyVersion(m);
+  const upgrade = stale && fps === 60;
+  if (upgrade) m.proxyFps = 30;
+  if (m.proxyOk && !stale && (!m.proxyFile || m.previewUrl)) {
     // déjà vérifiée lors d'une session précédente (copie valide, ou original assez léger)
     if (!m.previewUrl) m.proxyState = 'done';
     return;
   }
-  if (stale) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyOk = false; }
-  const recheck = !!m.previewUrl;
+  if (stale && !upgrade) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyOk = false; }
+  const recheck = !!m.previewUrl && !upgrade;
   m.proxyState = recheck ? 'checking' : 'making';
   m.proxyPct = 0;
   const onProgress = (p) => {
@@ -730,19 +736,26 @@ export function queueProxy(m, notify = true) {
       let ok = recheck ? await canDecodeVideo(m.previewUrl) : false;
       if (recheck && !ok) { m.previewUrl = undefined; m.proxyFile = undefined; m.proxyState = 'making'; emit('thumbs'); }
       let start = 0;
-      let force = recheck || stale;
+      let force = recheck || (stale && !upgrade);
       const tried = [];
       while (!ok && start < 4) {
-        let r = await proxyMaker(m, { startAttempt: start, force, onProgress });
+        let r = await proxyMaker(m, { startAttempt: start, force, onProgress, fps });
         if (!r) {
           // copie jugée inutile (original déjà léger) : encore faut-il que la vue web sache le lire
-          if (await canDecodeVideo(m.url)) { ok = true; break; }
-          r = await proxyMaker(m, { startAttempt: start, force: true, onProgress });
+          if (await canDecodeVideo(m.url)) {
+            m.previewUrl = undefined;
+            m.proxyFile = undefined;
+            m.proxyFps = fps;
+            ok = true;
+            break;
+          }
+          r = await proxyMaker(m, { startAttempt: start, force: true, onProgress, fps });
           if (!r) break;
         }
         if (await canDecodeVideo(r.url)) {
           m.previewUrl = r.url;
           m.proxyFile = r.path.split('/').pop();
+          m.proxyFps = r.fps || fps;
           ok = true;
           break;
         }
@@ -752,26 +765,32 @@ export function queueProxy(m, notify = true) {
       }
       if (!ok) throw new Error(`image illisible dans l'app (méthodes essayées : ${tried.join(', ') || 'aucune'})`);
       m.proxyOk = true;
-      m.proxyV = PROXY_V;
+      m.proxyV = proxyVersion(m);
       m.proxyError = undefined;
       m.proxyState = 'done';
     } catch (e) {
       console.warn('Copie de travail impossible', e);
-      m.previewUrl = undefined;
-      m.proxyFile = undefined;
-      m.proxyState = 'failed';
-      m.proxyError = String(e?.message || e).slice(0, 160);
-      // l'onde et le mixage utiliseront le son seul, bien plus léger que la vidéo d'origine
-      if (audioExtractor && !m.audioUrl) {
-        try {
-          const a = await audioExtractor(m);
-          if (a?.url) { m.audioUrl = a.url; m.audioFile = a.path.split('/').pop(); }
-        } catch (err) { console.warn('Son seul impossible', err); }
+      if (upgrade && m.previewUrl) {
+        // Garder le fichier précédent si l'iPhone ne peut pas produire la nouvelle copie.
+        m.proxyState = 'done';
+        m.proxyError = 'Aperçu conservé à 30 i/s';
+      } else {
+        m.previewUrl = undefined;
+        m.proxyFile = undefined;
+        m.proxyState = 'failed';
+        m.proxyError = String(e?.message || e).slice(0, 160);
+        // l'onde et le mixage utiliseront le son seul, bien plus léger que la vidéo d'origine
+        if (audioExtractor && !m.audioUrl) {
+          try {
+            const a = await audioExtractor(m);
+            if (a?.url) { m.audioUrl = a.url; m.audioFile = a.path.split('/').pop(); }
+          } catch (err) { console.warn('Son seul impossible', err); }
+        }
       }
     }
     for (const resolve of proxyWaiters.get(m) || []) resolve();
     proxyWaiters.delete(m);
-    if (state.media.includes(m)) emit('previewReady'); // bibliothèque + timeline (onde sonore, aperçu) se mettent à jour
+    if (state.media.includes(m)) emit('previewReady', { upgrade });
   });
 }
 
