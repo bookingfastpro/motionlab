@@ -78,6 +78,13 @@ async function watchKeyboard() {
 const MediaImport = registerPlugin('MediaImport');
 export const hasNativeImport = isNative && platform === 'ios';
 export const nativeFiles = (audioOnly = false) => MediaImport.pickFile({ audioOnly });
+export async function nativeScrubFrame(file, time) {
+  const { image } = await MediaImport.scrubFrame({ file, time });
+  const frame = new Image();
+  frame.src = image;
+  await frame.decode();
+  return frame;
+}
 
 export async function makeSequence(plan, signal) {
   const { uri, frames } = await encodeNative(plan, null, signal, () => {});

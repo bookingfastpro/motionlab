@@ -1,6 +1,7 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
-import { isIOS, hasNativeImport, makeSequence } from './native.js';
+import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame } from './native.js';
+import { scrubQueue } from './scrub.js';
 import { sequencePlan, sequenceCache } from './sequence.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
@@ -342,9 +343,30 @@ export function exportPoster(target) {
 }
 
 // ---------- éléments média ----------
+const pausedFrames = scrubQueue(nativeScrubFrame, requestDraw, entry => {
+  if (state.playing || exporting || precise || els.get(entry.id) !== entry) return;
+  entry.failedFile = entry.file;
+  sync();
+  requestDraw();
+});
+const nativePause = () => hasNativeImport && !state.playing && !exporting && !precise;
+
 function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
+  const file = nativePause() && m.native && m.type === 'video' && !clip.audioOnly && isPreviewReady(m)
+    ? (m.proxyFile || m.file) : null;
+  const failedFile = e?.failedFile;
+  if (file && failedFile !== file) {
+    if (e?.file === file) return e;
+    if (e) dispose(clip.id);
+    const el = new Image();
+    el.onload = requestDraw;
+    if (m.thumb) el.src = m.thumb;
+    e = { id: clip.id, kind: 'image', file, el, mediaId: m.id, srcUrl: file };
+    els.set(clip.id, e);
+    return e;
+  }
   // app iOS : tant que la copie légère n'est pas prête, on montre la vignette (image fixe) au lieu de lire la 4K
   // Pendant que la copie de montage se prépare : vignette fixe + indicateur de préparation. (Lire l'original 4K
   // en même temps que sa copie se fabrique saturait l'iPhone : l'app restait figée plusieurs secondes.)
@@ -398,7 +420,7 @@ function getEl(clip) {
           && !directOK(clip, e) && !state.playing) primeFrame(el, e.id);
     }, { once: true });
   }
-  e = { id: clip.id, el, kind, mediaId: clip.mediaId, srcUrl: src }; // (e.src est le nœud audio, voir connect)
+  e = { id: clip.id, el, kind, mediaId: clip.mediaId, srcUrl: src, failedFile }; // (e.src est le nœud audio, voir connect)
   if (auxUrl) {
     const a = new Audio();
     a.src = auxUrl;
@@ -454,6 +476,7 @@ function primeFrame(el, id) {
 function dispose(id) {
   const e = els.get(id);
   if (!e) return;
+  if (e.file) pausedFrames.remove(e);
   if (frozenPlan?.el === e.el) frozenPlan = null;
   e.warming = null;
   if (e.snap) e.snap.width = 0;
@@ -544,8 +567,11 @@ function sync(explicitSeek = false) {
   const previous = new Map();
   const available = new Set();
   const reuse = DIRECT && !exporting && !precise;
+  const paused = nativePause();
   for (const c of state.clips) {
     if (c.text != null) continue;
+    // Aucun décodeur audio à déplacer au doigt. Au démarrage, sync cale le son.
+    if (paused && (c.audioOnly || mediaOf(c)?.type === 'audio')) continue;
     // L'export précis a déjà mixé le son. Inutile de chercher chaque image d'une piste audio.
     if (precise && (c.audioOnly || mediaOf(c)?.type === 'audio')) continue;
     if (reuse && isActive(c, t)) activeByTrack.set(c.track, c);
@@ -556,7 +582,7 @@ function sync(explicitSeek = false) {
     if ((!DIRECT && !precise) || isActive(c, t) || (exporting && !precise && c.start > t && c.start - t < 2.5)
         || (c.start > t && c.start - t <= Math.min(clipLen(c), c.trans?.dur || 0))) {
       available.add(c.id);
-    } else if (c.start > t && c.start - t < 2.5) {
+    } else if (!paused && c.start > t && c.start - t < 2.5) {
       const first = next.get(c.track);
       if (!first || first.start > c.start) next.set(c.track, c);
     }
@@ -571,13 +597,14 @@ function sync(explicitSeek = false) {
       els.delete(left.id);
       e.id = right.id;
       els.set(right.id, e);
-    } else available.add(left.id);
+    } else if (!paused) available.add(left.id);
   }
   for (const id of els.keys()) if (!available.has(id)) dispose(id);
 
   for (const c of state.clips) {
     if (!available.has(c.id)) continue;
     const e = getEl(c);
+    if (e.file) pausedFrames.seek(e, mediaTimeAt(c, Math.max(c.start, t)));
     if (e.kind === 'image') continue;
     const el = e.el;
     const active = isActive(c, t);
@@ -716,9 +743,9 @@ function drawMediaFx(c, e, v, blurExtra) {
   }
   const col = colorOf(c);
   if (c.mask && c.mask !== 'none') { maskPath(ctx2d, c.mask, x, y, dw, dh); ctx2d.clip(); }
-  if (c.stab && e.kind === 'video') {
+  if (c.stab && (e.kind === 'video' || e.file)) {
     // stabilisation : on compense le tremblement et on agrandit un peu pour cacher les bords
-    const s = stabAt(c.stab, e.el.currentTime);
+    const s = stabAt(c.stab, e.frameTime ?? e.el.currentTime ?? c.in);
     const z = c.stab.zoom || 1.08;
     ctx2d.beginPath();
     ctx2d.rect(x, y, dw, dh);
@@ -739,7 +766,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     offCtx.filter = 'none';
     if (needsPixels(c)) postProcess(offCtx, ow, oh, c, state.time);
     if (c.removeBg) {
-      const key = `${c.id}:${e.kind === 'video' ? e.el.currentTime.toFixed(3) : 'img'}`;
+      const key = `${c.id}:${e.file ? e.frameTime : e.kind === 'video' ? e.el.currentTime.toFixed(3) : 'img'}`;
       const mask = personMask(e.el, w, h, key);
       if (mask) {
         offCtx.globalCompositeOperation = 'destination-in';
@@ -1063,6 +1090,11 @@ export function draw() {
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
   if (single) return drawSequence(single, W, H);
+  // Ne pas effacer l'image précédente entre deux rushs, même si la vignette
+  // du nouveau rush n'a pas encore fini de décoder.
+  if (nativePause() && !poster) {
+    for (const e of els.values()) if (e.file && !e.el.naturalWidth) return;
+  }
   const direct = DIRECT && !!videoLayer && !exporting && !precise && !poster;
   if (direct) {
     // le canvas (au-dessus des vidéos) peint le fond ; chaque vidéo affichée y perce sa place (placeDirect)
@@ -1184,7 +1216,7 @@ export function debugState() {
       name: (m?.name || '?').slice(0, 18), kind: e.kind, active: !!(c && isActive(c, state.time)),
       src: /^data:/.test(e.srcUrl || '') ? 'vignette (image fixe)' : String(e.srcUrl || '').replace(/^(\w+:\/\/[^/]*).*?([^/]{0,16})$/, '$1…$2'),
       msg: el.error ? String(el.error.message || '').slice(0, 120) : '',
-      view: e.kind !== 'video' ? '' : e.css && e.css !== PARKED ? 'direct' : DIRECT ? 'garé' : 'canvas',
+      view: e.file ? 'image iOS' : e.kind !== 'video' ? '' : e.css && e.css !== PARKED ? 'direct' : DIRECT ? 'garé' : 'canvas',
       ready: el.readyState, net: el.networkState, paused: el.paused, t: el.currentTime != null ? +el.currentTime.toFixed(2) : null,
       w: el.videoWidth || el.naturalWidth || 0, err: el.error ? el.error.code : null, proxy: m?.proxyState || (m?.previewUrl ? 'ok' : '-'),
       why: m?.proxyError || '',
@@ -1301,10 +1333,15 @@ export function pause() {
   stopAt = null;
   if (!state.playing) return;
   state.playing = false;
-  stopSequence();
   lastLoopAt = 0;
   cancelAnimationFrame(raf);
   if (!exporting) applySize(baseShort); // à l'arrêt : image nette
+  // Conserver l'image du lecteur continu le temps de recevoir l'image native.
+  if (single && single.el.readyState >= 2 && !single.el.seeking) {
+    poster = true;
+    try { draw(); } finally { poster = false; }
+  }
+  stopSequence();
   sync();
   draw();
   emit('transport');

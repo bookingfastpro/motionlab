@@ -84,6 +84,15 @@ test.beforeEach(() => {
   state.media = [{ id: 'rush', type: 'video', duration: 5, url: 'rush.mp4' }];
 });
 
+test('Un navigateur avec un agent iPhone garde la vidéo HTML même avec une copie native', () => {
+  Object.assign(state.media[0], { native: true, file: 'rush.mp4', proxyFile: 'low.mp4', previewUrl: 'low.mp4' });
+  appendClips(['rush']);
+  player.seek(2);
+  assert.equal(created[0].kind, 'video');
+  assert.equal(created[0].src, 'low.mp4');
+  assert.equal(created[0].currentTime, 2);
+});
+
 test('Fichiers iOS conserve la durée et le chemin du MP3', async () => {
   const ids = await importNative(async () => [{
     type: 'audio', name: 'Musique.mp3', duration: 25.3, hasAudio: true,

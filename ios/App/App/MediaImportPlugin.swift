@@ -20,6 +20,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "scrubFrame", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "addAudio", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "exportMovie", returnType: CAPPluginReturnPromise),
@@ -31,6 +32,53 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     private var fileCall: CAPPluginCall?
     private let work = DispatchQueue(label: "motionlab.media", qos: .userInitiated)
     private let proxyQueue = DispatchQueue(label: "motionlab.proxy", qos: .utility)
+    private let scrubQueue = DispatchQueue(label: "motionlab.scrub", qos: .userInitiated)
+    private var scrubSource: (file: String, generator: AVAssetImageGenerator)?
+    private var scrubRelease: DispatchWorkItem?
+
+    // Lecture image par image indépendante de la surface vidéo de WKWebView à l'arrêt.
+    @objc func scrubFrame(_ call: CAPPluginCall) {
+        guard let file = call.getString("file"), !file.isEmpty, file != ".", file != "..",
+              file == (file as NSString).lastPathComponent,
+              let seconds = call.getDouble("time"), seconds.isFinite, seconds >= 0 else {
+            call.reject("Position invalide")
+            return
+        }
+        scrubQueue.async {
+            do {
+                if self.scrubSource?.file != file {
+                    let url = try self.mediaDir().appendingPathComponent(file)
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    generator.maximumSize = CGSize(width: 960, height: 960)
+                    self.scrubSource = (file, generator)
+                }
+                self.scrubRelease?.cancel()
+                let release = DispatchWorkItem { [weak self] in self?.scrubSource = nil }
+                self.scrubRelease = release
+                self.scrubQueue.asyncAfter(deadline: .now() + 2, execute: release)
+                guard let generator = self.scrubSource?.generator else { throw ProxyError(message: "Image indisponible") }
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                let time = CMTime(seconds: seconds, preferredTimescale: 60000)
+                let cg: CGImage
+                do {
+                    cg = try generator.copyCGImage(at: time, actualTime: nil)
+                } catch {
+                    // Début décalé ou fin du proxy arrondie à l'image précédente.
+                    generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
+                    generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+                    cg = try generator.copyCGImage(at: time, actualTime: nil)
+                }
+                guard let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.85) else {
+                    throw ProxyError(message: "Image illisible")
+                }
+                call.resolve(["image": "data:image/jpeg;base64," + data.base64EncodedString()])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
 
     // MARK: - Dossiers et adresses
 
