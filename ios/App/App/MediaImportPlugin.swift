@@ -730,6 +730,78 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         }
     }
 
+    // Composition du modèle sur la file de préparation, jamais dans la boucle
+    // d'affichage. Chaque décor est décodé une fois pour toute la séquence.
+    private struct ModelLayer {
+        let poses: [[NSNumber]]
+        let crop: CGRect?
+        let image: CGImage?
+        let line: CGFloat, stroke: CGColor, shadow: CGFloat, glow: CGColor?
+
+        init(_ value: JSObject) throws {
+            let invalid = ProxyError(message: "Calque de modèle invalide")
+            guard let frames = value["poses"] as? [[NSNumber]] else { throw invalid }
+            poses = frames
+            if let r = value["crop"] as? [NSNumber], r.count == 3 {
+                crop = CGRect(x: r[0].intValue, y: r[1].intValue, width: r[2].intValue, height: r[2].intValue)
+                image = nil
+            } else {
+                guard let text = value["data"] as? String, let data = Data(base64Encoded: text),
+                      let bitmap = UIImage(data: data)?.cgImage else { throw invalid }
+                image = bitmap
+                crop = nil
+            }
+            func color(_ key: String) -> CGColor? {
+                guard let hex = value[key] as? String, hex.count == 7,
+                      let rgb = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+                return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                               blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
+            }
+            line = CGFloat((value["line"] as? NSNumber)?.doubleValue ?? 0)
+            shadow = CGFloat((value["shadow"] as? NSNumber)?.doubleValue ?? 0)
+            stroke = color("stroke") ?? UIColor.white.cgColor
+            glow = color("glow")
+        }
+
+        func draw(_ ctx: CGContext, _ grid: CGImage, _ index: Int) {
+            guard poses.indices.contains(index), poses[index].count == 15 else { return }
+            let p = poses[index].map { CGFloat($0.doubleValue) }
+            guard p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001,
+                  let bitmap = image ?? crop.flatMap({ grid.cropping(to: $0) }) else { return }
+            ctx.saveGState()
+            defer { ctx.restoreGState() }
+            ctx.setAlpha(min(1, p[0]))
+            ctx.translateBy(x: p[1], y: p[2])
+            ctx.rotate(by: p[3])
+            ctx.scaleBy(x: p[4], y: p[5])
+            let rect = CGRect(x: p[6], y: p[7], width: p[8], height: p[9])
+            let path = CGPath(roundedRect: rect, cornerWidth: p[10], cornerHeight: p[10], transform: nil)
+            if shadow > 0 {
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: glow == nil ? 6.48 * shadow : 0),
+                              blur: (glow == nil ? 18 : 21.6) * shadow,
+                              color: glow ?? UIColor.black.withAlphaComponent(0.55 * shadow).cgColor)
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+            ctx.addPath(path)
+            ctx.clip()
+            ctx.saveGState()
+            ctx.translateBy(x: p[11], y: p[12] + p[14])
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(bitmap, in: CGRect(x: 0, y: 0, width: p[13], height: p[14]))
+            ctx.restoreGState()
+            if line > 0 {
+                ctx.setStrokeColor(stroke)
+                ctx.setLineWidth(line * 2)
+                ctx.addPath(path)
+                ctx.strokePath()
+            }
+        }
+    }
+
     private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL) throws -> (codec: String, frames: [String]) {
         let preview = call.getBool("preview") == true
         let invalid = ProxyError(message: "Composition incompatible avec le rendu natif")
@@ -768,6 +840,11 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         var instructions: [AVMutableVideoCompositionInstruction] = []
         var cursor = CMTime.zero
         let tiled = preview && call.getBool("tiled") == true
+        let scene = tiled ? call.getObject("scene") : nil
+        let outW = (scene?["width"] as? NSNumber)?.intValue ?? width
+        let outH = (scene?["height"] as? NSNumber)?.intValue ?? height
+        let modelLayers = try (scene?["layers"] as? [JSObject] ?? []).map { try ModelLayer($0) }
+        if scene != nil && (modelLayers.isEmpty || !(2...960).contains(outW) || !(2...960).contains(outH)) { throw invalid }
         var videoTracks = [track]
         var tiles = [AVMutableVideoCompositionLayerInstruction]()
         for c in clips {
@@ -876,12 +953,16 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let hevc = width * height > 4096 * 2160 || (max(width, height) >= 3840 && fps > 60)
         let settings: [String: Any] = [
             AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
-            AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoWidthKey: outW, AVVideoHeightKey: outH,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
                 AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: preview ? 12 : fps * 2]
         ]
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw invalid }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let adapter = scene == nil ? nil : AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: outW, kCVPixelBufferHeightKey as String: outH,
+                kCVPixelBufferCGBitmapContextCompatibilityKey as String: true])
         guard writer.canAdd(input) else { throw invalid }
         writer.add(input)
         var streams: [(AVAssetReaderOutput, AVAssetWriterInput)] = [(output, input)]
@@ -928,7 +1009,30 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                         streams.remove(at: i)
                         return
                     }
-                    guard dst.append(sample) else { throw invalid }
+                    if dst === input, let adapter = adapter {
+                        guard let pool = adapter.pixelBufferPool, let source = CMSampleBufferGetImageBuffer(sample) else { throw invalid }
+                        var result: CVPixelBuffer?
+                        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess,
+                              let buffer = result else { throw invalid }
+                        let timeStamp = CMSampleBufferGetPresentationTimeStamp(sample)
+                        let index = Int((timeStamp.seconds * Double(fps)).rounded())
+                        let ci = CIImage(cvPixelBuffer: source)
+                        guard let grid = context.createCGImage(ci, from: ci.extent) else { throw invalid }
+                        do {
+                            guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw invalid }
+                            defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+                            let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+                            guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: outW, height: outH,
+                                bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) else { throw invalid }
+                            ctx.translateBy(x: 0, y: CGFloat(outH))
+                            ctx.scaleBy(x: 1, y: -1)
+                            ctx.setFillColor(color)
+                            ctx.fill(CGRect(x: 0, y: 0, width: outW, height: outH))
+                            for layer in modelLayers { layer.draw(ctx, grid, index) }
+                        }
+                        guard adapter.append(buffer, withPresentationTime: timeStamp) else { throw invalid }
+                    } else if !dst.append(sample) { throw invalid }
                     lastSample = ProcessInfo.processInfo.systemUptime
                     if dst !== input { return }
                     videoEnd = CMSampleBufferGetPresentationTimeStamp(sample).seconds

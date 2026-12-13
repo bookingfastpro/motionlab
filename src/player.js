@@ -3,6 +3,7 @@ import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, 
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame } from './native.js';
 import { scrubQueue } from './scrub.js';
 import { previewPlans, sequenceCache } from './sequence.js';
+import { modelScene } from './modelpreview.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
@@ -25,7 +26,7 @@ let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), da
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
 export const setExporting = (v) => {
-  if (v) { stopSequence(); cache.clear(); modelCache.clear(); }
+  if (v) { awaitingModel = null; stopSequence(); cache.clear(); modelCache.clear(); }
   if (!v && exporting) releaseLayers();
   exporting = v;
   // l'export lit les originaux, l'aperçu les copies de travail : on recrée les lecteurs
@@ -559,7 +560,7 @@ function continuousCut(left, right) {
 }
 
 function sync(explicitSeek = false) {
-  if (single) return;
+  if (single || awaitingModel) return;
   const t = state.time;
   // Sur une piste découpée en petits plans, réserver un seul décodeur d'avance.
   const next = new Map();
@@ -968,8 +969,23 @@ function incomingFor(c, trackClips, t) {
   return null;
 }
 
-const makeCache = () => sequenceCache(makeSequence, () => showPrep(state.time), 350, () => !state.playing && !document.hidden);
-const cache = makeCache(), modelCache = makeCache();
+async function prepareModel(request, signal, plan) {
+  try {
+    const scene = await modelScene(plan, signal);
+    signal.throwIfAborted();
+    if (scene) {
+      const file = await makeSequence({ ...request, background: plan.background, scene }, signal);
+      return { ...file, composed: true };
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    console.warn('Préparation du modèle avec calques séparés', error);
+  }
+  return makeSequence(request, signal);
+}
+const makeCache = (make, delay) => sequenceCache(make, () => showPrep(state.time), delay, () => !state.playing && !document.hidden);
+const cache = makeCache(makeSequence, 350), modelCache = makeCache(prepareModel, 120);
+let awaitingModel = null;
 function entryAt(t) {
   const model = modelCache.current;
   if (model && t >= model.plan.start && t < model.plan.end) return model;
@@ -1018,7 +1034,7 @@ function startSequence(entry) {
   el.muted = previewVol < 0.02;
   el.style.cssText = 'inset:0;width:100%;height:100%';
   // Masquer la grille brute jusqu'à ce que le canvas recouvre le lecteur.
-  if (entry.plan.tiles) el.style.opacity = '0.01';
+  if (entry.plan.tiles && !entry.file.composed) el.style.opacity = '0.01';
   const offset = entry.plan.start || 0;
   const run = single = { el, entry, offset, movingAt: performance.now(), frame: -1 };
   el.onerror = () => fallback(run);
@@ -1026,7 +1042,7 @@ function startSequence(entry) {
   videoLayer.appendChild(el);
   for (const id of [...els.keys()]) dispose(id);
   boxes = [];
-  if (entry.plan.tiles) {
+  if (entry.plan.tiles && !entry.file.composed) {
     for (const c of entry.plan.visual) if (c.text == null && !entry.plan.tiles.has(c.id)) getEl(c);
   }
   if (state.time > offset) {
@@ -1045,6 +1061,17 @@ function drawSequence(run, W, H) {
   const t = state.time, frame = Math.floor((t - run.offset) * 30);
   if (frame === run.frame && !poster && run.width === W && run.height === H) return;
   if (entry.plan.tiles) {
+    if (entry.file.composed) {
+      const titles = entry.plan.visual.filter(c => c.text != null && isActive(c, t));
+      if (run.dirty !== false || titles.length || poster) ctx2d.clearRect(0, 0, W, H);
+      if (poster) ctx2d.drawImage(el, 0, 0, W, H);
+      for (const c of titles) drawClip(c, t);
+      run.dirty = !!titles.length || poster;
+      run.width = W;
+      run.height = H;
+      run.frame = poster ? -1 : frame;
+      return;
+    }
     ctx2d.fillStyle = state.background;
     ctx2d.fillRect(0, 0, W, H);
     if (el.style.opacity) el.style.opacity = '';
@@ -1102,6 +1129,7 @@ function showPrep(t) {
     if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
   }
   const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
+    awaitingModel ? 'Préparation du modèle avant lecture…' :
     !state.playing && modelCache.current?.status === 'préparation' ? 'Optimisation du modèle…' :
     !state.playing && cache.current?.status === 'préparation' ? 'Optimisation de la lecture…' : '';
   if (text === prepText) return;
@@ -1120,7 +1148,7 @@ function showPrep(t) {
 // les suivants doivent être composés dessus, sans percer les calques du dessous.
 let compositeAbove = false;
 export function draw() {
-  if (!ctx2d) return;
+  if (!ctx2d || awaitingModel) return;
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
   if (single) return drawSequence(single, W, H);
@@ -1258,7 +1286,7 @@ export function debugState() {
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  const mode = single ? (single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
+  const mode = single ? (single.entry.file.composed ? 'modèle préparé' : single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
   return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode, sequence: entryAt(state.time)?.status, players: single ? 1 : els.size, els: list };
 }
 
@@ -1288,10 +1316,41 @@ function waitingForMedia(now) {
   return pending;
 }
 
+// Une demande immédiate de lecture donne la priorité à l'aperçu du modèle.
+// Garder l'image de pause et permettre d'annuler sans lancer les décodeurs séparés.
+function waitForModel(entry, now) {
+  if (!entry || entry !== modelCache.current || entry.status !== 'préparation') return false;
+  if (awaitingModel?.entry !== entry) {
+    awaitingModel = { entry, since: now };
+    for (const e of els.values()) {
+      if (e.kind !== 'image') e.el.pause();
+      e.aux?.pause();
+    }
+    entry.start();
+    showPrep(state.time);
+  }
+  return now - awaitingModel.since < 6000;
+}
+
 function loop() {
   if (!state.playing) return;
   const end = projectDuration();
   const now = performance.now();
+  if (awaitingModel) {
+    const entry = entryAt(state.time);
+    if (waitForModel(entry, now)) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    if (entry?.status === 'préparation') entry.timedOut = true;
+    awaitingModel = null;
+    playStartT = state.time;
+    playStartPerf = now;
+    showPrep(state.time);
+    startSequence(entry);
+    applySize(single ? 360 : Math.min(playShort, baseShort));
+    if (!single) sync();
+  }
   if (single && now - single.movingAt > 1500 && !single.el.ended &&
       (single.el.seeking || single.el.readyState < 2 || single.el.currentTime + single.offset <= state.time)) fallback(single);
   if (!single && !precise && !exporting && waitingForMedia(now)) {
@@ -1323,18 +1382,32 @@ function loop() {
     tickListeners.forEach((fn) => fn(true));
     return;
   }
-  if (!single && modelCache.current?.file && entryAt(state.time) === modelCache.current) {
-    startSequence(modelCache.current);
+  const model = modelCache.current;
+  if (!single && model && entryAt(state.time) === model) {
+    if (!model.timedOut && waitForModel(model, now)) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    startSequence(model);
     if (single) applySize(360);
   }
+  // Les modèles non compatibles peuvent encore avoir plusieurs lecteurs.
+  // Limiter les calculs des cadres sans ralentir la tête de lecture.
+  const liveModel = hasNativeImport && lightPreview() && !single &&
+    state.clips.some(c => c.frame && isActive(c, state.time));
   if (!single) {
     sync();
-    if (lightPreview()) adaptQuality(now);
+    if (lightPreview() && !liveModel) adaptQuality(now);
   }
-  draw();
+  if (!liveModel || now - lastModelDraw >= 30) {
+    if (liveModel) { lastModelDraw = now; applySize(360); }
+    draw();
+  }
   tickListeners.forEach((fn) => fn(false));
   raf = requestAnimationFrame(loop);
 }
+
+let lastModelDraw = 0;
 
 function advanceClock(now) {
   let t = playStartT + (now - playStartPerf) / 1000;
@@ -1361,10 +1434,12 @@ export function play() {
   state.playing = true;
   playStartT = state.time;
   playStartPerf = performance.now();
-  startSequence(prepareSequence());
-  if (lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(single ? 360 : Math.min(playShort, baseShort)); }
+  const entry = prepareSequence();
+  const waiting = waitForModel(entry, playStartPerf);
+  if (!waiting) startSequence(entry);
+  if (!waiting && lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(single ? 360 : Math.min(playShort, baseShort)); }
   showPrep(state.time);
-  sync();
+  if (!waiting) sync();
   if (isIOS && !exporting) tickListeners.forEach((fn) => fn(false));
   emit('transport');
   raf = requestAnimationFrame(loop);
@@ -1374,6 +1449,7 @@ export function pause() {
   stopAt = null;
   if (!state.playing) return;
   state.playing = false;
+  awaitingModel = null;
   lastLoopAt = 0;
   cancelAnimationFrame(raf);
   if (!exporting) applySize(baseShort); // à l'arrêt : image nette
@@ -1401,6 +1477,7 @@ export function playRange(a, b) {
 }
 
 export function seek(t) {
+  awaitingModel = null;
   if (!state.playing) stopAt = null;
   state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
   if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }

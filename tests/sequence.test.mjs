@@ -43,7 +43,9 @@ test('Un modèle décalé après le MP3 conserve le cache des rushs et leurs tra
   assert.equal(model.request.audio.length, 1);
   assert.equal(model.tiles.get('b').x, 448);
   p.clips.at(-1).x = 0.2;
-  assert.equal(previewPlans(p, 360, 640)[1].key, model.key);
+  const [sameBase, moved] = previewPlans(p, 360, 640);
+  assert.equal(sameBase.key, base.key);
+  assert.notEqual(moved.key, model.key, 'le déplacement modifie la vidéo préparée');
   p.clips.splice(-3);
   const [restored, removed] = previewPlans(p, 360, 640);
   assert.equal(restored.key, base.key);
@@ -148,5 +150,17 @@ test('Aucun lancement en pleine lecture et pas de boucle après erreur native', 
   await wait(10);
   assert.equal(cache.update(plan(p)).status, 'indisponible');
   assert.equal(calls, 1);
+  cache.clear();
+});
+
+test('Lecture immédiate : préparer une seule fois même si le lecteur est déjà en marche', async () => {
+  let calls = 0;
+  const cache = sequenceCache(async () => { calls++; return { release() {} }; }, () => {}, 5, () => false);
+  const entry = cache.update(previewPlans(withModel(), 360, 640)[1]);
+  entry.start();
+  entry.start();
+  await wait(15);
+  assert.equal(calls, 1);
+  assert.equal(entry.status, 'prêt');
   cache.clear();
 });

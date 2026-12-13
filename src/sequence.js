@@ -25,8 +25,7 @@ export function previewPlans(state, width, height) {
       layers.some(c => !sound(c) && ((c.trans && c.trans.type !== 'none') || c.stab || c.removeBg ||
       (c.text == null && !slots.includes(c) && sources.get(c.mediaId)?.type !== 'image')))) return [first, null];
 
-  // Chaque source occupe une zone fixe du même flux. Le canvas recadre les
-  // zones au dernier moment avec les animations et décors du projet.
+  // Le rendu natif lit les sources dans des zones fixes avant de les composer.
   const video = [], audio = [];
   for (const c of [...layers].sort((a,b) => a.start - b.start)) {
     const m = sources.get(c.mediaId);
@@ -53,7 +52,11 @@ export function previewPlans(state, width, height) {
   const visual = layers.filter(c => !sound(c)).sort((a,b) => order(b) - order(a) || a.start - b.start);
   const tiles = new Map(slots.map((c,i) => [c.id, { x: i % 2 * side, y: Math.floor(i / 2) * side,
     side, width: sources.get(c.mediaId).width, height: sources.get(c.mediaId).height }]));
-  return [first, { request, key: JSON.stringify(request), start, end, tiles, visual }];
+  const size = [width, height];
+  const images = new Map(media.filter(m => m.type === 'image').map(m => [m.id, m.url]));
+  const key = JSON.stringify([request, size, state.background, visual.filter(c => c.text == null),
+    visual.map(c => c.id), [...tiles]]);
+  return [first, { request, key, start, end, tiles, visual, size, images, background: state.background }];
 }
 
 // Le fichier continu contient des coupes franches. L'effet et les titres
@@ -117,10 +120,12 @@ export function sequenceCache(make, notify, delay = 350, idle = () => true) {
     clear();
     const entry = current = { key: plan.key, plan, controller: new AbortController(), status: 'préparation' };
     async function prepare() {
+      if (current !== entry || entry.started) return;
       // Ne pas lancer un encodage en pleine lecture du premier raccord.
-      if (!idle()) { entry.timer = setTimeout(prepare, delay); return; }
+      if (!entry.priority && !idle()) { entry.timer = setTimeout(prepare, delay); return; }
+      entry.started = true;
       try {
-        const file = await make(plan.request, entry.controller.signal);
+        const file = await make(plan.request, entry.controller.signal, plan);
         if (entry !== current) { file.release(); return; }
         entry.file = file;
         entry.status = 'prêt';
@@ -130,6 +135,7 @@ export function sequenceCache(make, notify, delay = 350, idle = () => true) {
       }
       notify();
     }
+    entry.start = () => { clearTimeout(entry.timer); entry.priority = true; prepare(); };
     entry.timer = setTimeout(prepare, delay);
     return entry;
   }
