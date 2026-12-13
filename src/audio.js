@@ -1,6 +1,7 @@
 // Analyse audio : décodage, formes d'onde, détection des silences et du rythme.
 
 import { waitPreview, audioUrlOf } from './state.js';
+import { isIOS } from './native.js';
 
 const cache = new Map(); // `${mediaId}@${sr}` -> Promise<Float32Array|null>
 
@@ -86,8 +87,10 @@ export function waveform(media, onReady) {
 
 function paintWave(mono) {
   const dur = mono.length / 8000;
-  const pxPerSec = Math.min(100, 16384 / dur);
-  const width = Math.min(16384, Math.max(1, Math.ceil(dur * pxPerSec)));
+  // Limiter la texture de fond que WebKit doit déplacer avec une longue musique.
+  const maxWidth = isIOS ? 4096 : 16384;
+  const pxPerSec = Math.min(100, maxWidth / dur);
+  const width = Math.min(maxWidth, Math.max(1, Math.ceil(dur * pxPerSec)));
   const H = 64;
   const cv = document.createElement('canvas');
   cv.width = width; cv.height = H;

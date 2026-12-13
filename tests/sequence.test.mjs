@@ -14,6 +14,42 @@ function project() {
 }
 const plan = p => sequencePlan(p, 360, 640);
 
+function withMusic() {
+  const p = project();
+  p.media.push({ id: 'song', native: true, file: 'music.mp3', type: 'audio' });
+  p.clips.push({ mediaId: 'song', track: 3, start: 0.5, in: 8, out: 188, speed: 1, volume: 0.6 });
+  return p;
+}
+
+test('Un MP3 plus long que les images reste mixé au lecteur continu sans raccourcir la piste', () => {
+  const p = withMusic(), before = structuredClone(p);
+  const preview = plan(p);
+  assert.equal(preview.end, 4);
+  assert.deepEqual(preview.request.audio.find(a => a.file === 'music.mp3'),
+    { file: 'music.mp3', track: 3, start: 0.5, from: 8, to: 11.5, speed: 1, volume: 0.6 });
+  assert.deepEqual(p, before);
+  p.clips.at(-1).out = 100;
+  assert.equal(plan(p).key, preview.key);
+  p.clips.at(-1).volume = 0.2;
+  assert.notEqual(plan(p).key, preview.key);
+});
+
+test('Un seul rush avec musique bénéficie aussi du lecteur continu', () => {
+  const p = withMusic();
+  p.clips.splice(1, 1);
+  assert.equal(plan(p).request.audio[1].to, 9.5);
+  p.clips[1].out = 9;
+  assert.equal(plan(p).request.audio[1].to, 9);
+  p.clips[1].start = 2;
+  assert.equal(plan(p), null);
+});
+
+test('Une musique postérieure au dernier plan ne désactive pas les transitions', () => {
+  const p = withMusic();
+  p.clips.at(-1).start = 5;
+  assert.equal(plan(p).key, plan(project()).key);
+});
+
 test('La séquence utilise les copies pour le son et la vidéo et préserve le montage exporté', () => {
   const p = project(), before = structuredClone(p);
   const a = plan(p);

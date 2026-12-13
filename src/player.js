@@ -952,7 +952,7 @@ function stopSequence() {
 function prepareSequence() {
   if (!hasNativeImport || exporting || precise) return;
   const plan = sequencePlan(state, ...canvasSize(state.aspect, 360));
-  if (single && single.entry.key !== plan?.key) stopSequence();
+  if (single && (single.entry.key !== plan?.key || state.time >= plan.end)) stopSequence();
   return cache.update(plan);
 }
 
@@ -967,7 +967,7 @@ function fallback(run) {
 }
 
 function startSequence(entry) {
-  if (!entry?.file || !videoLayer) return;
+  if (!entry?.file || !videoLayer || state.time >= entry.plan.end) return;
   const el = document.createElement('video');
   el.playsInline = true;
   el.disablePictureInPicture = true;
@@ -1156,6 +1156,7 @@ export function refresh() {
  * séparée provoquait des sauts en boucle (lecture saccadée).
  */
 function mediaClock(t) {
+  let audioTime = null;
   for (const c of state.clips) {
     if (c.text != null || !isActive(c, t)) continue;
     const e = els.get(c.id);
@@ -1163,9 +1164,12 @@ function mediaClock(t) {
     const el = e.el;
     if (el.paused || el.seeking || el.readyState < 3) continue;
     const mt = c.start + (el.currentTime - c.in) / c.speed;
-    if (mt >= c.start && mt < clipEnd(c)) return mt;
+    if (mt >= c.start && mt < clipEnd(c)) {
+      if (!isIOS || exporting || e.kind === 'video') return mt;
+      audioTime ??= mt;
+    }
   }
-  return null;
+  return audioTime;
 }
 
 let loopFps = 0, lastLoopAt = 0;
@@ -1234,9 +1238,12 @@ function loop() {
   if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
   lastLoopAt = now;
   if (single) {
-    const { el } = single;
-    if (el.ended) state.time = end;
-    else if (!el.seeking && el.readyState >= 2 && el.currentTime > state.time) {
+    const { el, entry } = single;
+    if (el.ended || (!el.seeking && el.currentTime >= entry.plan.end)) {
+      // Si la musique dépasse le dernier plan, continuer à sa position réelle.
+      state.time = entry.plan.end;
+      if (state.time < end) stopSequence();
+    } else if (!el.seeking && el.readyState >= 2 && el.currentTime > state.time) {
       state.time = el.currentTime;
       single.movingAt = now;
     }
@@ -1319,12 +1326,15 @@ export function seek(t) {
   if (!state.playing) stopAt = null;
   state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
   if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }
-  if (single) {
-    prepareSequence();
+  if (state.playing && hasNativeImport && !exporting && !precise) {
+    const entry = prepareSequence();
     if (single) {
       single.movingAt = performance.now();
       single.frame = -1;
       single.el.currentTime = state.time;
+    } else if (entry?.file && state.time < entry.plan.end) {
+      startSequence(entry);
+      if (single) applySize(360);
     }
   }
   sync(state.playing);
