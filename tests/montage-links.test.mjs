@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { applyMontage } from '../src/montages.js';
 import {
   state, clipGroup, linkedClips, unlinkSelected, splitSelected, pasteClip, deleteSelected,
-  closeFirstTrim, undo, redo, resetHistory, replaceMedia, clipDuration,
+  closeFirstTrim, undo, redo, resetHistory, replaceMedia, clipDuration, timelineRows, addClip,
 } from '../src/state.js';
 
 const model = {
+  name: 'Duo',
   dur: 6,
   build(L) {
     L.media(0);
@@ -14,6 +15,39 @@ const model = {
     L.text('Titre', '', { t0: 2 });
   },
 };
+
+test('Un bloc par modèle, même avec deux modèles et une musique indépendante', async () => {
+  const first = await setup();
+  await applyMontage(model, ['v', 'v'], 10);
+  const raw = JSON.stringify(state.clips);
+  const rows = timelineRows();
+  assert.deepEqual(rows.map(r => r.track.id), ['V1', 'A1']);
+  assert.deepEqual(rows[0].clips.map(c => [c.start, clipDuration(c)]), [[0, 4], [4, 6], [10, 6]]);
+  assert.equal(rows[0].clips[1].modelName, 'Duo');
+  assert.equal(rows[1].clips[0].id, 'song');
+  assert.equal(JSON.stringify(state.clips), raw);
+  state.selectedId = first[2].id;
+  unlinkSelected();
+  assert.equal(timelineRows().flatMap(r => r.clips).filter(c => c.linkId).length, 1);
+  assert.equal(timelineRows().length, 4);
+  undo();
+  assert.equal(timelineRows().length, 2);
+});
+
+test('Un décor plus court ne tronque pas le bloc et un texte indépendant reste visible', async () => {
+  const parts = await setup();
+  delete parts[0].frame;
+  parts[0].out = 2;
+  state.clips.push({ id: 'outside', track: parts[2].track, text: 'Autre', start: 0, in: 0, out: 1, speed: 1 });
+  const rows = timelineRows();
+  assert.deepEqual(rows[0].clips.map(c => c.id), ['outside']);
+  const block = rows.find(r => r.track.id === 'V1').clips[1];
+  assert.equal(block.id, parts[1].id);
+  assert.equal(block.start, 4);
+  assert.equal(clipDuration(block), 6);
+  addClip('v');
+  assert.equal(state.clips.at(-1).start, 10);
+});
 
 async function setup() {
   resetHistory();

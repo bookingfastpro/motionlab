@@ -173,7 +173,7 @@ async function apply() {
     hooks.seek(at);
     const empty = chosen.filter((x) => !x).length;
     toast(empty
-      ? `Modèle « ${m.name} » ajouté. Touche un emplacement numéroté puis « Remplacer le média ».`
+      ? `Modèle « ${m.name} » ajouté. Sélectionne le bloc puis choisis un emplacement dans « Médias du modèle ».`
       : `Modèle « ${m.name} » ajouté${at > 0 ? ' après le dernier plan' : ''}.`);
     closeDetail();
     if (hooks.isPhone()) hooks.closeSheet();

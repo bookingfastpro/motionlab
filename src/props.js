@@ -453,16 +453,36 @@ export function renderProps() {
     return;
   }
   if (c.linkId) {
+    const parts = linkedClips(c);
+    const slots = parts.filter(p => p.frame);
     body.innerHTML = `<div class="empty-inspector">
-      <h2>Modèle lié · ${linkedClips(c).length} éléments</h2>
+      <h2>${esc(c.modelName || 'Modèle lié')} · ${parts.length} éléments</h2>
       <p>Déplace le modèle en entier sur la timeline. Délie ses éléments pour les modifier séparément.</p>
       <button id="unlinkModel" class="btn-primary btn-wide">${icon('unlink')}Délier</button>
-      ${c.frame ? `<label class="btn-like btn-wide" title="Remplacer le média">${icon('upload')}Remplacer le média<input type="file" id="replaceInput" accept="video/*,image/*" hidden /></label>` : ''}
+      <h3>Médias du modèle</h3>
+      ${slots.map((p, i) => `<div class="model-slot">
+        <label class="btn-like" title="Remplacer le média ${i + 1}">${icon('upload')}
+          <span>${i + 1} · ${esc(clipLabel(p))}</span>
+          <input type="file" data-replace-slot="${i}" accept="video/*,image/*" hidden />
+        </label>
+        ${clipType(p) === 'video' && mediaOf(p)?.hasAudio !== false
+          ? `<button data-slot-sound="${i}" aria-label="${p.volume ? 'Couper' : 'Activer'} le son du média ${i + 1}">${icon(p.volume ? 'vol-mid' : 'vol-off')}</button>` : ''}
+      </div>`).join('')}
       <button class="text-btn danger" id="delClip">${icon('trash')}Supprimer le modèle</button>
     </div>`;
     $('unlinkModel').onclick = unlinkSelected;
     $('delClip').onclick = deleteSelected;
-    if ($('replaceInput')) $('replaceInput').onchange = e => replaceFromFile(e, c);
+    body.querySelectorAll('[data-replace-slot]').forEach(input => {
+      input.onchange = e => replaceFromFile(e, slots[input.dataset.replaceSlot]);
+    });
+    body.querySelectorAll('[data-slot-sound]').forEach(button => {
+      button.onclick = () => {
+        const part = slots[button.dataset.slotSound];
+        checkpoint();
+        setClipVolume(part, part.volume ? 0 : part.prevVolume || 1);
+        emit();
+      };
+    });
     return;
   }
   const type = clipType(c);

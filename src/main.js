@@ -128,8 +128,7 @@ function renderCtxBar() {
     c.volume <= 0.001 ? (c.frame ? 'Activer le son' : 'Rétablir le son') : 'Couper le son');
   if (c.linkId) {
     action('unlink', 'unlink', 'Délier');
-    if (c.frame) action('replace', 'upload', 'Remplacer');
-    if (type === 'video' && c.frame && stateMod.mediaOf(c)?.hasAudio !== false) toggleSound();
+    action('modelMedia', 'upload', 'Médias du modèle');
     action('del', 'trash', 'Supprimer le modèle', 'danger');
   } else if (soundOnly) {
     // son d'une vidéo (ligne sous la vidéo)
@@ -178,7 +177,7 @@ $('ctxBar').addEventListener('click', (e) => {
   if (act === 'back') { closeSheet(); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
   if (!c) return;
   if (act === 'unlink') { haptic('light'); stateMod.unlinkSelected(); toast('Éléments du modèle déliés'); return; }
-  if (act === 'replace') { $('replaceInput')?.click(); return; }
+  if (act === 'modelMedia') { openTool('props'); return; }
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }

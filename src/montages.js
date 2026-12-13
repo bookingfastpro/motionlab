@@ -215,7 +215,7 @@ function tracksFor(a, b, count) {
     let id; do { id = 'V' + ++n; } while (state.tracks.some((t) => t.id === id));
     // au-dessus des pistes vidéo existantes (les plus hautes sont en tête de liste)
     const top = state.tracks.findIndex((t) => t.kind === 'video');
-    state.tracks.splice(Math.max(0, top), 0, { id, kind: 'video' });
+    state.tracks.splice(Math.max(0, top), 0, { id, kind: 'video', modelTrack: true });
     out.push(id);
   }
   return out;
@@ -285,6 +285,7 @@ export async function applyMontage(m, mediaIds, at = state.time, onStep = () => 
       c = { ...clipOf(l, at, speed), mediaId: id, frame: { ...l.frame }, modelId, volume: 0 };
     }
     c.linkId = modelId;
+    c.modelName = m.name;
     c.track = tracks[level[i]];
     created.push(c);
   });

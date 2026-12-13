@@ -2,7 +2,7 @@
 import { haptic, isIOS } from './native.js';
 import {
   state, emit, checkpoint, mediaOf, clipDuration, clipEnd, projectDuration, trackOf, kindFor, addClip, removeTrack,
-  clipType, sourceDuration, clipLabel, beatTimes, closeFirstTrim, clipGroup,
+  clipType, sourceDuration, clipLabel, beatTimes, closeFirstTrim, clipGroup, timelineRows,
 } from './state.js';
 import * as player from './player.js';
 import { waveform } from './audio.js';
@@ -122,10 +122,11 @@ export function render() {
   // libellés
   const mainV = mainVideoTrack();
   const showSound = videoSoundClips(mainV).length > 0;
-  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + state.tracks.map((t) => {
+  const visible = timelineRows();
+  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + visible.map(({ track: t, clips }) => {
     const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1 &&
       !state.clips.some(c => c.track === t.id && c.linkId);
-    const empty = !state.clips.some((c) => c.track === t.id) ? ' empty' : '';
+    const empty = !clips.length ? ' empty' : '';
     const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
     return label + (showSound && t.id === mainV?.id ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
   }).join('');
@@ -134,13 +135,20 @@ export function render() {
   // pistes + clips
   const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
   const hideJoins = selected && (selected.linkId || ['video', 'image'].includes(clipType(selected)));
-  const rows = state.tracks.map((t) => {
-    const clips = state.clips.filter((c) => c.track === t.id).map((c) => {
+  const rows = visible.map(({ track: t, clips: blocks }) => {
+    const clips = blocks.map((c) => {
       const type = clipType(c);
       const m = mediaOf(c);
       const active = c === selected || (c.linkId && c.linkId === selected?.linkId);
       const sel = (active ? ' selected' : '') + (c.linkId ? ' linked' : '');
       let bg = type !== 'audio' && m && m.thumb ? `background-image:url('${m.thumb}')` : '';
+      if (c.linkId) {
+        const name = escapeHtml(c.modelName);
+        const duration = clipDuration(c);
+        return `<div class="clip model${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" title="${name}"
+          style="left:${c.start * pps}px;width:${Math.max(4, duration * pps)}px;${bg}">
+          <span class="name"><svg aria-hidden="true"><use href="#i-linked"/></svg>${name} · ${fmt(duration, false)}</span></div>`;
+      }
       if (type === 'audio' && m) {
         const w = waveform(m, applyWave);
         if (w && w.url) {
@@ -156,24 +164,23 @@ export function render() {
       const prep = m && m.native && m.type === 'video' && (m.proxyState === 'making' || m.proxyState === 'checking');
       const badge = (c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '')
         + (prep ? `<span class="prep" data-prep="${m.id}"><i class="spin"></i>${m.proxyPct > 0 ? `${m.proxyPct} %` : 'Préparation…'}</span>` : '');
-      const icon = c.linkId ? '<svg aria-hidden="true"><use href="#i-linked"/></svg>' : '';
       return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
-        ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${icon}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
+        ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
     let joins = '';
     if (t.kind === 'video' && !hideJoins) {
-      const list = state.clips.filter((c) => c.track === t.id).sort((a, b) => a.start - b.start);
+      const list = blocks.slice().sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
         const a = list[i - 1], b = list[i];
-        if (b.linkId || Math.abs(clipEnd(a) - b.start) > 0.05) continue;
+        if (a.linkId || b.linkId || Math.abs(clipEnd(a) - b.start) > 0.05) continue;
         const has = b.trans && b.trans.type !== 'none';
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;
       }
     }
     // Bouton « + » au bout de la piste vidéo principale.
     let add = '';
-    if (t.id === mainVideoTrack()?.id) {
-      const end = state.clips.filter((c) => c.track === t.id).reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+    if (t.id === mainV?.id) {
+      const end = blocks.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
       add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ouvrir les médias" aria-label="Ouvrir les médias pour ajouter un rush en fin de piste"><svg><use href="#i-plus"/></svg></button>`;
     }
     const row = `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
@@ -221,7 +228,7 @@ function applyWave(media, wave) {
 /** Clips de la piste vidéo principale qui ont un son à montrer. */
 function videoSoundClips(track) {
   if (!track) return [];
-  return state.clips.filter((c) => c.track === track.id && clipType(c) === 'video' && !c.audioOnly);
+  return state.clips.filter((c) => c.track === track.id && !c.linkId && clipType(c) === 'video' && !c.audioOnly);
 }
 
 /**
