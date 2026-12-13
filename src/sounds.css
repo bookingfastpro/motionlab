@@ -1,0 +1,26 @@
+.rail { overflow: auto; scrollbar-width: none; }
+@media (max-width: 900px) {
+  body .rail { justify-content: flex-start; }
+  body .rail button { flex: 1 0 52px; }
+  body .rail [data-tool="captions"] { min-width: 65px; }
+}
+#soundBank input { width: 100%; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--g900); color: var(--text); }
+#soundBank p { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.sound-tabs, .sound-groups { display: flex; gap: 5px; }
+.sound-tabs { padding: 4px; background: var(--line); border-radius: 13px; }
+.sound-tabs button, .sound-groups button { color: var(--muted); background: transparent; padding: 9px; font-size: 12px; }
+.sound-tabs button { flex: 1; border-radius: 10px; }
+.sound-tabs [aria-pressed=true] { background: var(--g500); color: white; }
+.sound-groups { overflow-x: auto; scrollbar-width: thin; margin-bottom: 8px; }
+.sound-groups button { border-radius: 18px; border: 1px solid var(--g600); flex: none; padding: 7px 12px; }
+.sound-groups [aria-pressed=true] { color: var(--audio); background: #5fd9aa16; border-color: #5fd9aa55; }
+.sound-item { display: flex; align-items: center; gap: 5px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.sound-item .sound-play { flex: 1; min-width: 0; display: grid; grid-template-columns: 41px minmax(0,1fr); gap: 3px 10px; padding: 4px 0; text-align: left; background: transparent; color: var(--text); }
+.sound-play span { display: grid; place-items: center; grid-row: span 2; width: 41px; height: 41px; border-radius: 50%; background: var(--g600); }
+.sound-play[aria-pressed=true] span { color: var(--audio); background: radial-gradient(circle closest-side, #243432 88%, transparent 90%), conic-gradient(var(--audio) var(--progress,0%), var(--g600) 0); }
+.sound-play strong, .sound-play small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sound-play strong { font-size: 13px; align-self: end; }
+.sound-play small { font-size: 11px; color: var(--muted); align-self: start; }
+.sound-item .sound-add { background: #ffd54a15; color: var(--beam); border-radius: 13px; width: 40px; height: 40px; }
+.sound-item button:hover { color: var(--beam); }
+.sound-item svg { width: 17px; height: 17px; }

@@ -94,6 +94,7 @@
       <button data-tool="montages"><svg><use href="#i-tpl"/></svg><span>Modèles</span></button>
       <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
       <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
+      <button data-tool="sounds"><svg viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/></svg><span>Son</span></button>
       <button data-tool="audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
       <button data-tool="filters"><svg><use href="#i-filter"/></svg><span>Filtres</span></button>
       <button data-tool="props" class="mobile-only"><svg><use href="#i-sliders"/></svg><span>Réglages</span></button>
@@ -202,6 +203,18 @@
         </div>
         <div class="cat-chips" id="filterCats"></div>
         <div id="filterGrid"></div>
+      </div>
+
+      <div class="tool-panel" data-panel="sounds" id="soundBank" hidden>
+        <h2 class="panel-h">Son</h2>
+        <div class="sound-tabs">
+          <button data-kind="music" aria-pressed="true">Musiques</button>
+          <button data-kind="fx" aria-pressed="false">Bruitages</button>
+        </div>
+        <input type="search" aria-label="Rechercher un son" placeholder="Rechercher un titre, un style…" />
+        <div class="sound-groups"></div>
+        <div class="sound-list"></div>
+        <p>Créations MotionLab • Utilisation libre dans tes montages, même commerciaux, sans attribution.</p>
       </div>
 
       <!-- Audio -->

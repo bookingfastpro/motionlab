@@ -200,6 +200,19 @@ function blobToBase64(blob) {
   });
 }
 
+// Les petits MP3 intégrés deviennent des médias locaux pour le lecteur et l’export natifs.
+export async function storeSound(blob, id) {
+  const { Filesystem, Directory } = await fs();
+  const file = 'ml-v1-' + id + '.mp3';
+  const existing = await mediaFileUrl(file);
+  if (existing) return { path: file, url: existing };
+  const { uri } = await Filesystem.writeFile({
+    path: 'Application Support/media/' + file, directory: Directory.Library,
+    recursive: true, data: await blobToBase64(blob),
+  });
+  return { path: file, url: Capacitor.convertFileSrc(uri) };
+}
+
 /** Écrit un fichier dans le cache de l'app par morceaux (évite de tout garder en double en mémoire). */
 async function writeCacheFile(blob, name, onProgress) {
   const { Filesystem, Directory } = await fs();

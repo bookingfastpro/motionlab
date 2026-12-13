@@ -8,6 +8,7 @@ import { openExport } from './export.js';
 import { renderProps, refreshIfKeyed, propsTabs, propsTabOf, setPropsTab, cleanText } from './props.js';
 import { valueAt, setKeyed } from './effects.js';
 import { openVoice } from './ai.js';
+import { initSounds, stopSoundPreview } from './sounds.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
 import { openProjects, setOnOpened } from './projects.js';
 import { initHome, openHome } from './home.js';
@@ -62,11 +63,15 @@ function sheetChange(fn) {
   if (!isOpen) document.querySelector('.timeline')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
 }
 /** Referme le panneau du bas (téléphone), en douceur. */
-export function closeSheet() { sheetChange(() => document.body.classList.remove('sheet-open')); }
+export function closeSheet() {
+  stopSoundPreview();
+  sheetChange(() => document.body.classList.remove('sheet-open'));
+}
 
 // ---------- barre d'outils (rail) ----------
 let tool = 'media';
 function openTool(name) {
+  stopSoundPreview();
   const body = document.body;
   if (isPhone()) {
     const sheet = name === 'props' ? 'sheet-props' : 'sheet-tool';
@@ -506,7 +511,8 @@ $('musicInput').onchange = async (e) => {
   const [id] = await importFiles([f]);
   if (id) addMusic(id, at);
 };
-function addMusic(id, at) {
+initSounds({ pause: player.pause, add: addMusic, projectId: () => current.id });
+function addMusic(id, at, fx = false) {
   const item = state.media.find(m => m.id === id);
   if (!item || item.type !== 'audio' || !Number.isFinite(item.duration) || item.duration <= 0) {
     toast('Impossible de lire la durée de cette musique.', 'error');
@@ -517,7 +523,7 @@ function addMusic(id, at) {
   if (!track) track = addTrack('audio', { manual: false });
   addClip(id, track.id, at);
   if (isPhone()) closeSheet();
-  toast('Musique ajoutée au curseur');
+  toast(fx ? 'Bruitage ajouté au curseur' : 'Musique ajoutée au curseur');
 }
 
 // glisser des fichiers depuis l'ordinateur
@@ -755,6 +761,7 @@ onLayoutChange(() => timeline.render());
 // ---------- réaction aux changements ----------
 let lastSelected = null;
 onChange((what, detail) => {
+  if (state.playing) stopSoundPreview();
   if (what !== 'proxy' && what !== 'transport' && what !== 'selection' && current.id) scheduleSave();
   const nameInput = $('projectName');
   if (document.activeElement !== nameInput && nameInput.value !== current.name) nameInput.value = current.name;
