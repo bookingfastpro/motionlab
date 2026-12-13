@@ -129,6 +129,11 @@ export function render() {
     const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
     return label + (showSound && t.id === mainV?.id ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
   }).join('');
+  // Compter aussi la ligne de son intégrée, sans mesurer le DOM pendant les gestes.
+  const visibleRows = Array.from(labelsEl.children).slice(1, 6);
+  const heights = visibleRows.map(row => row.classList.contains('vsound') ? 'var(--sound-h)'
+    : row.classList.contains('empty') ? 'var(--empty-h)' : 'var(--track-h)');
+  labelsEl.parentElement.style.setProperty('--visible-tracks-h', `calc(${['var(--ruler-h)', ...heights].join(' + ')})`);
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
   // pistes + clips
