@@ -394,7 +394,8 @@ function getEl(clip) {
   const ce = !exporting && kind !== 'image' && (!clip.frame || clip.volume > 0) ? cleanStatus(m, clip) : null;
   const cleanUrl = ce?.state === 'ready' ? ce.url : null;
   if (kind === 'audio' && cleanUrl) src = cleanUrl;
-  const auxUrl = kind === 'video' ? cleanUrl : null; // vidéo : l'image vient de la vidéo, le son d'un lecteur à part
+  const separate = !precise && clip.trans && clip.trans.type !== 'none' && clip.volume > 0 && m.hasAudio !== false;
+  const auxUrl = kind === 'video' ? cleanUrl || (separate ? src : null) : null;
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src && (e.auxUrl || null) === auxUrl) return e;
   if (e) dispose(clip.id);
   let el;
@@ -438,12 +439,12 @@ function getEl(clip) {
   }
   e = { id: clip.id, el, kind, mediaId: clip.mediaId, srcUrl: src, failedFile }; // (e.src est le nœud audio, voir connect)
   if (auxUrl) {
-    const a = new Audio();
+    const a = document.createElement('audio');
     a.src = auxUrl;
-    a.preload = 'auto';
+    a.preload = separate && clip.start - state.time > 2.5 ? 'metadata' : 'auto';
     e.aux = a;
     e.auxUrl = auxUrl;
-    el.muted = true; // le son vient du lecteur nettoyé
+    el.muted = true; // le son vient du lecteur audio
   }
   if (DIRECT && kind === 'video' && videoLayer) {
     // dans la page, pour qu'iOS décode vraiment ses images ; « garé » (quasi invisible) tant qu'il n'est pas affiché
@@ -557,14 +558,30 @@ function scheduleIdleWarm() {
 }
 const START_HOLD = 1200;  // ms : au plus, l'horloge attend qu'une vidéo qui vient de démarrer tourne vraiment
 
-/** Le lecteur du son nettoyé suit la vidéo : lecture, pause, vitesse et position. */
-function followAux(e) {
+/** Le son reste sur le temps du montage, même pendant le raccord visuel. */
+function followAux(e, c, t) {
   const a = e.aux, el = e.el;
-  if (a.playbackRate !== el.playbackRate) { try { a.playbackRate = el.playbackRate; } catch { /* vitesse refusée */ } }
-  const run = !el.paused && !e.warming && state.playing;
-  if (run && a.paused) { a.currentTime = el.currentTime; a.play().catch(() => {}); }
+  const target = c.trans ? Math.min(c.out, mediaTimeAt(c, Math.max(c.start, t))) : el.currentTime;
+  if (a.preload === 'metadata' && c.start - t <= 2.5) a.preload = 'auto';
+  if (a.playbackRate !== c.speed) { try { a.playbackRate = c.speed; } catch { /* vitesse refusée */ } }
+  const run = !el.paused && !e.warming && state.playing && isActive(c,t);
+  if (run && a.paused) { a.currentTime = target; a.play().catch(() => {}); }
   else if (!run && !a.paused) a.pause();
-  if (Math.abs(a.currentTime - el.currentTime) > (run ? 0.12 : 0.03)) a.currentTime = el.currentTime;
+  if (Math.abs(a.currentTime - target) > (run ? 0.12 : 0.03)) a.currentTime = target;
+}
+
+// Même courbe que LiveMonitor. Le premier intervalle d du rush occupe
+// [début - d, début + d]. Hors de cette zone, le temps source reste intact.
+function introDuration(c, t) {
+  const tr = c.trans;
+  if (!tr || tr.type === 'none' || !(tr.dur > 0) || c.audioOnly || Math.abs(t - c.start) > tr.dur) return 0;
+  const prev = state.clips.find(p => p !== c && p.track === c.track && Math.abs(clipEnd(p) - c.start) <= 0.05);
+  return prev ? Math.min(tr.dur, clipLen(prev), clipLen(c)) : 0;
+}
+
+function pictureTime(c, t, d) {
+  if (d && t < c.start + d) return c.in + Math.max(0, t - c.start + d) * c.speed / 2;
+  return mediaTimeAt(c, Math.max(t, c.start));
 }
 
 // Deux fragments contigus d'un même fichier ont la même horloge source.
@@ -626,12 +643,13 @@ function sync(explicitSeek = false) {
   for (const c of state.clips) {
     if (!available.has(c.id)) continue;
     const e = getEl(c);
-    if (e.file) pausedFrames.seek(e, mediaTimeAt(c, Math.max(c.start, t)));
+    const d = introDuration(c, t);
+    if (e.file) pausedFrames.seek(e, pictureTime(c, t, d));
     if (e.kind === 'image') continue;
     const el = e.el;
-    const active = isActive(c, t);
+    const incoming = d > 0 && t >= c.start - d && t < c.start;
+    const active = isActive(c, t) || incoming;
     if (active) e.parkedAt = null;
-    const incoming = c.trans && c.trans.type !== 'none' && c.start > t && c.start - t <= c.trans.dur;
     if (hasNativeImport && lightPreview() && el.preload === 'metadata') {
       if (!incoming && c.start - t > 0.85) continue;
       el.preload = 'auto';
@@ -643,7 +661,7 @@ function sync(explicitSeek = false) {
       : !active || Math.abs(e.warming.at - mediaTimeAt(c, t)) > 0.001))) {
       e.warming = null;
     }
-    const vol = active && !e.warming ? clipGain(c, t) : 0; // un clip en préchauffage reste muet
+    const vol = active && !incoming && !e.warming ? clipGain(c, t) : 0;
     if (e.gain) {
       setEnhance(e, !!c.enhance);
       e.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.015);
@@ -656,7 +674,8 @@ function sync(explicitSeek = false) {
       if (e.aux && !el.muted) el.muted = true;
     }
     if (active && e.prerolling) e.prerolling = false; // raccord : le lecteur tourne déjà
-    if (el.playbackRate !== c.speed) { try { el.playbackRate = c.speed; } catch { /* vitesse refusée : tant pis */ } }
+    const rate = active && d && t < c.start + d ? c.speed / 2 : c.speed;
+    if (el.playbackRate !== rate) { try { el.playbackRate = rate; } catch { /* vitesse refusée : tant pis */ } }
     if (!(active && state.playing) || explicitSeek) {
       e.activeSince = null;
       e.clockStarted = false;
@@ -670,7 +689,7 @@ function sync(explicitSeek = false) {
         e.startPosition = el.currentTime;
       }
       // à l'export, on vise un poil après le début de l'image pour éviter les arrondis à la frontière de deux images
-      const target = mediaTimeAt(c, t) + (precise ? 0.0008 : 0);
+      const target = pictureTime(c, t, d) + (precise ? 0.0008 : 0);
       if (state.playing) {
         const now = performance.now();
         const drift = (target - el.currentTime) / c.speed;
@@ -718,7 +737,7 @@ function sync(explicitSeek = false) {
         e.parkedAt = c.in;
       }
     }
-    if (e.aux) followAux(e);
+    if (e.aux) followAux(e, c, t);
   }
 }
 
@@ -1112,7 +1131,12 @@ function moveWindow(rebuild = false) {
   const next = upcoming && (upcoming.model || upcoming.start - state.time <= lead) ? upcoming : null;
   if (rebuild || current !== activeSpan || next !== nextSpan) {
     const size = canvasSize(state.aspect, 360);
-    const planFor = span => span && windowPlan(state, span, ...size);
+    const planFor = span => {
+      const plan = span && windowPlan(state, span, ...size);
+      // Le fichier de secours à coupes franches ne contient qu'une photo du
+      // deuxième plan. Pour un effet non pris en charge en natif, lire les deux.
+      return plan?.videos?.some(c => c.trans && c.trans.type !== 'none') ? null : plan;
+    };
     const plan = !rebuild && current === activeSpan ? cache.current?.plan :
       !rebuild && current && current === nextSpan ? ahead.current?.plan : planFor(current);
     const following = next && (next === nextSpan && !rebuild ? ahead.current?.plan : planFor(next));
@@ -1410,7 +1434,9 @@ function mediaClock(t) {
     if (!e || e.kind === 'image') continue;
     const el = e.el;
     if (el.paused || el.seeking || el.readyState < 3) continue;
-    const mt = c.start + (el.currentTime - c.in) / c.speed;
+    const d = introDuration(c, t);
+    const pos = (el.currentTime - c.in) / c.speed;
+    const mt = c.start + (pos < d ? 2 * pos - d : pos);
     if (mt >= c.start && mt < clipEnd(c)) {
       if (!isIOS || exporting || e.kind === 'video') return mt;
       audioTime ??= mt;
@@ -1458,7 +1484,7 @@ function waitingForMedia(now) {
     // confirmée, ne plus réarmer l'attente de départ avant la prochaine pause ou recherche.
     if (e.clockStarted) return false;
     if (!el.paused) {
-      const ahead = (el.currentTime - mediaTimeAt(c, state.time)) / c.speed;
+      const ahead = (el.currentTime - pictureTime(c, state.time, introDuration(c, state.time))) / c.speed;
       const moving = isIOS && el.currentTime > e.startPosition && ahead > 0.005 && ahead <= elapsed / 1000 + 0.08;
       const ready = !el.seeking && (e.live || (el.readyState >= 2 && ahead > 0.04));
       if (moving || ready || (isIOS && !el.seeking && el.readyState >= 3 && elapsed >= 80)) {

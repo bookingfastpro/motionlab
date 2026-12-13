@@ -188,7 +188,7 @@ test('Une coupe continue réutilise le lecteur, un raccord rogné en prépare un
   assert.equal(created[0].currentTime, 2);
 });
 
-test('Une transition garde ses deux sources et le plan entrant immobile', () => {
+test('Le plan entrant avance pendant le raccord et son audio démarre à la coupe', () => {
   appendClips(['rush']);
   player.seek(1);
   splitSelected();
@@ -196,9 +196,31 @@ test('Une transition garde ses deux sources et le plan entrant immobile', () => 
   state.playing = true;
   state.time = 0.98;
   player.refresh();
-  assert.equal(created.length, 2);
-  assert.equal(created[1].paused, true);
-  assert.equal(created[1].currentTime, 1);
+  const [, incoming, sound] = created;
+  assert.equal(incoming.paused, false);
+  assert.equal(incoming.playbackRate, 0.5);
+  assert.equal(incoming.currentTime, 1.24);
+  assert.equal(incoming.muted, true);
+  assert.equal(sound.kind, 'audio');
+  assert.equal(sound.paused, true);
+  player.seek(1);
+  assert.equal(incoming.currentTime, 1.25);
+  assert.equal(sound.paused, false);
+  assert.equal(sound.currentTime, 1);
+  player.seek(1.5);
+  assert.equal(incoming.playbackRate, 1);
+  assert.equal(incoming.currentTime, 1.5);
+  assert.equal(sound.currentTime, 1.5);
+});
+
+test('Défilement du raccord sans retour arrière, même sur un rush court et accéléré', () => {
+  appendClips(['rush', 'rush']);
+  Object.assign(state.clips[1], { in: 2, out: 3, speed: 2, volume: 0, trans: { type: 'fade', dur: 1 } });
+  const times = [4.5, 4.75, 5, 5.25, 5.45].map(t => {
+    player.seek(t);
+    return created[1].currentTime;
+  });
+  assert.deepEqual(times, [2, 2.25, 2.5, 2.75, 2.95]);
 });
 
 test('Une rafale de coupes ne charge pas tous les plans à venir', () => {

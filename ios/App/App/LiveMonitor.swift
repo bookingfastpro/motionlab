@@ -227,17 +227,17 @@ struct LiveComposition {
                 track = lane
                 lanes.append(lane)
             }
-            if overlap > .zero {
-                // Maintenir la première image du rush entrant sans avancer sa bande son.
-                let frozen = CMTimeRange(start:stamp(from),duration:stamp(min(to-from,1.0/120)))
-                try track.insertTimeRange(frozen,of:src,at:first)
-                track.scaleTimeRange(CMTimeRange(start:first,duration:frozen.duration),toDuration:overlap)
-            }
             let segment = CMTimeRange(start:stamp(from),duration:stamp(to-from))
-            try track.insertTimeRange(segment,of:src,at:start)
+            try track.insertTimeRange(segment,of:src,at:first)
             let target = CMTimeSubtract(stamp(num(c,"end")),start)
             if segment.duration != target {
-                track.scaleTimeRange(CMTimeRange(start:start,duration:segment.duration),toDuration:target)
+                track.scaleTimeRange(CMTimeRange(start:first,duration:segment.duration),toDuration:target)
+            }
+            if overlap > .zero {
+                // Étaler le début de l'image sur le raccord et sa sortie. La suite
+                // retrouve ses repères exacts, sans rejouer le début ni toucher au son.
+                let intro = CMTimeMinimum(overlap,target)
+                track.scaleTimeRange(CMTimeRange(start:first,duration:intro),toDuration:CMTimeAdd(intro,overlap))
             }
             var orientation = src.preferredTransform
             if exportFPS != nil && type == .video {
