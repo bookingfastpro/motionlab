@@ -140,8 +140,7 @@ export function render() {
 
   // pistes + clips
   const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
-  // Seuls les clips avec poignées de rognage ont besoin de dégager leurs bords.
-  const trimming = selected && !selected.linkId && ['video', 'image'].includes(clipType(selected));
+  const hideJoins = selected && (selected.linkId || ['video', 'image'].includes(clipType(selected)));
   const rows = visible.map(({ track: t, clips: blocks, sounds }) => {
     const clips = blocks.map((c) => {
       const type = clipType(c);
@@ -175,11 +174,10 @@ export function render() {
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
     let joins = '';
-    if (t.kind === 'video') {
+    if (t.kind === 'video' && !hideJoins) {
       const list = blocks.slice().sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
         const a = list[i - 1], b = list[i];
-        if (trimming && (a === selected || b === selected)) continue;
         if (Math.abs(clipEnd(a) - b.start) > 0.05) continue;
         const has = b.trans && b.trans.type !== 'none';
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;

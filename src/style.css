@@ -357,8 +357,9 @@ body.is-empty #canvas { visibility: hidden; }
 .clip .kf { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 10px; color: var(--beam); font-style: normal; pointer-events: none; }
 .join {
   position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: 22px; height: 22px; min-height: 0; padding: 0;
-  border-radius: 7px; font-size: 13px; background: var(--g600); color: var(--text); box-shadow: 0 0 0 2px var(--g800);
+  border-radius: 7px; font-size: 13px; background: var(--g600); color: var(--text); box-shadow: 0 0 0 2px var(--g800); opacity: 0;
 }
+.track-row:hover .join, .join.has { opacity: 1; }
 .join.has { background: var(--text); color: var(--g900); }
 /* l'effet « bouton enfoncé » (scale) remplaçait le centrage : l'icône sautait de côté au toucher */
 .join:active:not(:disabled), html.native .join:active:not(:disabled) { transform: translate(-50%, -50%); transition: none; }
@@ -425,7 +426,7 @@ body.home-open .toasts, body:has(.modal:not([hidden])) .toasts {
 /* ---------- écrans tactiles ---------- */
 @media (pointer: coarse) {
   .clip .h { width: 18px; }
-  .join { width: 28px; height: 28px; }
+  .join { opacity: 1; width: 28px; height: 28px; }
   .media-item .add { opacity: 1; }
 }
 
