@@ -169,7 +169,10 @@
       <div class="tool-panel" data-panel="elements" hidden>
         <h2 class="panel-h">Éléments animés</h2>
         <p class="hint">Appuie sur ▶ pour essayer, puis sur la vignette pour ajouter au curseur.</p>
-        <div class="cat-chips" id="elementCats"></div>
+        <div id="elementCats">
+          <input type="search" id="elementSearch" placeholder="Rechercher…" aria-label="Rechercher un élément">
+          <select id="elementGroup" aria-label="Catégorie d’éléments"></select>
+        </div>
         <div id="elementStyles"></div>
       </div>
       <!-- Sous-titres -->

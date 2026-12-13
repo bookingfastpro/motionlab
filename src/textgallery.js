@@ -2,6 +2,9 @@
 import { TEXT_TEMPLATES as TEMPLATES, drawText, DEFAULT_STYLE } from './text.js';
 import { elements } from './elements.js';
 import { editorial } from './editorial.js';
+import { widgets } from './widgets.js';
+const library=[...widgets,...elements,...editorial];
+const fold=str=>str.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 const PW = 320, PH = 180;
 const STATIC_T = 2.2; // instant montré quand on ne survole pas (animations terminées)
@@ -25,6 +28,7 @@ function fakeClip(tpl) {
 }
 
 function paint(canvas, tpl, t) {
+  if(!canvas.width){canvas.width=PW;canvas.height=PH;}
   const g = canvas.getContext('2d');
   const grd = g.createLinearGradient(0, 0, PW, PH);
   grd.addColorStop(0, '#34334a');
@@ -90,39 +94,53 @@ let stopPreview;
 const observers = new Map();
 export function renderGallery(pack=false,current='Tous') {
   stopPreview?.();
-  const templates = pack ? [...editorial,...elements] : TEMPLATES;
+  const templates = pack ? library : TEMPLATES;
   const CATS = [...new Set(templates.map(t=>t.cat))];
   observers.get(pack)?.disconnect();
   const chips = document.getElementById(pack?'elementCats':'textCats');
-  chips.innerHTML = ['Tous', ...CATS].map((c) => `<button data-cat="${c}" class="${c === current ? 'active' : ''}">${c}</button>`).join('');
-  chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => {
-    const scroll=chips.scrollLeft;
-    renderGallery(pack,b.dataset.cat);
-    chips.scrollLeft=scroll;
-    if(pack) chips.closest('.drawer').scrollTop=0;
-  }; });
+  let query='';
+  if(pack){
+    const search=document.getElementById('elementSearch'),group=document.getElementById('elementGroup');
+    if(!group.options.length){
+      group.add(new Option('Tous ('+library.length+')','Tous'));
+      group.add(new Option('Nouveaux ('+widgets.length+')','Nouveaux'));
+      for(const cat of CATS)group.add(new Option(cat,cat));
+      group.onchange=()=>{search.value='';renderGallery(true,group.value);chips.closest('.drawer').scrollTop=0;};
+      search.oninput=()=>{group.value='Tous';renderGallery(true);chips.closest('.drawer').scrollTop=0;};
+    }
+    query=fold(search.value);
+  }else{
+    chips.innerHTML = ['Tous', ...CATS].map((c) => `<button data-cat="${c}" class="${c === current ? 'active' : ''}">${c}</button>`).join('');
+    chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => {
+      const scroll=chips.scrollLeft;
+      renderGallery(false,b.dataset.cat);
+      chips.scrollLeft=scroll;
+    }; });
+  }
 
   const host = document.getElementById(pack?'elementStyles':'textStyles');
-  const cats = current === 'Tous' ? CATS : [current];
+  const cats = current === 'Tous' ? CATS : current==='Nouveaux' ? [...new Set(widgets.map(t=>t.cat))] : [current];
   const sections = cats.flatMap(cat => {
-    const items = templates.filter(t=>t.cat===cat);
+    const items = templates.filter(t=>t.cat===cat && (!query || fold([t.cat,t.name,t.text,t.style.detail,t.style.extra].join(' ')).includes(query)));
+    if(!items.length)return [];
     if (cat !== 'Animés') return [[cat,items]];
     return ['Lettres en mouvement','Révélations','Rythme des mots','Électrique','Titres de cinéma','Autres animations']
       .map((label,i)=>[label,items.slice(i*10,i===5 ? undefined : (i+1)*10)]);
   });
   host.innerHTML = sections.map(([label,items]) => `
     <h3 class="gallery-h">${label}</h3>
-    <div class="tpl-grid${pack && (items[0]?.key || [0,4].includes(items[0]?.family))?' wide-elements':''}">${items.map((t) => `
+    <div class="tpl-grid${items[0]?.widget?' widget-grid':pack && (items[0]?.key || [0,4].includes(items[0]?.family))?' wide-elements':''}">${items.map((t) => `
       <div class="text-tile"><button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
-        <canvas width="${PW}" height="${PH}"></canvas><span>${t.name}</span>
+        <canvas width="0" height="0"></canvas><span>${t.name}</span>
       </button>${pack || t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
 
+  if(!sections.length)host.textContent='Aucun élément trouvé. Essaie un autre mot.';
   const still = tpl=>tpl.style.element && tpl.style.button ? .52 : STATIC_T;
   const visibleCards = new IntersectionObserver(entries=>{
-    for (const {target,isIntersecting} of entries) if (isIntersecting) {
-      visibleCards.unobserve(target);
-      target._visible = true;
-      paint(target,target._template,still(target._template));
+    for (const {target,isIntersecting} of entries) {
+      target._visible=isIntersecting;
+      if(isIntersecting)paint(target,target._template,still(target._template));
+      else if(target.width){target.width=0;target.height=0;}
     }
   },{rootMargin:'140px'});
   observers.set(pack,visibleCards);
@@ -138,7 +156,7 @@ export function renderGallery(pack=false,current='Tous') {
       const t0 = performance.now();
       const loop = () => {
         const t = (performance.now() - t0) / 1000;
-        if (t > 2.5 || !cv.isConnected || cv.closest('[hidden]')) return stop();
+        if (t > 2.5 || !cv.isConnected || !cv._visible || cv.closest('[hidden]')) return stop();
         paint(cv, tpl, t);
         raf = requestAnimationFrame(loop);
       };
@@ -149,7 +167,7 @@ export function renderGallery(pack=false,current='Tous') {
       if (stopPreview !== stop) return;
       stopPreview = null;
       cancelAnimationFrame(raf);
-      paint(cv, tpl, still(tpl));
+      if(cv._visible)paint(cv, tpl, still(tpl));
     };
     const auto = () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start(); };
     card.onpointerenter = e => { if (e.pointerType === 'mouse') auto(); };

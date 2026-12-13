@@ -7,6 +7,7 @@ import { motionUnit, introLength } from './kinetic.js';
 import { elementOf, elementIntro } from './elements.js';
 import { editorialOf, editorialIntro } from './editorial.js';
 import { accentOf, accentIntro } from './accents.js';
+import { widgetOf, widgetIntro } from './widgets.js';
 import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
@@ -25,6 +26,7 @@ export function copyCandidate(plan, customRate) {
 // Fin de l'animation interne de drawText, en temps source. Après l'entrée
 // une seule texture suffit, même si le titre reste affiché plusieurs minutes.
 function titleIntro(c) {
+  if (widgetOf(c)) return widgetIntro;
   if (accentOf(c)) return accentIntro;
   if (editorialOf(c)) return editorialIntro;
   if (elementOf(c)) return elementIntro;

@@ -4,6 +4,7 @@ import { toast, icon } from './ui.js';
 import { elementOf, cropAvatar } from './elements.js';
 import { editorialOf, motions } from './editorial.js';
 import { accentOf } from './accents.js';
+import { widgetOf } from './widgets.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
@@ -193,6 +194,28 @@ const gradStop = (i) => ({
   set: (c, v) => { const g = [...(c.style.grad || DEFAULT_STYLE.grad)]; g[i] = v; c.style.grad = g; },
 });
 function elementControls(item) {
+  if(item.widget){
+    const labels={
+      vote:['Question','Option A','Option B','Votes pour A'],quiz:['Question','Proposition','Bonne réponse'],
+      bubble:['Message','Réponse'],versus:['Séparateur','Gauche','Droite'],
+      boarding:['Destination','Porte','Heure'],plane:['Départ','Arrivée','Durée'],
+      match:['Score','Équipe gauche','Équipe droite'],podium:['Première place','Deuxième place','Troisième place'],
+      checklist:['Tâche 1','Tâche 2','Tâche 3'],price:['Prix actuel','Ancien prix','Mention'],
+      compare:['Titre','Gauche','Droite','Résultat'],calendar:['Jour','Mois','Légende'],
+      slider:['Question','Minimum','Maximum','Position']
+    }[item.key]||[];
+    return [
+      card(item.name),
+      ...['text','detail','extra'].flatMap((key,i)=>i && !item.style[key]?[]:
+        [{type:'elementField',key,label:labels[i]||['Texte','Détail','Complément'][i]}]),
+      ...(item.family===10?[sw('Afficher la légende',st('showLabel'))]:[]),
+      ...(item.style.value!=null?[rng(labels[3]||'Niveau',st('value'),0,100,1,{unit:'%',reset:item.style.value})]:[]),
+      card('Style et animation'),
+      colr('Couleur',st('color')),
+      sel('Police',st('font'),FONTS.map(f=>[f,f])),
+      rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
+    ];
+  }
   if(item.accent) return [
     card(item.name),colr('Couleur',st('color')),
     rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
@@ -549,7 +572,7 @@ export function renderProps() {
   if (type === 'text') c.style = { ...DEFAULT_STYLE, ...c.style };
   const tabs = TABS.filter((tb) => (!c.linkId || tb.id === 'trans') && tb.when(type, c));
   const tab = tabs.find((tb) => tb.id === lastTab[type]) || tabs[0];
-  const item = tab.id==='text' && (accentOf(c)||editorialOf(c)||elementOf(c));
+  const item = tab.id==='text' && (widgetOf(c)||accentOf(c)||editorialOf(c)||elementOf(c));
   const controls = (item ? elementControls(item) : tab.controls).filter((ctl) => !ctl.when || ctl.when(type, c));
   const [typeLabel, typeColor] = TYPE_INFO[type];
   const canReplace = !c.linkId && type !== 'text';
@@ -928,7 +951,7 @@ export function renderProps() {
     switch (tab.id) {
       case 'text': {
         const keep = {};
-        if(item?.key) for(const key of ['rows','number','subtitle']) if(key in c.style) keep[key]=c.style[key];
+        if(item?.key) for(const key of ['rows','number','subtitle','detail','extra','value']) if(key in c.style) keep[key]=c.style[key];
         c.style = { ...DEFAULT_STYLE, ...(item?.style || {}), ...keep };
         break;
       }

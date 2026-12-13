@@ -513,7 +513,12 @@ body.home-open .toasts, body:has(.modal:not([hidden])) .toasts {
 #elementStyles .tpl-grid { grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); }
 #elementStyles .wide-elements { grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); }
 #elementStyles .tpl-card span { font-size:12px; }
-#elementCats { position:sticky; top:-18px; z-index:3; padding-block:8px; background:var(--g800); }
+#elementCats { display:grid; grid-template-columns:1.04fr 1fr; gap:6px; position:sticky; top:-18px; z-index:3; padding-block:8px; background:var(--g800); }
+#elementCats :is(input,select) { width:100%; min-width:0; height:40px; padding:0 9px; font-size:13px; border-radius:11px; background:var(--g850); color:var(--text); border:1px solid var(--line); }
+#elementCats input[type=search] { font-size:16px; }
+#elementCats input::placeholder { font-size:13px; }
+#elementStyles .widget-grid { grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr)); }
+#elementStyles .widget-grid .tpl-card span { font-size:11px; }
 @media (max-width:900px) { #elementCats { top:22px; } }
 .rail button[data-tool="elements"] { min-width:61px; }
 .agenda-rows { display:grid; gap:9px; max-height:310px; padding:4px; overflow:auto; overscroll-behavior:contain; }

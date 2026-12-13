@@ -4,6 +4,7 @@ import { kineticTemplates, motionNames, motionUnit, animateUnit } from './kineti
 import { elementOf, drawElement } from './elements.js';
 import { editorialOf, drawEditorial } from './editorial.js';
 import { accentOf, drawAccent } from './accents.js';
+import { widgetOf, drawWidget } from './widgets.js';
 const TEMPLATES = [...kineticTemplates, ...originals];
 
 export const FONTS = [
@@ -203,6 +204,7 @@ function paint(ctx, text, x, y, s, u, fill, rgb) {
  * Retourne la boîte englobante { x, y, w, h } en pixels du canvas.
  */
 export function drawText(ctx, c, local, W, H) {
+  if (widgetOf(c)) return drawWidget(ctx,c,local,W,H);
   if (accentOf(c)) return drawAccent(ctx,c,local,W,H);
   if (editorialOf(c)) return drawEditorial(ctx,c,local,W,H);
   if (elementOf(c)) return drawElement(ctx,c,local,W,H);
