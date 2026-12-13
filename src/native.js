@@ -200,30 +200,10 @@ function blobToBase64(blob) {
   });
 }
 
-export async function savedSound(id) {
-  const path = 'ml-v1-' + id + '.mp3';
-  const url = await mediaFileUrl(path);
-  return url ? { path, url } : null;
-}
-
-export async function storeSound(blob, id) {
-  const { Filesystem, Directory } = await fs();
-  const file = 'ml-v1-' + id + '.mp3';
-  const existing = await mediaFileUrl(file);
-  if (existing) return { path: file, url: existing };
-  const path = 'Application Support/media/' + file;
-  await Filesystem.mkdir({path:'Application Support/media', directory:Directory.Library, recursive:true}).catch(()=>{});
-  try {
-    await writeCacheFile(blob,file);
-    await Filesystem.rename({from:file,directory:Directory.Cache,to:path,toDirectory:Directory.Library});
-  } catch (e) {
-    await Filesystem.deleteFile({path:file,directory:Directory.Cache}).catch(()=>{});
-    throw e;
-  }
-  const saved = await savedSound(id);
-  if (!saved) throw Error('Enregistrement impossible');
-  return saved;
-}
+export const soundBankBridge = {
+  importSound: options => MediaImport.importSound(options),
+  cancelSound: options => MediaImport.cancelSound(options),
+};
 
 /** Écrit un fichier dans le cache de l'app par morceaux (évite de tout garder en double en mémoire). */
 async function writeCacheFile(blob, name, onProgress) {

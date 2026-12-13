@@ -22,6 +22,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         CAPPluginMethod(name: "controlPreview", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "importSound", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelSound", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeProxy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scrubFrame", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
@@ -117,6 +119,112 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     /// Adresse lisible par la vue web (capacitor://localhost/_capacitor_file_/…), lecture par morceaux comprise.
     private func webURL(_ url: URL) -> String {
         return bridge?.portablePath(fromLocalURL: url)?.absoluteString ?? url.absoluteString
+    }
+
+    // Un seul ajout à la fois dans le panneau Son. Garder les MP3 hors du pont JS.
+    private let soundQueue = DispatchQueue(label: "motionlab.sounds", qos: .userInitiated)
+    private var soundDownload: (token: String, task: URLSessionDownloadTask)?
+
+    @objc func cancelSound(_ call: CAPPluginCall) {
+        soundQueue.async {
+            if let current = self.soundDownload, current.token == call.getString("token") {
+                current.task.cancel()
+                self.soundDownload = nil
+            }
+            call.resolve()
+        }
+    }
+
+    private func soundDuration(_ file: URL, bytes: Int?) -> Double? {
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, bytes == nil || size == bytes else { return nil }
+        let asset = AVURLAsset(url: file)
+        let seconds = CMTimeGetSeconds(asset.duration)
+        guard asset.isPlayable, seconds.isFinite, seconds > 0,
+              !asset.tracks(withMediaType: .audio).isEmpty else { return nil }
+        return seconds
+    }
+
+    private func resolveSound(_ call: CAPPluginCall, _ file: URL, _ seconds: Double) {
+        call.resolve(["path": file.path, "url": webURL(file), "duration": seconds])
+    }
+
+    private func saveSound(_ call: CAPPluginCall, source: URL, dest: URL, bytes: Int?) {
+        let fm = FileManager.default
+        let temp = dest.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".mp3")
+        do {
+            try fm.copyItem(at: source, to: temp)
+            defer { try? fm.removeItem(at: temp) }
+            guard let duration = soundDuration(temp, bytes: bytes) else {
+                call.reject("MP3 invalide", "SOUND_INVALID")
+                return
+            }
+            try fm.moveItem(at: temp, to: dest)
+            resolveSound(call, dest, duration)
+        } catch { call.reject("Copie impossible", "SOUND_STORAGE") }
+    }
+
+    @objc func importSound(_ call: CAPPluginCall) {
+        soundQueue.async {
+            guard let id = call.getString("id"), let token = call.getString("token"),
+                  let dir = try? self.mediaDir() else {
+                call.reject("Dossier indisponible", "SOUND_STORAGE")
+                return
+            }
+            let source: URL
+            let bytes: Int
+            if id.range(of: #"^fx-(0[1-9]|[1-4][0-9]|50)\z"#, options: .regularExpression) != nil {
+                guard let bundled = Bundle.main.url(forResource: id, withExtension: "mp3", subdirectory: "public/sounds"),
+                      let size = try? bundled.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+                    call.reject("Bruitage absent", "SOUND_MISSING")
+                    return
+                }
+                source = bundled
+                bytes = size
+            } else {
+                guard id.range(of: #"^pd-[a-f0-9]{40}\z"#, options: .regularExpression) != nil,
+                      let raw = call.getString("url"), let remote = URL(string: raw),
+                      raw.hasPrefix("https://raw.githubusercontent.com/0lhi/FreePD/"),
+                      remote.host == "raw.githubusercontent.com", remote.query == nil, remote.fragment == nil,
+                      remote.path.range(of: #"^/0lhi/FreePD/[a-f0-9]{40}/[A-Za-z]+/[^/]+\.[Mm][Pp]3\z"#, options: .regularExpression) != nil,
+                      let size = call.getInt("bytes"), (1...32_000_000).contains(size) else {
+                    call.reject("Référence invalide", "SOUND_INVALID")
+                    return
+                }
+                source = remote
+                bytes = size
+            }
+            let cached = dir.appendingPathComponent("ml-v1-" + id + ".mp3")
+            if let duration = self.soundDuration(cached, bytes: bytes) {
+                self.resolveSound(call, cached, duration)
+                return
+            }
+            // Conserver tout fichier déjà référencé par un autre projet.
+            let dest = FileManager.default.fileExists(atPath: cached.path)
+                ? dir.appendingPathComponent(UUID().uuidString + ".mp3") : cached
+            if source.isFileURL {
+                self.saveSound(call, source: source, dest: dest, bytes: bytes)
+                return
+            }
+            self.soundDownload?.task.cancel()
+            let task = URLSession.shared.downloadTask(with: source) { file, response, error in
+                // L'URL temporaire n'est valable que pendant cette callback.
+                self.soundQueue.sync {
+                    guard self.soundDownload?.token == token else {
+                        call.reject("Ajout annulé", "SOUND_CANCELLED")
+                        return
+                    }
+                    self.soundDownload = nil
+                    guard error == nil, let file = file, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                        call.reject("Téléchargement impossible", "SOUND_NETWORK")
+                        return
+                    }
+                    self.saveSound(call, source: file, dest: dest, bytes: bytes)
+                }
+            }
+            self.soundDownload = (token, task)
+            task.resume()
+        }
     }
 
     // Fichiers et iCloud : iOS télécharge une copie temporaire avant de la remettre à l'app.

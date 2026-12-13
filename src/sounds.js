@@ -1,8 +1,9 @@
 import samples from './soundCatalog.json';
 import { musicIndex, onlineMusic, audioDuration } from './music.js';
 import { state, importFiles, importNative } from './state.js';
-import { hasNativeImport, storeSound, savedSound } from './native.js';
+import { hasNativeImport, soundBankBridge } from './native.js';
 import { icon, toast } from './ui.js';
+import { importBankSound, soundError } from './soundImport.js';
 import './sounds.css';
 
 const local = sound => state.media.find(m => m.soundId === sound.id && m.url);
@@ -52,24 +53,23 @@ async function mediaFor(sound, active, signal) {
   const found = local(sound);
   if (found) return found.id;
   const name = sound.title + '.mp3';
-  let location = hasNativeImport && await savedSound(sound.id);
-  let blob, seconds = sound.seconds;
-  if (!location) {
+  let id;
+  if (hasNativeImport) {
+    id = await importBankSound(sound, signal, active, soundBankBridge, importNative);
+  } else {
     const response = await fetch(url(sound), {signal});
     if (!response.ok) throw Error('MP3 indisponible');
-    blob = await response.blob();
+    const blob = await response.blob();
     if (sound.bytes && blob.size !== sound.bytes) throw Error('Fichier incomplet');
     if (!active()) return;
     if (sound.url) {
       const src = URL.createObjectURL(blob);
-      try { seconds = await audioDuration(src); } finally { URL.revokeObjectURL(src); }
+      try { await audioDuration(src); } finally { URL.revokeObjectURL(src); }
     }
-    if (hasNativeImport && active()) location = await storeSound(blob,sound.id);
-  } else if (!seconds) seconds = await audioDuration(location.url);
-  if (!active()) return;
-  const [id] = location
-    ? await importNative(async () => [{ ...location, name, type: 'audio', duration: seconds, hasAudio: true }])
-    : await importFiles([new File([blob], name, { type: 'audio/mpeg' })]);
+    if (!active()) return;
+    [id] = await importFiles([new File([blob], name, { type: 'audio/mpeg' })]);
+  }
+  if (!id || !active()) return;
   const media = state.media.find(m => m.id === id);
   if (media) media.soundId = sound.id;
   return id;
@@ -161,7 +161,7 @@ export function initSounds({ pause, add, projectId }) {
     const active = () => project === projectId() && !signal.aborted;
     const timer = setTimeout(()=>busy?.abort('timeout'),90000);
     button.disabled = true;
-    status.innerHTML = '<span>' + (local(sound) ? 'Ajout' : 'Téléchargement') + ' · ' + escape(sound.title) + '</span><button data-cancel>Annuler</button>';
+    status.innerHTML = '<span>' + (local(sound) || !sound.url ? 'Ajout' : 'Téléchargement') + ' · ' + escape(sound.title) + '</span><button data-cancel>Annuler</button>';
     try {
       const id = await mediaFor(sound, active, signal);
       if (id && active()) {
@@ -169,8 +169,11 @@ export function initSounds({ pause, add, projectId }) {
         add(id, at, !sound.url);
         button.closest('.sound-item')?.querySelector('small')?.replaceChildren(sound.group + ' · Dans le projet');
       }
-    } catch {
-      if (!signal.aborted || signal.reason==='timeout') toast('Ajout impossible. Vérifie la connexion et l’espace disponible.', 'error');
+    } catch (error) {
+      if (project === projectId() && (!signal.aborted || signal.reason === 'timeout')) {
+        console.warn('Ajout du son', sound.id, error.code || error.message);
+        toast(soundError(error, signal), 'error');
+      }
     } finally {
       clearTimeout(timer);
       status.replaceChildren();
