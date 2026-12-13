@@ -8,6 +8,7 @@ import * as player from './player.js';
 import { waveform } from './audio.js';
 import { keyTimes } from './effects.js';
 import { TRANSITIONS } from './transitions.js';
+import { edgeSpeed, insertionPlan } from './reorder.js';
 
 const $ = (id) => document.getElementById(id);
 let labelsEl, scrollEl, contentEl, playheadEl;
@@ -37,6 +38,7 @@ let glide = false;
 let pinchActive = false;
 let touching = false;  // un doigt fait défiler la timeline
 let liftedId = null;   // clip soulevé par un appui long (garde son effet visuel pendant le déplacement)
+let moving = false;
 
 let onQuickAdd = () => {};
 /** Action du bouton « + » au bout de la piste vidéo (branchée par main.js). */
@@ -60,7 +62,7 @@ export function init() {
     if (!isCentered()) return;
     // Un dernier événement de défilement iOS peut arriver après le bouton Lecture.
     // Le glissement manuel met déjà le lecteur en pause avant de déplacer la piste.
-    if (isIOS && state.playing) return;
+    if (moving || (isIOS && state.playing)) return;
     if (!scrollEl.clientWidth || pinchActive || Math.abs(scrollEl.scrollLeft - appScroll) < 1.5) return;
     appScroll = scrollEl.scrollLeft;
     const t = Math.max(0, Math.min(projectDuration(), scrollEl.scrollLeft / state.pps));
@@ -472,7 +474,7 @@ function bindPan() {
         clipEl.classList.add('lifted');
         liftedId = clipEl.dataset.id;
         // on bascule sur le déplacement classique d'un clip, à partir de la position actuelle du doigt
-        startDrag({ clientX: g.lx, clientY: g.y0, target: clipEl, preventDefault() {}, stopPropagation() {} }, clipEl);
+        startDrag({ pointerId: g.id, clientX: g.lx, clientY: g.y0, target: clipEl, preventDefault() {}, stopPropagation() {} }, clipEl);
       }, rush ? RUSH_HOLD : LONG_PRESS);
     }
   });
@@ -504,7 +506,7 @@ function bindPan() {
         g.dragging = true;
         liftedId = g.clipEl.dataset.id;
         haptic('light');
-        startDrag({ clientX: g.x0, clientY: g.y0, target: g.clipEl, preventDefault() {}, stopPropagation() {} }, g.clipEl);
+        startDrag({ pointerId: g.id, clientX: g.x0, clientY: g.y0, target: g.clipEl, preventDefault() {}, stopPropagation() {} }, g.clipEl);
         return;
       }
       touching = true;
@@ -557,6 +559,138 @@ function bindPan() {
   scrollEl.addEventListener('pointercancel', end);
 }
 
+// Le déplacement est une prévisualisation DOM. Aucun déplacement de source,
+// nouveau décodage ou changement d'historique avant le dépôt.
+function moveBlock(e, clip, type) {
+  const group = clipGroup(clip), pts = snapPoints(group);
+  const duration = group.end - group.start;
+  const row = timelineRows().find(r => r.clips.some(b => b.id === clip.id));
+  if (!row || moving) return;
+  const visual = clip.linkId || type === 'video' || type === 'image';
+  const byId = new Map(state.clips.map(c => [c.id, c]));
+  const blocks = row.clips.filter(b => b.linkId || ['video','image'].includes(clipType(b)))
+    .map(b => ({ id: b.id, ...clipGroup(byId.get(b.id)) })).sort((a,b) => a.start-b.start);
+  const pps = state.pps, initialScroll = scrollEl.scrollLeft;
+  let x = e.clientX, y = e.clientY, frame = 0, last = 0, scroll = initialScroll;
+  let ghost, slot, source, wave, bounds, limit, rows, lastIndex, plan, target = row.track, start = group.start;
+  const reorder = visual && blocks.length > 1;
+  const lastEnd = reorder ? blocks.at(-1).end : 0;
+  const shifted = new Map();
+  function begin() {
+    if (state.playing) player.pause();
+    source = contentEl.querySelector(`.clip[data-id="${clip.id}"]`);
+    if (!source) return false;
+    moving = true;
+    bounds = scrollEl.getBoundingClientRect();
+    limit = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+    rows = [...contentEl.querySelectorAll('.track-row[data-track]')].map(node => ({
+      node, track: trackOf(node.dataset.track), rect: node.getBoundingClientRect(),
+    }));
+    wave = contentEl.querySelector(`.vwave[data-clip="${clip.id}"]`);
+    ghost = source.cloneNode(true);
+    ghost.removeAttribute('data-id');
+    ghost.classList.remove('lifted');
+    ghost.classList.add('drag-ghost');
+    ghost.style.width = Math.min(140, Math.max(68, duration * pps)) + 'px';
+    ghost.setAttribute('aria-hidden', 'true');
+    document.body.append(ghost);
+    source.style.visibility = 'hidden';
+    if (wave) wave.style.visibility = 'hidden';
+    slot = document.createElement('div');
+    slot.className = 'insert-slot';
+    slot.style.width = Math.max(4, duration * pps) + 'px';
+    for (const b of blocks) {
+      if (b.id === clip.id) continue;
+      const nodes = contentEl.querySelectorAll(`.clip[data-id="${b.id}"],.vwave[data-clip="${b.id}"]`);
+      shifted.set(b.id, { nodes, start: b.start });
+      for (const node of nodes) node.classList.add('insert-neighbor');
+    }
+    return true;
+  }
+  function preview() {
+    const localX = x - bounds.left;
+    const pointer = (scrollEl.scrollLeft + localX - pad) / pps;
+    const proposed = Math.max(0, group.start + (x - e.clientX + scrollEl.scrollLeft - initialScroll) / pps);
+    const over = !clip.linkId && rows.find(r => y >= r.rect.top && y < r.rect.bottom && r.track.kind === kindFor(type));
+    const dest = over || rows.find(r => r.track.id === row.track.id);
+    target = dest.track;
+    if (slot.parentNode !== dest.node) dest.node.append(slot);
+    // Au bord droit, viser la dernière jonction vidéo, même si le MP3 continue.
+    const position = edgeSpeed(localX, bounds.width) > 0 ? Math.min(pointer, lastEnd) : pointer;
+    plan = reorder && target.id === row.track.id ? insertionPlan(blocks, clip.id, position, proposed, 14 / pps) : null;
+    if (lastIndex !== plan?.to) {
+      lastIndex = plan?.to;
+      for (const [id, b] of shifted) {
+        const dx = ((plan?.positions.get(id) ?? b.start) - b.start) * pps;
+        for (const node of b.nodes) node.style.transform = dx ? `translateX(${dx}px)` : '';
+      }
+      if (plan) haptic('select');
+    }
+    if (plan) start = plan.start;
+    else {
+      const left = snap(proposed, pts), right = left == null ? snap(proposed + duration, pts) : null;
+      start = Math.max(0, left ?? (right == null ? proposed : right - duration));
+    }
+    slot.style.left = (start * pps) + 'px';
+    ghost.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-85%)`;
+  }
+  function tick(now) {
+    frame = 0;
+    const speed = edgeSpeed(x - bounds.left, bounds.width);
+    const end = speed > 0 && reorder && target.id === row.track.id
+      ? Math.min(limit, Math.max(scroll, lastEnd * pps + pad - bounds.width + 20)) : limit;
+    scroll = Math.max(0, Math.min(end, scroll + speed * Math.min(40, now - last) / 1000));
+    last = now;
+    scrollEl.scrollLeft = scroll;
+    appScroll = scrollEl.scrollLeft;
+    preview();
+    if (speed < 0 ? scroll > 0 : speed > 0 && scroll < end) frame = requestAnimationFrame(tick);
+  }
+  function move(ev) {
+    if (ev.pointerId !== e.pointerId) return;
+    x = ev.clientX; y = ev.clientY;
+    if (!ghost && (Math.hypot(x - e.clientX, y - e.clientY) < 3 || !begin())) return;
+    if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
+  }
+  function finish(ev) {
+    if (ev.pointerId != null && ev.pointerId !== e.pointerId) return;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+    window.removeEventListener('blur', finish);
+    cancelAnimationFrame(frame);
+    liftedId = null;
+    if (!ghost) return;
+    const drop = ev.type === 'pointerup' && state.clips.includes(clip);
+    if (drop) {
+      x = ev.clientX; y = ev.clientY;
+      preview();
+      if (target.id !== row.track.id || Math.abs(start - group.start) > 1e-6) {
+        checkpoint();
+        if (plan) {
+          for (const b of blocks) if (plan.positions.has(b.id)) b.moveTo(plan.positions.get(b.id));
+        } else {
+          group.moveTo(start);
+          if (!clip.linkId) clip.track = target.id;
+        }
+      }
+    }
+    ghost.remove();
+    slot.remove();
+    moving = false;
+    if (!drop) scrollEl.scrollLeft = initialScroll;
+    appScroll = scrollEl.scrollLeft;
+    const end = projectDuration();
+    if (isCentered() && drop && Math.abs(appScroll - initialScroll) > 1) state.time = appScroll / pps;
+    state.time = Math.min(state.time, Math.max(0, end - 0.001));
+    emit();
+  }
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  window.addEventListener('blur', finish);
+}
+
 function startDrag(e, el) {
   e.preventDefault();
   e.stopPropagation();
@@ -565,6 +699,7 @@ function startDrag(e, el) {
   if (state.selectedId !== clip.id || state.soundSel) { state.selectedId = clip.id; state.soundSel = null; emit('selection'); }
   const mode = clip.linkId ? 'move' : e.target.classList.contains('l') ? 'trimL' : e.target.classList.contains('r') ? 'trimR' : 'move';
   const type = clipType(clip);
+  if (mode === 'move') return moveBlock(e, clip, type);
   const maxOut = sourceDuration(clip);
   const o = { start: clip.start, in: clip.in, out: clip.out };
   const x0 = e.clientX;
@@ -575,11 +710,6 @@ function startDrag(e, el) {
   let dragFrame = 0;
   const paintDrag = () => {
     dragFrame = 0;
-    if (mode === 'move') {
-      render();
-      player.refreshPreview();
-      return;
-    }
     // Garder les poignées, la règle et les autres pistes en place pendant le rognage.
     const node = contentEl.querySelector(`.clip[data-id="${clip.id}"]`);
     const wave = contentEl.querySelector(`.vwave[data-clip="${clip.id}"]`);
@@ -605,19 +735,7 @@ function startDrag(e, el) {
       checkpoint();
       changed = true;
     }
-    if (mode === 'move') {
-      let s = Math.max(0, group.start + dt);
-      const dur = group.end - group.start;
-      const sStart = snap(s, pts);
-      const sEnd = snap(s + dur, pts);
-      if (sStart !== null) s = sStart;
-      else if (sEnd !== null) s = sEnd - dur;
-      group.moveTo(s);
-      // changer de piste
-      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track-row');
-      const tr = under && trackOf(under.dataset.track);
-      if (!clip.linkId && tr && tr.kind === kindFor(type)) clip.track = tr.id;
-    } else if (mode === 'trimR') {
+    if (mode === 'trimR') {
       let endT = o.start + (o.out - o.in) / clip.speed + dt;
       const s = snap(endT, pts);
       if (s !== null) endT = s;
@@ -642,7 +760,7 @@ function startDrag(e, el) {
     window.removeEventListener('pointercancel', onUp);
     if (liftedId) { liftedId = null; contentEl.querySelector('.clip.lifted')?.classList.remove('lifted'); }
     if (changed) {
-      if (mode !== 'move') closeFirstTrim(clip, o);
+      closeFirstTrim(clip, o);
       const duration = projectDuration();
       if (duration && state.time >= duration) state.time = Math.max(0, duration - 0.001);
       emit();
