@@ -28,6 +28,8 @@ def tone(t, hz, slide=0):
 
 
 def save(kind, i, title, group, audio, bpm=None):
+    folder = root / 'scripts/legacy-music' if kind == 'music' else dest
+    folder.mkdir(exist_ok=True)
     key = f'{kind}-{i+1:02}'
     audio = np.tanh(audio * .16 / max(.001, audio.std()))
     # Leave headroom for peaks introduced by lossy MP3 encoding.
@@ -36,7 +38,7 @@ def save(kind, i, title, group, audio, bpm=None):
     audio[-880:] *= np.linspace(1, 0, 880)[:, None]
     subprocess.run([get_ffmpeg_exe(), '-loglevel', 'error', '-y', '-f', 'f32le',
                     '-ar', str(sr), '-ac', '2', '-i', '-', '-c:a', 'libmp3lame',
-                    '-b:a', '128k', str(dest / (key+'.mp3'))],
+                   '-b:a', '128k', str(folder / (key+'.mp3'))],
                    input=audio.astype('<f4').tobytes(), check=True)
     catalog.append(dict(id=key, title=title, group=group, seconds=round(len(audio)/sr, 4), bpm=bpm))
 

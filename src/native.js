@@ -200,17 +200,29 @@ function blobToBase64(blob) {
   });
 }
 
-// Les petits MP3 intégrés deviennent des médias locaux pour le lecteur et l’export natifs.
+export async function savedSound(id) {
+  const path = 'ml-v1-' + id + '.mp3';
+  const url = await mediaFileUrl(path);
+  return url ? { path, url } : null;
+}
+
 export async function storeSound(blob, id) {
   const { Filesystem, Directory } = await fs();
   const file = 'ml-v1-' + id + '.mp3';
   const existing = await mediaFileUrl(file);
   if (existing) return { path: file, url: existing };
-  const { uri } = await Filesystem.writeFile({
-    path: 'Application Support/media/' + file, directory: Directory.Library,
-    recursive: true, data: await blobToBase64(blob),
-  });
-  return { path: file, url: Capacitor.convertFileSrc(uri) };
+  const path = 'Application Support/media/' + file;
+  await Filesystem.mkdir({path:'Application Support/media', directory:Directory.Library, recursive:true}).catch(()=>{});
+  try {
+    await writeCacheFile(blob,file);
+    await Filesystem.rename({from:file,directory:Directory.Cache,to:path,toDirectory:Directory.Library});
+  } catch (e) {
+    await Filesystem.deleteFile({path:file,directory:Directory.Cache}).catch(()=>{});
+    throw e;
+  }
+  const saved = await savedSound(id);
+  if (!saved) throw Error('Enregistrement impossible');
+  return saved;
 }
 
 /** Écrit un fichier dans le cache de l'app par morceaux (évite de tout garder en double en mémoire). */

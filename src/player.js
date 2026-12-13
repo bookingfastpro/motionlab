@@ -919,7 +919,11 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   let box;
   if (isText) {
     if (f.blur > 0) ctx2d.filter = `blur(${(f.blur * Math.min(W, H)) / 1000}px)`;
-    box = drawText(ctx2d, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, mediaTimeAt(c, t), W, H);
+    // Au point d'insertion montrer le texte sélectionné, même si sa première image est vide.
+    const editing = !state.playing && !exporting && !precise && c.id === state.selectedId &&
+      t === c.start && c.style?.textAnim?.startsWith('motion-');
+    const local = editing ? c.in + 1.4 / (c.style.animSpeed || 1) : mediaTimeAt(c,t);
+    box = drawText(ctx2d, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, local, W, H);
   } else {
     box = drawMediaFx(c, e, v, f.blur);
   }

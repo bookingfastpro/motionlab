@@ -502,6 +502,12 @@ body.home-open .toasts, body:has(.modal:not([hidden])) .toasts {
 .tpl-card:hover canvas, .tpl-card:focus-visible canvas { box-shadow: 0 0 0 2px var(--beam); }
 .tpl-card span { font-size: 12px; color: var(--muted); font-weight: 500; padding-left: 2px; }
 .tpl-card:hover span { color: var(--text); }
+.text-tile { position:relative; min-width:0; }
+.text-tile .tpl-card { width:100%; grid-template-columns:minmax(0,1fr); gap:0; }
+.text-tile .tpl-card span { line-height:34px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.text-tile:has(.text-demo) span { padding-right:32px; }
+.text-demo { position:absolute; right:0; bottom:1px; min-height:32px; width:32px; padding:0; border-radius:50%; color:var(--beam); background:transparent; }
+.text-demo svg { width:13px; height:13px; }
 #capStyles .tpl-card { position: relative; grid-template-columns: minmax(0, 1fr); min-width: 0; scroll-margin-bottom: 112px; }
 #capWords { width: 100%; }
 #capStyles .tpl-card span, .cap-choice strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

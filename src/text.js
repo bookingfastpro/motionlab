@@ -1,5 +1,7 @@
 // Textes et sous-titres : styles, modèles et rendu sur le canvas (effets, fonds, décors, animations).
-import { TEMPLATES } from './templates.js';
+import { TEMPLATES as originals } from './templates.js';
+import { kineticTemplates, motionNames, motionUnit, animateUnit } from './kinetic.js';
+const TEMPLATES = [...kineticTemplates, ...originals];
 
 export const FONTS = [
   'Montserrat', 'Poppins', 'Onest', 'Space Grotesk', 'Syne', 'Unbounded', 'Archivo Black', 'Oswald',
@@ -55,6 +57,7 @@ export const TEXT_ANIMS = {
   none: 'Aucune', typewriter: 'Machine à écrire', letters: 'Lettres en fondu', words: 'Mot après mot',
   bounce: 'Lettres qui rebondissent', wave: 'Vague', rise: 'Montée ligne par ligne', spread: 'Espacement cinéma',
   blur: 'Flou vers net', flicker: 'Néon qui grésille', glitch: 'Glitch',
+  ...motionNames,
 };
 export const DECOS = {
   none: 'Aucun', underline: 'Soulignement', bar: 'Barre à gauche', brackets: 'Crochets', lines: 'Lignes de chaque côté', frame: 'Cadre',
@@ -204,6 +207,7 @@ export function drawText(ctx, c, local, W, H) {
   const speed = st.animSpeed || 1;
   const since = Math.max(0, local - c.in) * speed;
   const anim = st.textAnim;
+  const unit = motionUnit(anim);
 
   const paras = paragraphsOf(c, st);
   const timed = !!(c.words && c.words.length);
@@ -277,6 +281,7 @@ export function drawText(ctx, c, local, W, H) {
   ctx.textAlign = 'left';
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
+  if (unit === 'mask') animateUnit(ctx,anim,since,0,1,cx,cy,box.w,box.h,mainPx);
 
   // ---- apparition globale (flou, grésillement, glitch) ----
   let rgb = st.rgbSplit;
@@ -366,7 +371,7 @@ export function drawText(ctx, c, local, W, H) {
   }
 
   // ---- texte ----
-  const perLetter = anim === 'typewriter' || anim === 'letters' || anim === 'bounce' || anim === 'wave';
+  const perLetter = unit === 'letter' || anim === 'typewriter' || anim === 'letters' || anim === 'bounce' || anim === 'wave';
   const typed = anim === 'typewriter' ? Math.floor(since * 22) : Infinity;
   let cursorAt = null;
   lines.forEach((l, li) => {
@@ -375,6 +380,7 @@ export function drawText(ctx, c, local, W, H) {
     const u = { px: l.px, S, k };
     ctx.save();
     ctx.font = fontOf(s, l.px);
+    if (unit === 'line') animateUnit(ctx,anim,since,li,lines.length,l.x+l.w/2,l.y,l.w+padX*2,l.lh,l.px);
     if ('letterSpacing' in ctx) ctx.letterSpacing = `${l.ls.toFixed(2)}px`;
     let dy = 0;
     if (anim === 'rise') {
@@ -390,6 +396,7 @@ export function drawText(ctx, c, local, W, H) {
       const isActive = timed && st.mode === 'karaoke' && tk.gi === activeIdx;
       const tokFill = isActive && st.highlightMode !== 'scale' ? st.highlight : fillFor(s);
       ctx.save();
+      if (unit === 'word') animateUnit(ctx,anim,since,tk.gi,gi,x+tk.w/2,l.y,tk.w,l.lh,l.px);
       let alpha = 1;
       if (anim === 'words') {
         const p = clamp01((since - tk.gi * 0.13) / 0.32);
@@ -423,6 +430,7 @@ export function drawText(ctx, c, local, W, H) {
             if (a > 0.001) {
               ctx.save();
               ctx.globalAlpha *= a;
+              if (unit === 'letter') animateUnit(ctx,anim,since,idx,ci-1,lx+cw/2,ly,cw,l.lh,l.px);
               paint(ctx, ch, lx, ly, s, u, tokFill, rgb);
               ctx.restore();
             }

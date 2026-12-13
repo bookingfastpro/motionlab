@@ -3,6 +3,7 @@
 import { modelPose } from './modelpreview.js';
 import { animFx, lookOf, needsPixels, propsAt } from './effects.js';
 import { drawText } from './text.js';
+import { motionUnit, introLength } from './kinetic.js';
 import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
@@ -21,6 +22,7 @@ export function copyCandidate(plan, customRate) {
 // Fin de l'animation interne de drawText, en temps source. Après l'entrée
 // une seule texture suffit, même si le titre reste affiché plusieurs minutes.
 function titleIntro(c) {
+  if (motionUnit(c.style?.textAnim)) return introLength;
   const words = c.text.split(/\s+/).length;
   const chars = c.text.toUpperCase().length;
   switch (c.style?.textAnim || 'none') {
@@ -136,7 +138,8 @@ function titleBitmap(c, time, width, height) {
     const local = c.in + (time - c.start) * c.speed;
     const box = drawText(g, title, local, width, height);
     if (!box) return null;
-    const pad = Math.ceil(Math.min(width, height) * 0.09);
+    const pad = Math.ceil(Math.min(width, height) * (motionUnit(c.style?.textAnim)
+      ? Math.max(0.09, c.style.size * title.scale * 0.002) : 0.09));
     cv.width = Math.ceil(box.w) + 2 * pad;
     cv.height = Math.ceil(box.h) + 2 * pad;
     g.translate((cv.width - width) / 2, (cv.height - height) / 2);

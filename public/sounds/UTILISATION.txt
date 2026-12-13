@@ -1,10 +1,13 @@
 Sonothèque MotionLab
 
-Les 50 musiques et 50 bruitages de cette collection sont produits par synthèse,
+Les 50 bruitages de cette collection sont produits par synthèse,
 sans enregistrements ni échantillons de tiers. Ils peuvent être coupés, mixés,
 modifiés et incorporés à des créations audiovisuelles, y compris commerciales,
 sans redevance ni mention obligatoire.
 
-Cette autorisation concerne les pistes music-01 à music-50 et fx-01 à fx-50
-fournies dans cette bibliothèque. Elle ne s’applique pas aux médias importés
-par les utilisateurs.
+Cette autorisation concerne les pistes fx-01 à fx-50 et les anciennes pistes
+music-01 à music-50. Elle ne s’applique pas aux médias importés par les utilisateurs.
+
+La rubrique Musiques consulte l’archive FreePD publiée sous CC0 1.0.
+https://github.com/0lhi/FreePD
+https://creativecommons.org/publicdomain/zero/1.0/deed.fr

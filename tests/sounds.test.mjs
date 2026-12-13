@@ -15,7 +15,8 @@ test('100 MP3 distincts, dont 50 musiques et 10 whooshes', () => {
   for (const s of sounds) {
     assert.match(s.id, s.bpm ? /^music-\d\d$/ : /^fx-\d\d$/);
     assert.ok(s.seconds > 0 && s.group);
-    const data = readFileSync(new URL('../public/sounds/' + s.id + '.mp3', import.meta.url));
+    const folder = s.bpm ? 'scripts/legacy-music' : 'public/sounds';
+    const data = readFileSync(new URL('../' + folder + '/' + s.id + '.mp3', import.meta.url));
     assert.equal(data.toString('ascii', 0, 3), 'ID3');
     assert.ok(Math.abs(data.length / 16000 - s.seconds) < .15);
     hashes.add(createHash('sha256').update(data).digest('hex'));

@@ -86,41 +86,68 @@ export function renderCaptionGallery(host, templates, selected, pick) {
   }
 }
 
+let stopPreview, visibleCards;
 export function renderGallery() {
+  stopPreview?.();
+  visibleCards?.disconnect();
   const chips = document.getElementById('textCats');
   chips.innerHTML = ['Tous', ...CATS].map((c) => `<button data-cat="${c}" class="${c === current ? 'active' : ''}">${c}</button>`).join('');
   chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => { current = b.dataset.cat; renderGallery(); }; });
 
   const host = document.getElementById('textStyles');
   const cats = current === 'Tous' ? CATS : [current];
-  host.innerHTML = cats.map((cat) => `
-    <h3 class="gallery-h">${cat}</h3>
-    <div class="tpl-grid">${TEMPLATES.filter((t) => t.cat === cat).map((t) => `
-      <button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
+  const sections = cats.flatMap(cat => {
+    const items = TEMPLATES.filter(t=>t.cat===cat);
+    if (cat !== 'Animés') return [[cat,items]];
+    return ['Lettres en mouvement','Révélations','Rythme des mots','Électrique','Titres de cinéma','Autres animations']
+      .map((label,i)=>[label,items.slice(i*10,i===5 ? undefined : (i+1)*10)]);
+  });
+  host.innerHTML = sections.map(([label,items]) => `
+    <h3 class="gallery-h">${label}</h3>
+    <div class="tpl-grid">${items.map((t) => `
+      <div class="text-tile"><button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
         <canvas width="${PW}" height="${PH}"></canvas><span>${t.name}</span>
-      </button>`).join('')}</div>`).join('');
+      </button>${t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
 
+  visibleCards = new IntersectionObserver(entries=>{
+    for (const {target,isIntersecting} of entries) if (isIntersecting) {
+      visibleCards.unobserve(target);
+      target._visible = true;
+      paint(target,target._template,STATIC_T);
+    }
+  },{rootMargin:'140px'});
   host.querySelectorAll('.tpl-card').forEach((card) => {
     const tpl = TEMPLATES.find((t) => t.name === card.dataset.name);
     const cv = card.querySelector('canvas');
-    paint(cv, tpl, STATIC_T);
+    cv._template = tpl;
+    visibleCards.observe(cv);
     let raf = 0;
     const start = () => {
+      stopPreview?.();
+      stopPreview = stop;
       const t0 = performance.now();
       const loop = () => {
-        const t = ((performance.now() - t0) / 1000) % 3.4;
+        const t = (performance.now() - t0) / 1000;
+        if (t > 2.5 || !cv.isConnected || cv.closest('[hidden]')) return stop();
         paint(cv, tpl, t);
         raf = requestAnimationFrame(loop);
       };
       cancelAnimationFrame(raf);
       loop();
     };
-    const stop = () => { cancelAnimationFrame(raf); paint(cv, tpl, STATIC_T); };
-    card.onpointerenter = start;
+    const stop = () => {
+      if (stopPreview !== stop) return;
+      stopPreview = null;
+      cancelAnimationFrame(raf);
+      paint(cv, tpl, STATIC_T);
+    };
+    const auto = () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start(); };
+    card.onpointerenter = e => { if (e.pointerType === 'mouse') auto(); };
     card.onpointerleave = stop;
-    card.onfocus = start;
+    card.onfocus = () => { if (card.matches(':focus-visible')) auto(); };
     card.onblur = stop;
-    card.onclick = () => onPick(tpl);
+    card.onclick = () => { stopPreview?.(); onPick(tpl); };
+    if (card.nextElementSibling) card.nextElementSibling.onclick = start;
   });
 }
 
@@ -130,6 +157,7 @@ export function repaintGallery() {
     const tpl = card.querySelector('canvas')._template || TEMPLATES.find((t) => t.name === card.dataset.name);
     if (!tpl) return;
     const cv = card.querySelector('canvas');
+    if (card.closest('#textStyles') && !cv._visible) return;
     cv._clip = null; // les mesures changent quand la police arrive
     paint(cv, tpl, STATIC_T);
   });

@@ -24,3 +24,9 @@
 .sound-item .sound-add { background: #ffd54a15; color: var(--beam); border-radius: 13px; width: 40px; height: 40px; }
 .sound-item button:hover { color: var(--beam); }
 .sound-item svg { width: 17px; height: 17px; }
+.sound-info { font-size: 12px; color: var(--muted); padding: 5px 0 9px; }
+.sound-info a { color: var(--audio); text-underline-offset: 3px; }
+.sound-status:not(:empty) { display:flex; position:sticky; top:0; z-index:2; align-items:center; gap:8px; padding:8px; background:var(--g800); color:var(--beam); font-size:12px; }
+.sound-status span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sound-list [data-more] { margin: 12px 0 24px; }
+.sound-add { flex:none; }
