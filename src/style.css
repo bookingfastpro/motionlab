@@ -994,10 +994,16 @@ body.tl-centered .ruler { cursor: grab; }
 .vwave.loading { background-image: linear-gradient(90deg, transparent, rgba(255,255,255,.06), transparent) !important; background-size: 200% 100% !important; animation: shimmer 1.4s linear infinite; }
 .vwave span { font-size: 10px; font-weight: 600; color: var(--muted); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .vwave.loading { animation: none; } }
+/* Agrandir les blocs et leurs poignées dans la hauteur existante de chaque piste. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .track-row > .clip, .track-row > .vwave { top: 1px; bottom: 1px; }
+  .track-row.vsound, .tl-label.vsound { height: 38px; }
+  .clip.selected .h::after { height: 22px; margin-top: -11px; }
+}
 /* Sur tablette large, agrandir uniquement les pistes occupées et leurs repères. */
 @media (min-width: 901px) and (max-width: 1024px), (min-width: 901px) and (pointer: coarse) {
   .track-row:not(.empty), .tl-label:not(.empty) { height: 62px; }
-  .track-row.vsound:not(.empty), .tl-label.vsound:not(.empty) { height: 34px; }
+  .track-row.vsound:not(.empty), .tl-label.vsound:not(.empty) { height: 42px; }
 }
 .media-item .opt.fail { color: #ffb4b4; }
 /* timeline : jamais de sélection de texte ni de menu d'appui long (iOS) */
