@@ -9,9 +9,9 @@ import { chooseFont } from './fontPicker.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
-  extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
+  extractAudio, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
-import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
+import { detectBeats } from './audio.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
   valueAt, setKeyed, toggleKey, keyAt, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
@@ -467,9 +467,7 @@ function controlHtml(ctl, i, c, type) {
     case 'audioTools': {
       const t = clipType(c);
       return `<div class="card"><div class="card-head"><span>Outils audio</span></div>
-        <div class="ctl"><div class="ctl-label">Silences à couper</div><div class="seg" id="silenceSeg">
-          <button data-v="doux">Longs</button><button data-v="normal" class="on">Normal</button><button data-v="fort">Jump cuts</button></div></div>
-        <button class="btn-block" id="silenceBtn">Supprimer les silences</button>
+        <button class="btn-block" id="derushBtn">Dérush automatique · Détecter la voix</button>
         ${t === 'video' ? '<button class="btn-block" id="extractBtn">Extraire l\'audio</button>' : ''}
         ${t === 'audio' ? `<button class="btn-block" id="beatBtn">${c.beats ? 'Re-détecter' : 'Détecter'} le rythme</button>` : ''}
         ${c.beats ? `<div class="ctl"><div class="ctl-label">Un plan tous les</div><div class="seg" id="beatSeg">
@@ -867,8 +865,8 @@ export function renderProps() {
     cv.addEventListener('pointerdown', pick, { once: true, capture: true });
   };
 
-  // choix segmentés « locaux » (stabilisation, ralenti, silences, rythme)
-  for (const id of ['stabSeg', 'smoothFactor', 'smoothMode', 'silenceSeg', 'beatSeg']) {
+  // choix segmentés « locaux » (stabilisation, ralenti, rythme)
+  for (const id of ['stabSeg', 'smoothFactor', 'smoothMode', 'beatSeg']) {
     const g = $(id);
     if (!g) continue;
     g.querySelectorAll('[data-v]').forEach((b) => {
@@ -940,15 +938,7 @@ export function renderProps() {
     try { await fn(); } catch (err) { console.error(err); msg(`Erreur : ${err.message}`); }
     finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = old; } }
   };
-  if ($('silenceBtn')) $('silenceBtn').onclick = () => busyBtn($('silenceBtn'), 'Analyse…', async () => {
-    const ranges = await speechRanges(mediaOf(c), c.in, c.out, SILENCE_LEVELS[segVal('silenceSeg') || 'normal']);
-    if (!ranges) return msg("Ce clip n'a pas de son.");
-    if (!ranges.length) return msg('Ce clip est entièrement silencieux.');
-    const kept = ranges.reduce((s, [a, b]) => s + b - a, 0);
-    if (c.out - c.in - kept < 0.1) return msg('Aucun silence à couper.');
-    const removed = replaceWithRanges(c, ranges);
-    toast(`${ranges.length} morceaux gardés, ${removed.toFixed(1)} s de silence supprimées`);
-  });
+  if ($('derushBtn')) $('derushBtn').onclick = () => window.dispatchEvent(new CustomEvent('studio:derush'));
   if ($('extractBtn')) $('extractBtn').onclick = () => { extractAudio(c); toast('Le son est maintenant sur sa propre piste'); };
   if ($('beatBtn')) $('beatBtn').onclick = () => busyBtn($('beatBtn'), 'Analyse du rythme…', async () => {
     const res = await detectBeats(mediaOf(c));

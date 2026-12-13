@@ -29,6 +29,7 @@
     "@capacitor/status-bar": "^9.0.2",
     "@huggingface/transformers": "^4.3.2",
     "@mediapipe/tasks-vision": "^1.4.0",
-    "mp4-muxer": "^5.2.2"
+    "mp4-muxer": "^5.2.2",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
   }
 }

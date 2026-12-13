@@ -280,29 +280,72 @@ export function extractAudio(c) {
   emit();
 }
 
-/**
- * Remplace un clip par les morceaux `ranges` (temps du média) mis bout à bout,
- * et recule les clips suivants de la même piste pour combler le trou.
- */
-export function replaceWithRanges(c, ranges) {
-  if (c.linkId) return 0;
+const alignedWith = (o,c) => o?.audioOnly && o.extractedFrom === c.id && o.mediaId === c.mediaId &&
+  ['start','in','out','speed'].every(k => Math.abs(o[k]-c[k]) < 1e-6);
+export function syncedSound(c) {
+  return state.clips.find(o => alignedWith(o,c));
+}
+
+// Remplacer le clip par ses plages source et recaler la piste en une opération.
+export function replaceWithRanges(c, ranges, captions = false) {
+  if (c.linkId || !state.clips.includes(c) || !ranges.length ||
+      ranges.some(([a,b],i) => !(a >= (i ? ranges[i-1][1] : c.in) && b > a && b <= c.out))) return 0;
   checkpoint();
   const oldEnd = clipEnd(c);
+  const sound = syncedSound(c);
   let t = c.start;
-  const parts = ranges.map(([a, b], i) => {
-    const p = { ...c, id: i === 0 ? c.id : newId('c'), start: t, in: a, out: b };
+  const parts = [];
+  function part(src, a, b, i) {
+    const piece = { ...structuredClone(src), id: i ? newId('c') : src.id, start: t, in: a, out: b };
+    if (i) { piece.trans = piece.animIn = null; piece.fadeIn = 0; }
+    if (i < ranges.length-1) { piece.animOut = null; piece.fadeOut = 0; }
+    return piece;
+  }
+  ranges.forEach(([a,b],i) => {
+    const p = part(c,a,b,i);
+    parts.push(p);
+    if (sound) parts.push({ ...part(sound,a,b,i), extractedFrom:p.id });
     t += (b - a) / c.speed;
-    return p;
   });
   const removed = oldEnd - t;
+  const remap = time => {
+    if (time <= c.start) return time;
+    if (time >= oldEnd) return time - removed;
+    const src = mediaTimeAt(c,time);
+    // Recherche logarithmique par mot, même après plusieurs centaines de coupes.
+    let lo = 0, hi = ranges.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1;
+      if (ranges[mid][1] <= src) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === ranges.length) return t;
+    return parts[lo*(sound ? 2 : 1)].start + Math.max(0,src-ranges[lo][0])/c.speed;
+  };
+  if (captions) {
+    for (const sub of state.clips.filter(x => x.caption && clipEnd(x) > c.start)) {
+      const start = remap(sub.start), end = remap(clipEnd(sub));
+      const mapWord = v => sub.in + (remap(sub.start + (v-sub.in)/sub.speed)-start)*sub.speed;
+      if (sub.words) sub.words = sub.words.map(w => ({...w,start:mapWord(w.start),end:mapWord(w.end)}));
+      sub.start = start;
+      sub.out = sub.in + (end-start)*sub.speed;
+    }
+    state.clips = state.clips.filter(x => !x.caption || clipDuration(x) > 1e-6);
+  }
   const shifted = new Set();
+  const aligned = new Map(state.clips.filter(o => o.audioOnly && o.extractedFrom).map(o => [o.extractedFrom,o]));
   for (const o of state.clips) {
     if (o === c || o.track !== c.track || o.start < oldEnd - 1e-6 || shifted.has(o)) continue;
     const group = clipGroup(o);
+    for (const p of group.parts) {
+      const audio = aligned.get(p.id);
+      if (alignedWith(audio,p) && audio.track !== c.track) audio.start -= removed;
+    }
     group.moveTo(group.start - removed);
-    group.parts.forEach(part => shifted.add(part));
+    group.parts.forEach(p => shifted.add(p));
   }
-  state.clips = state.clips.filter((o) => o !== c).concat(parts);
+  state.clips = state.clips.filter((o) => o !== c && o !== sound).concat(parts);
+  state.time = remap(state.time);
   state.selectedId = parts[0]?.id ?? null;
   emit();
   return removed;

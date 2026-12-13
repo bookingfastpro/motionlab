@@ -167,6 +167,9 @@ function renderCtxBar() {
     action('dup', 'copy', 'Dupliquer');
     action('del', 'trash', 'Supprimer', 'danger');
   }
+  if (!c.linkId && ['audio','video'].includes(type) && stateMod.mediaOf(c)?.hasAudio !== false) {
+    items.splice(1,0,{act:'derush',icon:'cut',label:'Dérush'});
+  }
   const key = `${c.id}|${type}|${soundOnly}|${active}|${items.map((it) => it.act + it.label).join(',')}`;
   if (key === ctxKey) return;
   const sameClip = ctxKey.split('|').slice(0, 3).join('|') === `${c.id}|${type}|${soundOnly}`;
@@ -179,6 +182,19 @@ function renderCtxBar() {
   bar.hidden = false;
   body.classList.add('ctx-on');
 }
+async function openDerush() {
+  const clip = stateMod.selectedClip();
+  if (!clip) return;
+  player.pause();
+  try {
+    const { showDerush } = await import('./derush.js');
+    if (clip === stateMod.selectedClip()) showDerush(clip,closeSheet);
+  } catch (error) {
+    console.warn(error);
+    toast('Impossible d’ouvrir le dérush.', 'error');
+  }
+}
+window.addEventListener('studio:derush',openDerush);
 $('ctxBar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -189,6 +205,7 @@ $('ctxBar').addEventListener('click', (e) => {
   if (act === 'unlink') { haptic('light'); stateMod.unlinkSelected(); toast('Éléments du modèle déliés'); return; }
   if (act === 'modelMedia') { setPropsTab(c,'model'); openTool('props'); return; }
   if (act === 'split') { $('splitBtn').click(); return; }
+  if (act === 'derush') return openDerush();
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }
   if (act === 'detach') {

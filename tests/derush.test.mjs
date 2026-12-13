@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as ort from 'onnxruntime-web/wasm';
+import { detectVoice } from '../src/voiceDetector.js';
+import { presets, planCuts, keptRanges, hop } from '../src/derushPlan.js';
+import { state, replaceWithRanges, syncedSound, undo } from '../src/state.js';
+
+const clip = { in:5,out:8.2,speed:1 };
+test('Silero local ne propose aucune suppression en l’absence totale de parole', async () => {
+  ort.env.wasm.numThreads=1;
+  const model=readFileSync(new URL('../public/vad/silero.onnx',import.meta.url));
+  let pct;
+  const scores=await detectVoice(ort,model,new Float32Array(51200),v=>pct=v);
+  assert.equal(pct,100);
+  assert.equal(scores.length,100);
+  assert.equal(planCuts(scores,clip,presets.Auto),null);
+});
+test('Auto respecte les points de montage, les marges et les respirations',()=>{
+  const scores=new Float32Array(100).fill(.96,20,35).fill(.9,40,50).fill(.85,75,82);
+  const cuts=planCuts(scores,clip,presets.Auto);
+  assert.deepEqual(cuts,[[5,5+20*hop-.12],[5+50*hop+.18,5+75*hop-.12],[5+82*hop+.18,8.2]]);
+  assert.equal(keptRanges(clip,cuts).length,2);
+  assert.deepEqual(keptRanges(clip,[cuts[1]]),[[5,cuts[1][0]],[cuts[1][1],8.2]]);
+  assert.deepEqual(planCuts(scores,clip,presets.Souple),[]);
+  assert.deepEqual(planCuts(scores,{...clip,speed:2},presets.Auto),[]);
+});
+test('Les réglages préservent les voix faibles, les réponses brèves et les clips continus',()=>{
+  const scores=new Float32Array(100).fill(.38,40,50);
+  assert.equal(planCuts(scores,clip,presets.Auto),null);
+  assert.equal(planCuts(scores,clip,presets.Souple).length,2);
+  scores.fill(0).fill(.99,44,46);
+  assert.equal(planCuts(scores,clip,presets.Auto).length,2);
+  assert.deepEqual(planCuts(scores.fill(.98),clip,presets.Auto),[]);
+});
+test('Montage en une opération, transition unique, son séparé, légendes, musique et annulation',()=>{
+  const c={id:'a',track:'V1',mediaId:'m',start:2,in:4,out:24,speed:2,trans:{type:'fade'},animIn:'x',animOut:'y',fadeIn:1,fadeOut:1};
+  const sound={...c,id:'s',track:'A1',audioOnly:true,extractedFrom:'a'};
+  const next={...c,id:'b',start:12,linkId:'linked'};
+  const overlay={...next,id:'o',track:'V2',start:13};
+  const music={id:'music',track:'A2',in:0,out:60,start:0,speed:1};
+  const caption={id:'sub',track:'V3',caption:true,start:3,in:0,out:6,speed:1,words:[{text:'fin',start:5,end:6}]};
+  state.clips=[c,sound,next,overlay,music,caption];
+  state.time=9;
+  const original=structuredClone(state.clips);
+  assert.equal(replaceWithRanges(c,[[4,10],[14,24]],true),2);
+  const parts=state.clips.filter(x=>x.track==='V1' && !x.linkId);
+  assert.equal(parts.length,2);
+  assert.equal(parts[0].animOut,null);
+  assert.equal(parts[1].animIn,null);
+  assert.equal(parts[1].trans,null);
+  assert.equal(parts[0].trans.type,'fade');
+  assert.equal(syncedSound(parts[1]).start,5);
+  assert.equal(music.out,60);
+  assert.equal(next.start,10);
+  assert.equal(overlay.start,11);
+  assert.equal(caption.out,4);
+  assert.equal(caption.words[0].start,3);
+  assert.equal(state.time,7);
+  undo();
+  assert.deepEqual(state.clips,original);
+});
+test('Une analyse périmée ou sans résultat ne coupe rien',()=>{
+  const c=state.clips[0] ?? clip;
+  const before=structuredClone(state.clips);
+  assert.equal(replaceWithRanges(c,[]),0);
+  assert.equal(replaceWithRanges({...c},[[5,6]]),0);
+  assert.equal(replaceWithRanges(c,[[5,6],[5,7]]),0);
+  assert.deepEqual(state.clips,before);
+});

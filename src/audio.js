@@ -1,4 +1,4 @@
-// Analyse audio : décodage, formes d'onde, détection des silences et du rythme.
+// Analyse audio : décodage, formes d'onde, détection du rythme.
 
 import { state, waitPreview, audioUrlOf } from './state.js';
 import { isIOS } from './native.js';
@@ -29,6 +29,15 @@ export function decodeMono(media, sr = 16000) {
     })());
   }
   return cache.get(key);
+}
+
+// Ne pas retenir une longue piste à 16 kHz après le dérush.
+export async function speechSamples(media, from, to) {
+  const sr = 16000;
+  const mono = await decodeMono(media, sr);
+  cache.delete(`${media.id}@${sr}`);
+  if (!mono || mono.length < (to - .1)*sr) return null;
+  return mono.slice(Math.floor(from*sr), Math.ceil(to*sr));
 }
 
 /** Niveau RMS par fenêtre de `hop` secondes. */
@@ -123,49 +132,6 @@ function paintWave(mono) {
   const url = cv.toDataURL('image/png');
   cv.width = 0;
   return { url: url === 'data:,' ? null : url, pxPerSec };
-}
-
-// ---------- silences ----------
-export const SILENCE_LEVELS = {
-  doux: { db: -45, minSilence: 0.7, pad: 0.15 },
-  normal: { db: -38, minSilence: 0.45, pad: 0.1 },
-  fort: { db: -32, minSilence: 0.3, pad: 0.06 },
-};
-
-/**
- * Plages à GARDER (en temps du média) entre `from` et `to`.
- * Un passage est un silence s'il reste sous `db` (relatif au pic du passage) plus de `minSilence` secondes.
- */
-export async function speechRanges(media, from, to, { db, minSilence, pad }) {
-  const sr = 16000;
-  const mono = await decodeMono(media, sr);
-  if (!mono) return null;
-  const hop = 0.02;
-  const env = rmsEnvelope(mono.subarray(Math.floor(from * sr), Math.ceil(to * sr)), sr, hop);
-  let peak = 0;
-  for (const v of env) peak = Math.max(peak, v);
-  if (peak === 0) return [];
-  const thr = peak * Math.pow(10, db / 20);
-  const keep = [];
-  let i = 0;
-  while (i < env.length) {
-    if (env[i] >= thr) { i++; continue; }
-    let j = i;
-    while (j < env.length && env[j] < thr) j++;
-    if ((j - i) * hop >= minSilence) keep.push([i * hop, j * hop]); // silence
-    i = j;
-  }
-  // inverser : silences -> parties à garder, avec une petite marge
-  const total = env.length * hop;
-  const ranges = [];
-  let cursor = 0;
-  for (const [s, e] of keep) {
-    const a = cursor, b = s + pad;
-    if (s > 0 && b - a > 0.05) ranges.push([a, b]);
-    cursor = e >= total - 1e-6 ? total : Math.max(e - pad, s > 0 ? b : 0);
-  }
-  if (total - cursor > 0.05) ranges.push([cursor, total]);
-  return ranges.map(([a, b]) => [from + a, Math.min(to, from + b)]).filter(([a, b]) => b - a > 0.05);
 }
 
 // ---------- rythme ----------
