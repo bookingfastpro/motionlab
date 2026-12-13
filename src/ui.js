@@ -3,7 +3,7 @@
 /** Icône du jeu de symboles de la page (`#i-nom`). */
 export const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-/** Notification discrète en bas de l'aperçu. type : 'ok' | 'error'. */
+/** Notification discrète en haut de l'aperçu. type : 'ok' | 'error'. */
 export function toast(message, type = 'ok', ms = 3200) {
   const box = document.getElementById('toasts');
   if (!box) return;

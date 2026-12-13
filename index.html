@@ -247,6 +247,7 @@
     <section class="viewer">
       <div class="stage" id="stage">
         <canvas id="canvas"></canvas>
+        <div class="toasts" id="toasts" aria-live="polite"></div>
         <div class="stage-empty" id="stageEmpty" hidden>
           <svg><use href="#i-layer-video"/></svg>
           <h2>Commence ton montage</h2>
@@ -437,7 +438,6 @@
     <div class="proj-settings"></div>
   </div>
 
-  <div class="toasts" id="toasts" aria-live="polite"></div>
   <div class="drop-overlay" id="dropOverlay" hidden><div><svg><use href="#i-upload"/></svg>Dépose tes fichiers pour les importer</div></div>
   <div class="scrim" id="scrim"></div>
   <script type="module" src="/src/main.js"></script>
