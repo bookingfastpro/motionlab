@@ -2,7 +2,7 @@
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame, livePreview } from './native.js';
 import { livePlan } from './liveplan.js';
-import { transitionSource } from './cut.js';
+import { transitionSource, modelCuts, modelOverlap, modelTime } from './cut.js';
 import { liveClock } from './liveclock.js';
 import { scrubQueue } from './scrub.js';
 import { sequenceCache } from './sequence.js';
@@ -383,6 +383,7 @@ const nativePause = () => hasNativeImport && !state.playing && !exporting && !pr
 // La topologie ne change pas entre deux modifications du montage. Ne pas
 // reparcourir toutes les pistes à chaque image pour retrouver le même voisin.
 const neighbors = new Map();
+let joins = modelCuts(state);
 function previousAtCut(clip) {
   if (!clip.trans || clip.trans.type === 'none') return null;
   if (!neighbors.has(clip)) neighbors.set(clip, transitionSource(state.clips, clip));
@@ -595,6 +596,8 @@ function followAux(e, c, t) {
 // Même courbe que LiveMonitor. Le premier intervalle d du rush occupe
 // [début - d, début + d]. Hors de cette zone, le temps source reste intact.
 function introDuration(c, t) {
+  const join = joins.incoming.get(c);
+  if (join) return modelOverlap(c,join);
   const tr = c.trans;
   if (!tr || tr.type === 'none' || !(tr.dur > 0) || c.audioOnly || Math.abs(t - c.start) > tr.dur) return 0;
   const prev = previousAtCut(c);
@@ -1028,7 +1031,7 @@ function drawTransition(c, t, { n, p }, direct, W, H) {
 function incomingFor(c, trackClips, t) {
   const end = clipEnd(c);
   for (const n of trackClips) {
-    if (n === c || !n.trans || n.trans.type === 'none' || Math.abs(n.start - end) > 0.05) continue;
+    if (n.linkId || c.linkId || n === c || !n.trans || n.trans.type === 'none' || Math.abs(n.start - end) > 0.05) continue;
     const d = Math.min(n.start - c.start, n.trans.dur, clipLen(c), clipLen(n));
     if (t >= n.start - d && t < n.start) return { n, p: (t - (n.start - d)) / d };
   }
@@ -1154,6 +1157,7 @@ function moveWindow(rebuild = false) {
   if (rebuild || current !== activeSpan || next !== nextSpan) {
     const size = canvasSize(state.aspect, 360);
     const planFor = span => {
+      if (span && joins.cuts.some(j => span.end > j.at - j.d && span.start < j.at + j.d)) return null;
       const plan = span && windowPlan(state, span, ...size);
       // Le fichier de secours à coupes franches ne contient qu'une photo du
       // deuxième plan. Pour un effet non pris en charge en natif, lire les deux.
@@ -1185,6 +1189,7 @@ function moveWindow(rebuild = false) {
 export const liveSize = aspect => canvasSize(aspect, 540);
 
 function prepareSequence(forceWeb = false) {
+  joins = modelCuts(state);
   if (!hasNativeImport || exporting || precise) return;
   clearTimeout(idleSeek);
   if (!forceWeb) {
@@ -1368,13 +1373,42 @@ export function draw() {
   }
   boxes = [];
   const t = state.time;
+  const mixing = joins.cuts.filter(j => t >= j.at-j.d && t < j.at);
+  const skip = mixing.length ? new Set(mixing.flatMap(j => [...j.left,...j.right])) : null;
   const videoTracks = state.tracks.filter((tr) => tr.kind === 'video').reverse(); // du bas vers le haut
   for (const tr of videoTracks) {
-    const trackClips = state.clips.filter((c) => c.track === tr.id);
+    for (const join of mixing) {
+      if (join.track !== tr.id) continue;
+      compositeAbove = true;
+      frozenPlan = null;
+      if (isIOS && !exporting && !precise) {
+        lastMix = performance.now();
+        if (!releaseTimer) releaseTimer = setTimeout(releaseWhenIdle,1500);
+      }
+      const paint = (index, clips, time) => {
+        const cv = layer(index,W,H);
+        onLayer(cv, () => {
+          ctx2d.fillStyle = state.background;
+          ctx2d.fillRect(0,0,W,H);
+          for (const part of clips) {
+            const cut = joins.incoming.get(part);
+            const local = cut ? modelTime(cut,time) : time;
+            if (isActive(part,local)) drawClip(part,local);
+          }
+        });
+        return cv;
+      };
+      const a = paint(0,join.left,t), b = paint(1,join.right,t);
+      renderTransition(join.type,ctx2d,a,b,1-(join.at-t)/join.d,W,H,t);
+    }
+    const trackClips = state.clips.filter(c => c.track === tr.id && !skip?.has(c));
     const active = trackClips.filter((c) => isActive(c, t)).sort((a, b) => a.start - b.start);
     for (const c of active) {
       const inc = incomingFor(c, trackClips, t);
-      const box = inc ? drawTransition(c, t, inc, direct, W, H) : drawClip(c, t);
+      const cut = joins.incoming.get(c);
+      const local = cut ? modelTime(cut,t) : t;
+      if (!isActive(c,local)) continue;
+      const box = inc ? drawTransition(c, t, inc, direct, W, H) : drawClip(c, local);
       if (box) boxes.push({ id: c.id, ...box });
     }
   }
@@ -1414,6 +1448,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  joins = { cuts:[], incoming:new Map() };
   monitorIOS.coldStart();
   neighbors.clear();
   closeLive();

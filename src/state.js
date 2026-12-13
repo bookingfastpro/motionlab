@@ -1,3 +1,4 @@
+import { blockRows } from './cut.js';
 // État du projet, historique (annuler/rétablir) et import des médias.
 import { toast } from './ui.js';
 import { proxyRate } from './previewrate.js';
@@ -78,37 +79,7 @@ export function clipGroup(c) {
 }
 export const projectDuration = () => state.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
 
-// Vue de la timeline uniquement. Le lecteur et l'export gardent les calques réels.
-export function timelineRows() {
-  const rows = new Map(state.tracks.map((track, index) =>
-    [track.id, { track, index, clips: [] }]));
-  const groups = new Map();
-  for (const clip of state.clips) {
-    const row = rows.get(clip.track);
-    if (!row) continue;
-    if (!clip.linkId) { row.clips.push(clip); continue; }
-    let group = groups.get(clip.linkId);
-    if (!group) {
-      group = { row, cover: clip, start: clip.start, end: clipEnd(clip) };
-      groups.set(clip.linkId, group);
-    }
-    // Utiliser la piste la plus basse du modèle, même si le fond est un décor.
-    if (row.index > group.row.index) group.row = row;
-    if (clip.frame && !group.cover.frame) group.cover = clip;
-    group.start = Math.min(group.start, clip.start);
-    group.end = Math.max(group.end, clipEnd(clip));
-  }
-  for (const { row, cover, start, end } of groups.values()) {
-    row.clips.push({
-      id: cover.id, linkId: cover.linkId, mediaId: cover.mediaId,
-      modelName: cover.modelName || 'Modèle lié', track: row.track.id,
-      start, in: 0, out: end - start, speed: 1,
-    });
-  }
-  // Les pistes internes restent disponibles pour le montage et l'annulation.
-  // Seul le bouton d'ajout de piste réserve une ligne vide dans la timeline.
-  return [...rows.values()].filter(row => row.clips.length || row.track.manual);
-}
+export const timelineRows = () => blockRows(state);
 // Les musiques, les sons détachés et les titres peuvent dépasser la dernière image.
 export function montageStart() {
   return state.clips.reduce((end, clip) => {

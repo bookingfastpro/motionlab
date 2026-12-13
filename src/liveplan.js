@@ -1,7 +1,8 @@
 import { bitmap, modelPose } from './modelpreview.js';
 import { needsPixels, lookOf } from './effects.js';
 import { previewRate } from './previewrate.js';
-import { transitionSource } from './cut.js';
+import { titleLayer, compositionPayload } from './movieComposition.js';
+import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade','slideLeft','slideRight','slideUp','slideDown','white','black','wipe','zoom','blur','circle']);
 const end = c => c.start + (c.out - c.in) / c.speed;
@@ -11,15 +12,23 @@ const animated = c => c.frame || c.keys?.length || [c.animIn,c.animOut,c.animLoo
 // Décision synchrone, avant tout décodage. Ne jamais ignorer un effet non pris en charge.
 export function livePlan(state, width, height) {
   const sources = new Map(state.media.map(m => [m.id,m]));
+  const { cuts, incoming } = modelCuts(state);
   const fps = previewRate(state.clips, sources);
   const z = new Map(state.tracks.map((t,i) => [t.id, -i]));
-  const layers = [], audio = [], titles = [];
+  const layers = [], audio = [], titles = [], groupedTitles = [];
   let length = 0, samples = 0;
   if (!/^#[a-f0-9]{6}$/i.test(state.background)) return null;
   for (const c of [...state.clips].sort((a,b) => a.start-b.start)) {
     if (!(c.speed > 0 && c.out > c.in && c.start >= 0 && Number.isFinite(end(c)))) return null;
     length = Math.max(length, end(c));
     if (c.text != null) {
+      if (c.linkId && cuts.some(j => j.left.includes(c) || j.right.includes(c))) {
+        const title = titleLayer(c,z.get(c.track),fps,incoming.get(c));
+        if (!title) return null;
+        title.item.group = c.linkId;
+        groupedTitles.push(title);
+        continue;
+      }
       if (c.trans && c.trans.type !== 'none') return null;
       titles.push(c);
       continue;
@@ -47,8 +56,13 @@ export function livePlan(state, width, height) {
     const item = { ...part, z:z.get(c.track), brightness, contrast, saturation, hue, sepia, blur,
       line:(c.frame?.bw || 0)*Math.min(width,height)/1000, stroke:c.frame?.bc || '#ffffff',
       shadow:c.frame?.sh || 0, glow:c.frame?.gc || '' };
+    const cut = incoming.get(c);
+    if (c.linkId) item.group = c.linkId;
     const prev = transitionSource(state.clips, c);
-    if (prev) {
+    if (cut) {
+      if (!transitions.has(cut.type)) return null;
+      modelTiming(item,cut);
+    } else if (prev) {
       if (prev.text != null || !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
       item.transition = c.trans.type;
       item.overlap = Math.min(c.start - prev.start,duration(prev),duration(c),c.trans.dur);
@@ -61,11 +75,11 @@ export function livePlan(state, width, height) {
   }
   titles.sort((a,b)=>z.get(a.track)-z.get(b.track));
   layers.sort((a,b)=>a.item.z-b.item.z || a.item.start-b.item.start);
-  return { width, height, fps, layers, titles, audio, length, background:state.background };
+  return { groupedTitles, width, height, fps, layers, titles, audio, length, background:state.background };
 }
 
 export async function livePayload(plan, signal) {
-  const { layers, titles, ...base } = plan;
+  const { layers, titles, groupedTitles, ...base } = plan;
   const visual = [];
   for (const { clip, item, count, media, image } of layers) {
     signal.throwIfAborted();
@@ -79,6 +93,10 @@ export async function livePayload(plan, signal) {
     }
     const data = image ? (await bitmap(media.url)).data : undefined;
     visual.push({ ...item, poses, data });
+  }
+  if (groupedTitles?.length) {
+    const result = await compositionPayload({ ...base, layers:groupedTitles },signal);
+    visual.push(...result.composition.visual);
   }
   signal.throwIfAborted();
   return { ...base, visual };

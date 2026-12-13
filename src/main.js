@@ -132,6 +132,7 @@ function renderCtxBar() {
   const toggleSound = () => action('mute', c.volume <= 0.001 ? 'vol-mid' : 'vol-off',
     c.volume <= 0.001 ? (c.frame ? 'Activer le son' : 'Rétablir le son') : 'Couper le son');
   if (c.linkId) {
+    tab('trans', 'Transition');
     action('unlink', 'unlink', 'Délier');
     action('modelMedia', 'upload', 'Médias du modèle');
     action('del', 'trash', 'Supprimer le modèle', 'danger');
@@ -182,7 +183,7 @@ $('ctxBar').addEventListener('click', (e) => {
   if (act === 'back') { closeSheet(); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
   if (!c) return;
   if (act === 'unlink') { haptic('light'); stateMod.unlinkSelected(); toast('Éléments du modèle déliés'); return; }
-  if (act === 'modelMedia') { openTool('props'); return; }
+  if (act === 'modelMedia') { setPropsTab(c,'model'); openTool('props'); return; }
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }

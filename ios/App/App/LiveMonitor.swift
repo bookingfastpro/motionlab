@@ -19,7 +19,7 @@ private struct Visual {
     let orientation: CGAffineTransform
     let image: CIImage?
     let poses: [[CGFloat]]
-    let start, end, overlap, fps: Double
+    let start, end, overlap, fps, cutAt, cutDuration, poseStart: Double
     let transition: String
     let style: JSObject
 
@@ -31,6 +31,9 @@ private struct Visual {
         start = num(c,"start")
         end = num(c,"end")
         overlap = num(c,"overlap")
+        cutAt = num(c,"cutAt")
+        cutDuration = num(c,"cutDuration")
+        poseStart = num(c,"poseStart")
         transition = c["transition"] as? String ?? ""
         id = track
         orientation = transform
@@ -46,7 +49,9 @@ private struct Visual {
     func draw(_ input: CIImage, _ t: Double, _ size: CGSize) -> CIImage? {
         let height = size.height
         let unit = min(size.width, height) / 1000
-        let p = poses[min(poses.count-1, max(0,Int((t-start)*fps+0.0001)))]
+        let boundary = cutAt + cutDuration
+        let local = cutDuration > 0 ? (t < boundary ? (t+boundary)/2 : t) - poseStart : t-start
+        let p = poses[min(poses.count-1, max(0,Int(local*fps+0.0001)))]
         guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
         // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
         var pic = input.transformed(by: orientation)
@@ -95,6 +100,7 @@ private func opacity(_ image: CIImage, _ a: CGFloat) -> CIImage {
 private final class Slice: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange
     let layers: [Visual]
+    let overlayStart: Int
     let background: CIColor
     let enablePostProcessing = false
     let containsTweening = true
@@ -102,7 +108,23 @@ private final class Slice: NSObject, AVVideoCompositionInstructionProtocol, @unc
     var requiredSourceTrackIDs: [NSValue]? { layers.filter { $0.image == nil }.map { NSNumber(value:$0.id) } }
     init(_ range: CMTimeRange, _ layers: [Visual], _ background: CIColor) {
         self.timeRange = range
-        self.layers = layers
+        let mid = range.start.seconds + range.duration.seconds/2
+        if let join = layers.first(where: { mid < $0.cutAt }) {
+            let z = num(join.style,"cutZ")
+            let outgoing = join.style["cutFrom"] as? String
+            var scene = [Visual](), overlays = [Visual]()
+            for layer in layers {
+                let part = outgoing != nil && (layer.style["group"] as? String) == outgoing
+                if mid >= layer.cutAt && !part && num(layer.style,"z") > z {
+                    overlays.append(layer)
+                } else { scene.append(layer) }
+            }
+            self.layers = scene + overlays
+            overlayStart = scene.count
+        } else {
+            self.layers = layers
+            overlayStart = layers.count
+        }
         self.background = background
     }
 }
@@ -141,15 +163,30 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                 let bounds = CGRect(origin:.zero,size:request.renderContext.size)
                 let bg = CIImage(color:slice.background).cropped(to:bounds)
                 var output = bg
-                for l in slice.layers {
+                var incoming = bg
+                var join: Visual?
+                func finishJoin() {
+                    guard let effect = join else { return }
+                    let p = CGFloat(max(0,min(1,1-(effect.cutAt-t)/effect.cutDuration)))
+                    output = self.mix(output,incoming.cropped(to:bounds),effect.transition,p,bounds)
+                    join = nil
+                }
+                for (index,l) in slice.layers.enumerated() {
+                    if index == slice.overlayStart { finishJoin() }
+                    let grouped = t < l.cutAt
+                    if grouped { join = l }
                     let source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) }
                     guard let source = source else { continue }
                     guard let image = l.draw(source,t,bounds.size) else { continue }
-                    if t < l.start && l.overlap > 0 {
+                    if grouped {
+                        incoming = image.composited(over:incoming)
+                    } else if t < l.start && l.overlap > 0 && l.cutDuration == 0 {
                         let p = CGFloat(max(0,min(1,1-(l.start-t)/l.overlap)))
                         output = self.mix(output,image.composited(over:bg).cropped(to:bounds),l.transition,p,bounds)
                     } else { output = image.composited(over:output) }
                 }
+                // Tous les cadres et décors du modèle passent ensemble dans un seul effet.
+                finishJoin()
                 gpu.render(output.cropped(to:bounds),to:dst,bounds:bounds,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
                 request.finish(withComposedVideoFrame:dst)
             }
@@ -264,6 +301,7 @@ struct LiveComposition {
                 transform = orientation
             }
             let layer = try Visual(c,id,transform,fps,still:still)
+            if layer.cutDuration > 0 { points.insert(stamp(layer.cutAt).value) }
             points.insert(stamp(layer.start-layer.overlap).value)
             points.insert(stamp(layer.end).value)
             layers.append(layer)

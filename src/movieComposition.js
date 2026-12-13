@@ -3,7 +3,7 @@
 import { modelPose } from './modelpreview.js';
 import { animFx, lookOf, needsPixels, propsAt } from './effects.js';
 import { drawText } from './text.js';
-import { transitionSource } from './cut.js';
+import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
   'white', 'black', 'wipe', 'zoom', 'blur', 'circle']);
@@ -35,9 +35,20 @@ function titleIntro(c) {
   }
 }
 
+export function titleLayer(c, z, fps, cut) {
+  const duration = (c.out - c.in) / c.speed;
+  const sourceEnd = titleIntro(c);
+  if (sourceEnd == null || (sourceEnd && c.words?.length)) return null;
+  const intro = Math.min(duration, Math.max(0, sourceEnd / (c.style?.animSpeed || 1) - c.in) / c.speed);
+  if (intro * fps > 180 || c.keys?.some(k => k.scale !== c.keys[0].scale)) return null;
+  return { c, item:{ start:c.start, end:c.start+duration, z }, cut, intro,
+    count:animated(c) ? Math.ceil(duration * fps) : 1 };
+}
+
 export function compositionPlan({ clips, tracks, media, background }, width, height, fps) {
   if (!/^#[a-f0-9]{6}$/i.test(background)) return null;
   const sources = new Map(media.map(m => [m.id, m]));
+  const { incoming } = modelCuts({ clips, tracks });
   const order = new Map(tracks.map((t, i) => [t.id, -i]));
   const layers = [], audio = [];
   let length = 0, mix = false, videos = 0, samples = 0;
@@ -60,13 +71,12 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
         (c.mask && c.mask !== 'none') || (c.blend && c.blend !== 'source-over') ||
         c.animIn?.type === 'blur' || c.animOut?.type === 'blur') return null;
     const item = { ...timing, z: order.get(c.track) };
+    if (c.linkId) item.group = c.linkId;
     let intro = 0;
     if (text) {
-      const sourceEnd = titleIntro(c);
-      if (sourceEnd == null || (sourceEnd && c.words?.length)) return null;
-      intro = Math.min(duration, Math.max(0, sourceEnd / (c.style?.animSpeed || 1) - c.in) / c.speed);
-      if (intro * fps > 180) return null;
-      if (c.keys?.some(k => k.scale !== c.keys[0].scale)) return null;
+      const title = titleLayer(c,item.z,fps);
+      if (!title) return null;
+      intro = title.intro;
     } else {
       if (!(m.width > 0 && m.height > 0)) return null;
       if (m.type === 'video' && m.native && m.file) {
@@ -81,7 +91,10 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
         shadow: c.frame?.sh || 0, glow: c.frame?.gc || '' });
     }
     const prev = transitionSource(clips, c);
-    if (prev) {
+    const cut = incoming.get(c);
+    if (cut) {
+      if (!transitions.has(cut.type)) return null;
+    } else if (prev) {
       if (text || prev.text != null || (c.animIn?.type && c.animIn.type !== 'none') ||
           !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
       item.transition = c.trans.type;
@@ -89,7 +102,7 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
     }
     const count = animated(c) ? Math.ceil(duration * fps) : 1;
     if ((samples += count) > 24000) return null;
-    layers.push({ c, m, item, count, intro });
+    layers.push({ c, m, item, count, intro, cut });
   }
   if (!videos) return null;
   return { width, height, fps, background, length, layers, mix, audio: mix ? [] : audio };
@@ -143,7 +156,7 @@ export async function compositionPayload(plan, signal, report = () => {}) {
   const { layers, width, height, fps, length, background, audio, mix } = plan;
   const visual = [];
   let bytes = 0, lastYield = performance.now();
-  for (const [index, { c, m, item, count, intro }] of layers.entries()) {
+  for (const [index, { c, m, item, count, intro, cut }] of layers.entries()) {
     signal.throwIfAborted();
     const cuts = [item.start];
     if (intro) {
@@ -184,7 +197,9 @@ export async function compositionPayload(plan, signal, report = () => {}) {
           lastYield = performance.now();
         }
       }
-      visual.push({ ...item, start, end, data, poses });
+      const layer = { ...item, start, end, data, poses };
+      if (cut) modelTiming(layer,cut);
+      visual.push(layer);
     }
   }
   signal.throwIfAborted();

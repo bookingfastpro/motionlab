@@ -178,7 +178,7 @@ export function render() {
       const list = blocks.slice().sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
         const a = list[i - 1], b = list[i];
-        if (a.linkId || b.linkId || Math.abs(clipEnd(a) - b.start) > 0.05) continue;
+        if (Math.abs(clipEnd(a) - b.start) > 0.05) continue;
         const has = b.trans && b.trans.type !== 'none';
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;
       }

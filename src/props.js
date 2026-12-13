@@ -1,4 +1,5 @@
 // Panneau « Réglages » du clip sélectionné : en-tête avec aperçu, onglets à icônes, réglages groupés en cartes.
+import { adjacentBlock } from './cut.js';
 import { toast, icon } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
 import {
@@ -51,7 +52,7 @@ const sel = (label, acc, options, o = {}) => ({ type: 'select', label, ...acc, o
 const card = (title, o = {}) => ({ section: title, when: o.when, aside: o.aside });
 
 function prevAdjacent(c) {
-  return state.clips.find((o) => o !== c && o.track === c.track && Math.abs(clipEnd(o) - c.start) < 0.05) || null;
+  return adjacentBlock(state,c)?.prev;
 }
 const isVisual = (t) => t === 'video' || t === 'image' || t === 'text';
 const TYPE_INFO = {
@@ -250,7 +251,7 @@ const TABS = [
 ];
 const lastTab = {};
 let transCat = 'Tous';
-timeline.setTabOpener((id) => { for (const k of ['video', 'image', 'text']) lastTab[k] = id; });
+timeline.setTabOpener((id) => { for (const k of ['video', 'image', 'text', 'model']) lastTab[k] = id; });
 
 // ---------- rendu ----------
 const disp = (ctl, v) => (v * ctl.k).toFixed(ctl.dec);
@@ -453,12 +454,14 @@ export function renderProps() {
     </div>`;
     return;
   }
-  if (c.linkId) {
+  const linkedJoin = c.linkId && adjacentBlock(state,c);
+  if (c.linkId && !(linkedJoin && lastTab.model === 'trans')) {
     const parts = linkedClips(c);
     const slots = parts.filter(p => p.frame);
     body.innerHTML = `<div class="empty-inspector">
       <h2>${esc(c.modelName || 'Modèle lié')} · ${parts.length} éléments</h2>
       <p>Déplace le modèle en entier sur la timeline. Délie ses éléments pour les modifier séparément.</p>
+      ${linkedJoin ? '<button class="btn-wide" id="modelJoin">Transition d’entrée</button>' : ''}
       <button id="unlinkModel" class="btn-primary btn-wide">${icon('unlink')}Délier</button>
       <h3>Médias du modèle</h3>
       ${slots.map((p, i) => `<div class="model-slot">
@@ -471,6 +474,7 @@ export function renderProps() {
       </div>`).join('')}
       <button class="text-btn danger" id="delClip">${icon('trash')}Supprimer le modèle</button>
     </div>`;
+    if (linkedJoin) $('modelJoin').onclick = () => setPropsTab(c,'trans');
     $('unlinkModel').onclick = unlinkSelected;
     $('delClip').onclick = deleteSelected;
     body.querySelectorAll('[data-replace-slot]').forEach(input => {
@@ -488,27 +492,28 @@ export function renderProps() {
   }
   const type = clipType(c);
   if (type === 'text') c.style = { ...DEFAULT_STYLE, ...c.style };
-  const tabs = TABS.filter((tb) => tb.when(type, c));
+  const tabs = TABS.filter((tb) => (!c.linkId || tb.id === 'trans') && tb.when(type, c));
   const tab = tabs.find((tb) => tb.id === lastTab[type]) || tabs[0];
   const controls = tab.controls.filter((ctl) => !ctl.when || ctl.when(type, c));
   const [typeLabel, typeColor] = TYPE_INFO[type];
-  const canReplace = type !== 'text';
+  const canReplace = !c.linkId && type !== 'text';
+  const name = c.linkId ? c.modelName || 'Modèle lié' : clipLabel(c);
 
   const scroll = body.parentElement.scrollTop;
   body.innerHTML = `
     <div class="insp-hero">
       <div class="insp-thumb" style="--tc:var(${typeColor})">${thumbHtml(c, type)}</div>
       <div class="insp-title">
-        <div class="insp-name" title="${esc(clipLabel(c))}">${esc(clipLabel(c).split('\n')[0])}</div>
-        <div class="insp-meta"><span class="type-chip" style="--tc:var(${typeColor})">${typeLabel}</span><span>${timeline.fmt(clipEnd(c) - c.start)}</span>
+        <div class="insp-name" title="${esc(name)}">${esc(name.split('\n')[0])}</div>
+        <div class="insp-meta"><span class="type-chip" style="--tc:var(${typeColor})">${c.linkId ? 'Modèle' : typeLabel}</span><span>${timeline.fmt(clipDuration(linkedJoin?.block || c))}</span>
       <div class="insp-actions">
         ${canReplace ? `<label class="icon-btn" title="Remplacer le média">${icon('upload')}<input type="file" id="replaceInput" accept="${type === 'audio' ? 'audio/*' : 'video/*,image/*'}" hidden /></label>` : ''}
-        <button class="icon-btn" id="dupClip" title="Dupliquer (Ctrl+D)">${icon('copy')}</button>
+        ${c.linkId ? '' : `<button class="icon-btn" id="dupClip" title="Dupliquer (Ctrl+D)">${icon('copy')}</button>`}
         <button class="icon-btn danger" id="delClip" title="Supprimer (Suppr)">${icon('trash')}</button>
       </div></div>
       </div>
     </div>
-    <nav class="itabs" role="tablist">${tabs.map((tb) => `<button role="tab" data-tab="${tb.id}" class="${tb === tab ? 'on' : ''}" aria-selected="${tb === tab}">${icon(tb.icon)}<span>${tb.label}</span></button>`).join('')}</nav>
+    <nav class="itabs" role="tablist">${c.linkId ? '<button data-tab="model">Modèle</button>' : ''}${tabs.map((tb) => `<button role="tab" data-tab="${tb.id}" class="${tb === tab ? 'on' : ''}" aria-selected="${tb === tab}">${icon(tb.icon)}<span>${tb.label}</span></button>`).join('')}</nav>
     <div class="insp-body">${buildBody(controls, c, type)}
       <button class="text-btn" id="resetTab">${icon('reset')}Réinitialiser « ${tab.label} »</button>
     </div>`;
@@ -517,7 +522,7 @@ export function renderProps() {
   activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   body.querySelectorAll('[data-tab]').forEach((b) => {
-    b.onclick = () => { lastTab[type] = b.dataset.tab; body.parentElement.scrollTop = 0; renderProps(); };
+    b.onclick = () => { lastTab[c.linkId ? 'model' : type] = b.dataset.tab; body.parentElement.scrollTop = 0; renderProps(); };
   });
 
   // --- liaisons ---
@@ -604,7 +609,7 @@ export function renderProps() {
   }
 
   // en-tête
-  $('dupClip').onclick = () => pasteClip(c, clipEnd(c));
+  if ($('dupClip')) $('dupClip').onclick = () => pasteClip(c, clipEnd(c));
   $('delClip').onclick = () => deleteSelected();
   if ($('replaceInput')) $('replaceInput').onchange = e => replaceFromFile(e, c);
 
@@ -678,8 +683,9 @@ export function renderProps() {
       c.trans = id === 'none' ? null : { type: id, dur: keepDur ? c.trans.dur : (TRANS[id].dur ?? 0.5) };
       emit();
       // l'aperçu joue tout de suite le passage, pour voir la transition en direct
-      const d = c.trans ? Math.min(c.trans.dur, clipDuration(c)) : 0;
-      player.playRange(c.start - d - 0.7, c.start + 0.7);
+      const block = adjacentBlock(state,c)?.block || c;
+      const d = c.trans ? Math.min(c.trans.dur, clipDuration(block)) : 0;
+      player.playRange(block.start - d - 0.7, block.start + 0.7);
     };
   });
 
@@ -844,12 +850,13 @@ export function propsTabs(c) {
 }
 /** Onglet affiché pour ce clip. */
 export function propsTabOf(c) {
+  if (c?.linkId) return prevAdjacent(c) && lastTab.model === 'trans' ? 'trans' : 'model';
   const tabs = propsTabs(c);
   return (tabs.find((tb) => tb.id === lastTab[clipType(c)]) || tabs[0])?.id;
 }
 /** Affiche un onglet précis des réglages du clip. */
 export function setPropsTab(c, id) {
-  lastTab[clipType(c)] = id;
+  lastTab[c.linkId ? 'model' : clipType(c)] = id;
   const scroller = $('propsBody')?.parentElement;
   if (scroller) scroller.scrollTop = 0;
   renderProps();
