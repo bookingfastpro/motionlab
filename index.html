@@ -312,8 +312,20 @@
         <span id="exportFormat"></span>
       </div>
       <div class="export-view">
-        <canvas id="exportPreview" aria-label="Aperçu du montage"></canvas>
-        <span id="exportDuration"></span>
+        <div id="exportFrame">
+          <canvas id="exportPreview" aria-label="Aperçu du montage"></canvas>
+          <span id="exportDuration"></span>
+          <svg id="exportOutline" aria-hidden="true">
+            <defs>
+              <linearGradient id="exportGold" x1="0%" y1="100%" x2="95%" y2="0%">
+                <stop stop-color="#ff8573"/><stop offset=".52" stop-color="#ffd54a"/><stop offset="1" stop-color="#fff5c3"/>
+              </linearGradient>
+            </defs>
+            <path id="exportTrack"/>
+            <path id="exportBar" pathLength="100"/>
+          </svg>
+          <div class="export-seal" aria-hidden="true"><svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5 10 17.5 20 7"/></svg></div>
+        </div>
       </div>
       <div id="exportOptions">
         <div class="ctl"><div class="ctl-label">Résolution</div><div class="seg" id="expRes"></div></div>
@@ -330,7 +342,7 @@
       </div>
       <div id="exportProgress" hidden>
         <div class="export-meter"><span id="exportStage" aria-live="polite"></span><strong id="exportPercent"></strong></div>
-        <div class="progress big" role="progressbar" aria-label="Progression de l’export" aria-valuemin="0" aria-valuemax="100"><div id="exportBar"></div></div>
+        <div id="exportMeter" role="progressbar" aria-label="Progression de l’export" aria-valuemin="0" aria-valuemax="100"></div>
         <div class="export-meta"><span id="exportEngine"></span><span id="exportEta"></span></div>
       </div>
       <p id="exportStatus" class="status"></p>

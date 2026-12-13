@@ -1095,7 +1095,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         guard writer.startWriting(), reader.startReading() else { throw invalid }
         writer.startSession(atSourceTime: .zero)
         let context = CIContext(options: [.cacheIntermediates: false])
-        var lastUpdate = 0.0, lastPreview = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
+        var lastUpdate = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
         var videoEnd = -1.0
         let cuts = preview && !tiled ? clips.dropFirst().map { number($0, "start") } : []
         var frames = [String]()
@@ -1153,16 +1153,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     }
                     if lastSample - lastUpdate < 0.12 { return }
                     lastUpdate = lastSample
-                    var event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds, "copied": copyFormat != nil]
-                    if lastSample - lastPreview > 0.55, let buffer = CMSampleBufferGetImageBuffer(sample) {
-                        lastPreview = lastSample
-                        let k = 360 / max(size.width, size.height)
-                        let image = CIImage(cvPixelBuffer: buffer).transformed(by: CGAffineTransform(scaleX: k, y: k))
-                        if let cg = context.createCGImage(image, from: image.extent),
-                           let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.72) {
-                            event["preview"] = "data:image/jpeg;base64," + data.base64EncodedString()
-                        }
-                    }
+                    let event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds, "copied": copyFormat != nil]
                     notifyListeners("exportProgress", data: event)
                 }
             }

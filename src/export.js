@@ -98,6 +98,7 @@ export function openExport() {
   player.pause();
   const preview = $('exportPreview');
   [preview.width, preview.height] = player.canvasSize(state.aspect, 320);
+  $('exportFrame').style.setProperty('--ratio', preview.width / preview.height);
   player.exportPoster(preview);
   const seconds = Math.ceil(projectDuration());
   $('exportDuration').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -108,7 +109,6 @@ export function openExport() {
   $('exportCancel').disabled = false;
   $('exportCancel').textContent = 'Fermer';
   $('exportModal').hidden = false;
-  $('exportBar').style.width = '0';
   $('exportProgress').hidden = true;
   $('exportOptions').hidden = false;
   $('exportStatus').textContent = canEncode() || (hasNativeImport && (exportPlan(state) ||
@@ -137,32 +137,56 @@ const fmtTime = seconds => {
 
 let lastShare = null; // fichier exporté à repartager (app iOS)
 let controller, started, previousTime, lastPaint, usingCanvas, encoder;
+// Le trait part du milieu du bord supérieur, quel que soit le format du montage.
+new ResizeObserver(([{ contentRect: { width, height } }]) => {
+  if (!width || !height) return;
+  const w = width + 12, h = height + 12;
+  const r = Math.min(20, w / 2, h / 2);
+  const arc = 'A' + r + ' ' + r + ' 0 0 1 ';
+  const path = `M${w / 2} 0 H${w-r} ${arc}${w} ${r} V${h-r} ${arc}${w-r} ${h}
+    H${r} ${arc}0 ${h-r} V${r} ${arc}${r} 0 Z`;
+  $('exportTrack').setAttribute('d', path);
+  $('exportBar').setAttribute('d', path);
+}).observe($('exportFrame'));
+
+function celebrateExport() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const frame = $('exportFrame');
+  const colors = ['#ffd54a', '#fff6db', '#70efc5', '#c4afff', '#ff9778'];
+  for (let i = 0; i < 32; i++) {
+    const spark = document.createElement('i');
+    spark.className = 'export-spark';
+    spark.style.background = colors[i % colors.length];
+    frame.append(spark);
+    const a = i * Math.PI * 2 / 32;
+    const travel = 42 + (i * 37 % 80);
+    const x = Math.cos(a) * travel, y = Math.sin(a) * travel;
+    const burst = spark.animate([
+      { transform: 'scale(0)', opacity: 0 },
+      { transform: `translate(${x*.55}px,${y*.55}px) rotate(${i*43}deg)`, opacity: 1, offset: .28 },
+      { transform: `translate(${x}px,${y+28}px) rotate(${i*43+160}deg) scale(.3)`, opacity: 0 },
+    ], { duration: 750 + i % 4 * 100, delay: 160 + i % 3 * 40, easing: 'ease-out', fill: 'both' });
+    burst.onfinish = burst.oncancel = () => spark.remove();
+  }
+}
+
 function progress(p, stage, remaining = '') {
   if (cancelled) return;
   const percent = p >= 1 ? 100 : Math.min(99, Math.floor(p * 100));
   $('exportStage').textContent = stage;
   $('exportEta').textContent = remaining;
   $('exportPercent').textContent = percent + ' %';
-  $('exportBar').style.width = percent + '%';
-  $('exportBar').parentElement.setAttribute('aria-valuenow', percent);
+  $('exportBar').style.strokeDashoffset = 100 - percent;
+  $('exportBar').style.opacity = percent ? 1 : 0;
+  $('exportMeter').setAttribute('aria-valuenow', percent);
 }
-function paint(source) {
-  const cv = $('exportPreview');
-  cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
-}
-function rendering(p, since, jpeg, copying = false) {
+function rendering(p, since, copying = false) {
   const now = performance.now();
-  if (cancelled || (now - lastPaint < 100 && !jpeg && p < 1)) return;
+  if (cancelled || (now - lastPaint < 100 && p < 1)) return;
   lastPaint = now;
   const elapsed = (now - since) / 1000;
   const eta = elapsed > 1 && p > 0.02 && p < 0.99 ? 'Encore ≈ ' + fmtTime(elapsed * (1 - p) / p) : '';
   progress(0.06 + p * 0.88, copying ? 'Copie sans réencodage vidéo' : 'Encodage vidéo', eta);
-  if (usingCanvas) paint(player.canvasEl());
-  else if (jpeg) {
-    const image = new Image(), job = controller;
-    image.onload = () => { if (running && job === controller && !usingCanvas) paint(image); };
-    image.src = jpeg;
-  }
 }
 function saving() {
   controller.signal.throwIfAborted();
@@ -233,7 +257,7 @@ async function startExport() {
         progress(0.06, 'Démarrage de l’encodage iOS');
         const since = performance.now();
         result = await encodeNative({ ...payload, width, height, fps, bitrate, allowCopy: copyCandidate(payload, opt.rateTouched) },
-          mix && audioBufferToWav(mix), controller.signal, (p, jpeg, copying) => rendering(p, since, jpeg, copying));
+          mix && audioBufferToWav(mix), controller.signal, (p, copying) => rendering(p, since, copying));
       } catch (error) {
         controller.signal.throwIfAborted();
         console.warn('Rendu natif indisponible', error);
@@ -253,12 +277,13 @@ async function startExport() {
     else size = await runRealtime();
     controller.signal.throwIfAborted();
     $('exportModal').dataset.phase = 'done';
-    $('exportTitle').textContent = 'Vidéo prête';
+    $('exportTitle').textContent = 'Vidéo exportée !';
     progress(1, lastShare?.savedToPhotos ? 'Enregistrée dans Photos' : 'Export terminé');
     $('exportStatus').textContent = 'Terminé en ' + fmtTime((performance.now() - started) / 1000)
       + (size ? ' · ' + (size < 100000 ? Math.ceil(size / 1000) + ' ko' :
         (size / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' Mo') : '');
     haptic('success');
+    celebrateExport();
   } catch (err) {
     $('exportModal').dataset.phase = 'options';
     $('exportProgress').hidden = true;
