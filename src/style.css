@@ -336,10 +336,18 @@ body.is-empty #canvas { visibility: hidden; }
 .clip.model { --c: #a99bff; }
 .clip.model::before { background: linear-gradient(100deg, #332852ee, #332852aa 55%, #33285255); }
 .clip.model .name { top: 50%; transform: translateY(-50%); color: white; }
-.model-slot { display: flex; gap: 6px; margin: 8px 0; }
-.model-slot .btn-like { flex: 1; min-width: 0; justify-content: flex-start; min-height: 42px; }
+.empty-inspector:has(.model-slot) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.empty-inspector:has(.model-slot) p { margin: 0 0 4px; line-height: 1.45; }
+.empty-inspector:has(.model-slot) h3 { margin: 8px 0 0; font-size: 14px; color: var(--text); }
+.model-slot { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: 44px; gap: 8px; }
+.model-slot .btn-like { min-width: 0; justify-content: flex-start; min-height: 44px; padding: 0 12px; }
+.model-slot button { padding: 0; }
 .model-slot svg { flex: none; }
-.model-slot span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.model-slot span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .clip.linked .name svg { width: 14px; height: 14px; vertical-align: middle; margin-right: 4px; }
 .clip.linked.selected { box-shadow: inset 0 0 0 2px var(--accent, #ffd54a); }
 .clip .beat { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,213,74,.6); pointer-events: none; }
