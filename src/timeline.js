@@ -435,7 +435,7 @@ function bindPan() {
   let g = null; // geste en cours
   let inertia = 0;
   const body = scrollEl.parentElement; // .tl-body, défilement vertical des pistes
-  const RUSH_HOLD = 500, LONG_PRESS = 380, SLOP = 7;
+  const RUSH_HOLD = 300, LONG_PRESS = 380, SLOP = 7;
 
   // Deux doigts : écarter ou rapprocher zoome / dézoome la timeline (le temps sous la ligne centrale ne bouge pas)
   const pts = new Map();
