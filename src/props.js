@@ -2,7 +2,7 @@
 import { toast, icon } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
 import {
-  state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf,
+  state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
   extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
 import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
@@ -427,6 +427,13 @@ function thumbHtml(c, type) {
   return icon(type === 'audio' ? 'audio' : 'media');
 }
 
+async function replaceFromFile(e, c) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const [id] = await importFiles([f]);
+  if (id && state.clips.includes(c)) { replaceMedia(c, id); toast('Média remplacé'); }
+}
+
 export function renderProps() {
   clearAutoPreviews();
   const body = $('propsBody');
@@ -443,6 +450,19 @@ export function renderProps() {
         <li><kbd>?</kbd><span>tous les raccourcis</span></li>
       </ul>
     </div>`;
+    return;
+  }
+  if (c.linkId) {
+    body.innerHTML = `<div class="empty-inspector">
+      <h2>Modèle lié · ${linkedClips(c).length} éléments</h2>
+      <p>Déplace le modèle en entier sur la timeline. Délie ses éléments pour les modifier séparément.</p>
+      <button id="unlinkModel" class="btn-primary btn-wide">${icon('unlink')}Délier</button>
+      ${c.frame ? `<label class="btn-like btn-wide" title="Remplacer le média">${icon('upload')}Remplacer le média<input type="file" id="replaceInput" accept="video/*,image/*" hidden /></label>` : ''}
+      <button class="text-btn danger" id="delClip">${icon('trash')}Supprimer le modèle</button>
+    </div>`;
+    $('unlinkModel').onclick = unlinkSelected;
+    $('delClip').onclick = deleteSelected;
+    if ($('replaceInput')) $('replaceInput').onchange = e => replaceFromFile(e, c);
     return;
   }
   const type = clipType(c);
@@ -565,12 +585,7 @@ export function renderProps() {
   // en-tête
   $('dupClip').onclick = () => pasteClip(c, clipEnd(c));
   $('delClip').onclick = () => deleteSelected();
-  if ($('replaceInput')) $('replaceInput').onchange = async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    const [id] = await importFiles([f]);
-    if (id) { replaceMedia(c, id); toast('Média remplacé'); }
-  };
+  if ($('replaceInput')) $('replaceInput').onchange = e => replaceFromFile(e, c);
 
   // texte
   const ta = $('textInput');
@@ -798,7 +813,7 @@ export function renderProps() {
 /** Les réglages animés changent avec le temps : on rafraîchit le panneau quand le curseur bouge. */
 export function refreshIfKeyed() {
   const c = selectedClip();
-  if (c?.keys?.length && propsTabOf(c) === 'base') renderProps();
+  if (!c?.linkId && c?.keys?.length && propsTabOf(c) === 'base') renderProps();
 }
 
 /** Onglets de réglages disponibles pour un clip (barre d'outils du bas sur téléphone). */

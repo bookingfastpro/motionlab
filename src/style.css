@@ -333,6 +333,9 @@ body.is-empty #canvas { visibility: hidden; }
 .clip .h.l { left: 0; } .clip .h.r { right: 0; }
 .clip.selected .h { background: var(--c); }
 .clip.selected .h::after { background: rgba(23,22,29,.6); }
+.clip.linked .h { display: none; }
+.clip.linked .name svg { width: 14px; height: 14px; vertical-align: middle; margin-right: 4px; }
+.clip.linked.selected { box-shadow: inset 0 0 0 2px var(--accent, #ffd54a); }
 .clip .beat { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,213,74,.6); pointer-events: none; }
 .clip .fade { position: absolute; top: 0; bottom: 0; pointer-events: none; }
 .clip .fade.in { left: 0; background: linear-gradient(to right, rgba(23,22,29,.65), transparent); }

@@ -284,6 +284,7 @@ export async function applyMontage(m, mediaIds, at = state.time, onStep = () => 
       const speed = med.type === 'video' && isFinite(med.duration) && med.duration < len ? Math.max(0.25, Math.floor((med.duration / len) * 100) / 100) : 1;
       c = { ...clipOf(l, at, speed), mediaId: id, frame: { ...l.frame }, modelId, volume: 0 };
     }
+    c.linkId = modelId;
     c.track = tracks[level[i]];
     created.push(c);
   });

@@ -44,6 +44,35 @@ export const mediaTimeAt = (c, t) => c.in + (t - c.start) * c.speed;
 export const isActive = (c, t) => t >= c.start && t < clipEnd(c);
 export const trackOf = (id) => state.tracks.find((t) => t.id === id);
 export const selectedClip = () => state.clips.find((c) => c.id === state.selectedId) || null;
+// Le lien de montage est indépendant de modelId, qui régit le mixage audio.
+export function linkedClips(c) {
+  return c.linkId ? state.clips.filter(x => x.linkId === c.linkId) : [c];
+}
+
+export function unlinkSelected() {
+  const c = selectedClip();
+  if (!c?.linkId) return;
+  checkpoint();
+  for (const part of linkedClips(c)) delete part.linkId;
+  state.soundSel = null;
+  emit();
+}
+
+// Calculer les décalages une seule fois au début du geste, même si le bloc
+// saisi est un titre qui apparaît au milieu du modèle.
+export function clipGroup(c) {
+  const parts = linkedClips(c);
+  const start = Math.min(...parts.map(x => x.start));
+  const end = Math.max(...parts.map(clipEnd));
+  const offsets = parts.map(x => x.start - start);
+  return {
+    parts, start, end,
+    moveTo(time) {
+      const base = Math.max(0, time);
+      parts.forEach((part, i) => { part.start = base + offsets[i]; });
+    },
+  };
+}
 export const projectDuration = () => state.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
 // Les musiques, les sons détachés et les titres peuvent dépasser la dernière image.
 export function montageStart() {
@@ -213,7 +242,7 @@ export function setClipVolume(c, volume) {
 
 /** Sépare le son d'un clip vidéo sur une piste audio (le clip vidéo devient muet). */
 export function extractAudio(c) {
-  if (clipType(c) !== 'video') return;
+  if (c.linkId || clipType(c) !== 'video') return;
   checkpoint();
   const end = clipEnd(c);
   let track = state.tracks.find((t) => t.kind === 'audio' &&
@@ -234,6 +263,7 @@ export function extractAudio(c) {
  * et recule les clips suivants de la même piste pour combler le trou.
  */
 export function replaceWithRanges(c, ranges) {
+  if (c.linkId) return 0;
   checkpoint();
   const oldEnd = clipEnd(c);
   let t = c.start;
@@ -243,7 +273,13 @@ export function replaceWithRanges(c, ranges) {
     return p;
   });
   const removed = oldEnd - t;
-  for (const o of state.clips) if (o !== c && o.track === c.track && o.start >= oldEnd - 1e-6) o.start -= removed;
+  const shifted = new Set();
+  for (const o of state.clips) {
+    if (o === c || o.track !== c.track || o.start < oldEnd - 1e-6 || shifted.has(o)) continue;
+    const group = clipGroup(o);
+    group.moveTo(group.start - removed);
+    group.parts.forEach(part => shifted.add(part));
+  }
   state.clips = state.clips.filter((o) => o !== c).concat(parts);
   state.selectedId = parts[0]?.id ?? null;
   emit();
@@ -264,7 +300,7 @@ export function fitToBeats(music, every = 2) {
   const beats = beatTimes(music);
   const main = state.tracks.filter((t) => t.kind === 'video').at(-1);
   const clips = state.clips.filter((c) => c.track === main.id && c.text == null).sort((a, b) => a.start - b.start);
-  if (beats.length < 2 || !clips.length) return 0;
+  if (beats.length < 2 || !clips.length || clips.some(c => c.linkId)) return 0;
   checkpoint();
   let bi = 0;
   let cursor = beats[0];
@@ -288,7 +324,7 @@ export function fitToBeats(music, every = 2) {
 export function splitSelected() {
   const c = selectedClip();
   const t = state.time;
-  if (!c || !(t > c.start + 0.05 && t < clipEnd(c) - 0.05)) return false;
+  if (!c || c.linkId || !(t > c.start + 0.05 && t < clipEnd(c) - 0.05)) return false;
   checkpoint();
   const cut = mediaTimeAt(c, t);
   const right = { ...JSON.parse(JSON.stringify(c)), id: newId('c'), start: t, in: cut };
@@ -308,6 +344,7 @@ export function splitSelected() {
 
 /** Colle une copie de `src` (objet clip) à `start`, sur sa piste si elle est libre, sinon sur une piste libre. */
 export function pasteClip(src, start) {
+  if (src.linkId) return null;
   const copy = { ...JSON.parse(JSON.stringify(src)), id: newId('c'), start: Math.max(0, start) };
   if (src.words) copy.words = src.words;
   if (copy.mediaId && !state.media.some((m) => m.id === copy.mediaId)) return null;
@@ -338,6 +375,7 @@ export function replaceMedia(c, mediaId) {
   const len = (c.out - c.in) / c.speed;
   c.mediaId = mediaId;
   c.in = 0;
+  if (c.linkId) c.speed = m.type === 'video' && m.duration < len ? m.duration / len : 1;
   c.out = Math.min(m.type === 'image' ? Infinity : m.duration, len * c.speed);
   if (m.type === 'image') c.out = len;
   emit();
@@ -351,22 +389,27 @@ export function mainVideoTrackId() {
 
 function mainRushes() {
   const main = mainVideoTrackId();
-  return state.clips.filter(c => c.track === main && c.text == null && !c.audioOnly)
-    .sort((a, b) => a.start - b.start);
+  const seen = new Set();
+  const groups = [];
+  for (const c of state.clips) {
+    if (c.track !== main || c.audioOnly || (c.text != null && !c.linkId)) continue;
+    if (c.linkId && seen.has(c.linkId)) continue;
+    if (c.linkId) seen.add(c.linkId);
+    groups.push(clipGroup(c));
+  }
+  return groups.sort((a, b) => a.start - b.start);
 }
 
 // À la fin du geste seulement, dans la même opération d'annulation que le rognage.
 export function closeFirstTrim(clip, original) {
-  if (original.start !== 0) return;
+  if (original.start !== 0 || clip.linkId) return;
   const removed = ((original.out - original.in) - (clip.out - clip.in)) / clip.speed;
   if (removed <= 0) return;
   const rushes = mainRushes();
-  if (!rushes.includes(clip) || rushes.some(c => c !== clip && c.start === 0)) return;
+  if (!rushes.some(g => g.parts.includes(clip)) || rushes.some(g => !g.parts.includes(clip) && g.start === 0)) return;
   const left = clip.start > 0;
   clip.start = 0;
-  for (const c of rushes) {
-    if (c !== clip) c.start = Math.max(0, c.start - removed);
-  }
+  for (const g of rushes) if (!g.parts.includes(clip)) g.moveTo(g.start - removed);
   if (left) state.time = 0;
   else if (state.time > clipEnd(clip)) state.time = Math.max(clipEnd(clip), state.time - removed);
 }
@@ -377,18 +420,18 @@ function removeClips(matches) {
   state.clips = state.clips.filter(c => !matches(c));
   // Décaler tout le bloc restant du même intervalle, y compris si le premier plan
   // était rogné ou séparé du suivant par un espace. Les pistes indépendantes restent en place.
-  const firstRemoved = rushes.length > 0 && matches(rushes[0]);
+  const firstRemoved = rushes.length > 0 && rushes[0].parts.every(matches);
   let shift = 0, anchored = !firstRemoved;
   for (const clip of rushes) {
-    if (matches(clip)) {
-      if (anchored) shift += clipDuration(clip);
+    if (clip.parts.every(matches)) {
+      if (anchored) shift += clip.end - clip.start;
       continue;
     }
     if (!anchored) {
       shift = clip.start;
       anchored = true;
     }
-    clip.start = Math.max(0, clip.start - shift);
+    if (shift) clip.moveTo(clip.start - shift);
   }
   if (!selectedClip()) state.selectedId = state.soundSel = null;
   state.time = firstRemoved ? 0 : Math.min(state.time, projectDuration());
@@ -399,7 +442,8 @@ export function deleteSelected() {
   const c = selectedClip();
   if (!c) return;
   checkpoint();
-  removeClips(x => x === c);
+  const selection = new Set(linkedClips(c));
+  removeClips(x => selection.has(x));
   emit('remove');
 }
 
@@ -413,6 +457,7 @@ export function addTrack(kind) {
 }
 
 export function removeTrack(id) {
+  if (state.clips.some(c => c.track === id && c.linkId)) return;
   const t = trackOf(id);
   if (!t || state.tracks.filter((x) => x.kind === t.kind).length <= 1) return;
   checkpoint();
@@ -815,6 +860,7 @@ export const previewUrlOf = (m) => m.previewUrl || m.url;
 
 /** Retire un média de la bibliothèque, avec les clips qui l'utilisent. Annulable. */
 export function deleteMedia(id) {
+  if (state.clips.some(c => c.mediaId === id && c.linkId)) return 0;
   const m = state.media.find((x) => x.id === id);
   if (!m || m.pending) return 0;
   checkpoint();

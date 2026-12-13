@@ -126,7 +126,12 @@ function renderCtxBar() {
   const detached = type === 'video' && state.clips.some((x) => x.audioOnly && x.extractedFrom === c.id);
   const toggleSound = () => action('mute', c.volume <= 0.001 ? 'vol-mid' : 'vol-off',
     c.volume <= 0.001 ? (c.frame ? 'Activer le son' : 'Rétablir le son') : 'Couper le son');
-  if (soundOnly) {
+  if (c.linkId) {
+    action('unlink', 'unlink', 'Délier');
+    if (c.frame) action('replace', 'upload', 'Remplacer');
+    if (type === 'video' && c.frame && stateMod.mediaOf(c)?.hasAudio !== false) toggleSound();
+    action('del', 'trash', 'Supprimer le modèle', 'danger');
+  } else if (soundOnly) {
     // son d'une vidéo (ligne sous la vidéo)
     tab('sound', 'Volume');
     if (!detached) action('detach', 'audio', 'Séparer le son');
@@ -172,6 +177,8 @@ $('ctxBar').addEventListener('click', (e) => {
   const c = state.clips.find((x) => x.id === state.selectedId);
   if (act === 'back') { closeSheet(); state.selectedId = null; state.soundSel = null; emit('selection'); return; }
   if (!c) return;
+  if (act === 'unlink') { haptic('light'); stateMod.unlinkSelected(); toast('Éléments du modèle déliés'); return; }
+  if (act === 'replace') { $('replaceInput')?.click(); return; }
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }
@@ -292,7 +299,7 @@ function startPinch() {
     state.selectedId = id; state.soundSel = null; emit('selection');
     c = selectedClip();
   }
-  if (!c || p.d < 10) return;
+  if (!c || c.linkId || p.d < 10) return;
   if (!cvDrag?.moved) checkpoint(); // (un déplacement en cours a déjà son point d'annulation)
   cvDrag = null;
   cvPinch = { c, d0: p.d, mx0: p.mx, my0: p.my, s0: valueAt(c, 'scale', state.time), x0: valueAt(c, 'x', state.time), y0: valueAt(c, 'y', state.time) };
@@ -309,6 +316,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (!id) { cvDrag = null; if (state.selectedId) { state.selectedId = null; emit('selection'); } return; }
   if (state.selectedId !== id || state.soundSel) { state.selectedId = id; state.soundSel = null; emit('selection'); }
   const c = selectedClip();
+  if (c?.linkId) { cvDrag = null; return; }
   cvDrag = { id: e.pointerId, c, x0: e.clientX, y0: e.clientY, cx: valueAt(c, 'x', state.time), cy: valueAt(c, 'y', state.time), moved: false };
 });
 cv.addEventListener('pointermove', (e) => {
@@ -370,6 +378,10 @@ function renderLibrary() {
       const id = b.dataset.del;
       const m = state.media.find((x) => x.id === id);
       const used = state.clips.filter((c) => c.mediaId === id).length;
+      if (state.clips.some(c => c.mediaId === id && c.linkId)) {
+        toast('Délie le modèle avant de supprimer ce média.');
+        return;
+      }
       if (used && !confirm(`« ${m.name} » est utilisé par ${used} clip${used > 1 ? 's' : ''} sur la timeline. Supprimer le média et ${used > 1 ? 'ces clips' : 'ce clip'} ?`)) return;
       haptic('medium');
       stateMod.deleteMedia(id);
@@ -535,7 +547,7 @@ $('addTextBtn').onclick = () => { addText(); if (isPhone()) openTool('props'); }
 // ---------- barre du haut / transport ----------
 function updateSplitButton() {
   const c = selectedClip();
-  const disabled = !c || !(state.time > c.start && state.time < clipEnd(c));
+  const disabled = !c || !!c.linkId || !(state.time > c.start && state.time < clipEnd(c));
   if ($('splitBtn').disabled !== disabled) $('splitBtn').disabled = disabled;
 }
 function updateButtons() {
@@ -543,7 +555,8 @@ function updateButtons() {
   $('redo').disabled = !canRedo();
   const c = selectedClip();
   $('deleteBtn').disabled = !c;
-  $('dupBtn').disabled = !c;
+  $('dupBtn').disabled = !c || !!c.linkId;
+  $('deleteBtn').title = c?.linkId ? 'Supprimer le modèle entier' : 'Supprimer (Suppr)';
   updateSplitButton();
   $('exportBtn').disabled = projectDuration() <= 0;
   // Les deux icônes restent en place pendant la transition lecture/pause.
@@ -691,6 +704,9 @@ window.addEventListener('keydown', (e) => {
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (!mod && e.key.toLowerCase() === 's') { e.preventDefault(); splitSelected(); }
   else if (!mod && e.key.toLowerCase() === 't') { e.preventDefault(); addText(); }
+  else if (mod && ['c', 'd'].includes(e.key.toLowerCase()) && selectedClip()?.linkId) {
+    e.preventDefault(); toast('Délie le modèle pour copier un seul élément.');
+  }
   else if (mod && e.key.toLowerCase() === 'c') { const c = selectedClip(); if (c) { clipboard = JSON.parse(JSON.stringify(c)); e.preventDefault(); toast('Clip copié'); } }
   else if (mod && e.key.toLowerCase() === 'v') { if (clipboard) { e.preventDefault(); pasteClip(clipboard, state.time); } }
   else if (mod && e.key.toLowerCase() === 'd') { const c = selectedClip(); if (c) { e.preventDefault(); pasteClip(c, clipEnd(c)); } }

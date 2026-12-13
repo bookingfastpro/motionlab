@@ -2,7 +2,7 @@
 import { haptic, isIOS } from './native.js';
 import {
   state, emit, checkpoint, mediaOf, clipDuration, clipEnd, projectDuration, trackOf, kindFor, addClip, removeTrack,
-  clipType, sourceDuration, clipLabel, beatTimes, closeFirstTrim,
+  clipType, sourceDuration, clipLabel, beatTimes, closeFirstTrim, clipGroup,
 } from './state.js';
 import * as player from './player.js';
 import { waveform } from './audio.js';
@@ -123,7 +123,8 @@ export function render() {
   const mainV = mainVideoTrack();
   const showSound = videoSoundClips(mainV).length > 0;
   labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + state.tracks.map((t) => {
-    const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1;
+    const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1 &&
+      !state.clips.some(c => c.track === t.id && c.linkId);
     const empty = !state.clips.some((c) => c.track === t.id) ? ' empty' : '';
     const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
     return label + (showSound && t.id === mainV?.id ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
@@ -132,12 +133,13 @@ export function render() {
 
   // pistes + clips
   const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
-  const hideJoins = selected && ['video', 'image'].includes(clipType(selected));
+  const hideJoins = selected && (selected.linkId || ['video', 'image'].includes(clipType(selected)));
   const rows = state.tracks.map((t) => {
     const clips = state.clips.filter((c) => c.track === t.id).map((c) => {
       const type = clipType(c);
       const m = mediaOf(c);
-      const sel = c.id === state.selectedId && state.soundSel !== c.id ? ' selected' : ''; // son seul sélectionné : la vidéo ne l'est pas
+      const active = c === selected || (c.linkId && c.linkId === selected?.linkId);
+      const sel = (active ? ' selected' : '') + (c.linkId ? ' linked' : '');
       let bg = type !== 'audio' && m && m.thumb ? `background-image:url('${m.thumb}')` : '';
       if (type === 'audio' && m) {
         const w = waveform(m, applyWave);
@@ -154,7 +156,7 @@ export function render() {
       const prep = m && m.native && m.type === 'video' && (m.proxyState === 'making' || m.proxyState === 'checking');
       const badge = (c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '')
         + (prep ? `<span class="prep" data-prep="${m.id}"><i class="spin"></i>${m.proxyPct > 0 ? `${m.proxyPct} %` : 'Préparation…'}</span>` : '');
-      const icon = '';
+      const icon = c.linkId ? '<svg aria-hidden="true"><use href="#i-linked"/></svg>' : '';
       return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${icon}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
@@ -163,7 +165,7 @@ export function render() {
       const list = state.clips.filter((c) => c.track === t.id).sort((a, b) => a.start - b.start);
       for (let i = 1; i < list.length; i++) {
         const a = list[i - 1], b = list[i];
-        if (Math.abs(clipEnd(a) - b.start) > 0.05) continue;
+        if (b.linkId || Math.abs(clipEnd(a) - b.start) > 0.05) continue;
         const has = b.trans && b.trans.type !== 'none';
         joins += `<button class="join${has ? ' has' : ''}" data-join="${b.id}" style="left:${b.start * pps}px" title="${has ? TRANSITIONS[b.trans.type] : 'Ajouter une transition'}">${has ? '⧓' : '+'}</button>`;
       }
@@ -227,6 +229,7 @@ function videoSoundClips(track) {
  * Elle suit la vidéo (déplacer, couper, raccourcir la vidéo agit aussi sur son son). Toucher = réglages du son.
  */
 function videoSoundRow(track, pps) {
+  const linkId = state.clips.find(c => c.id === state.selectedId)?.linkId;
   const blocks = videoSoundClips(track).map((c) => {
     const m = mediaOf(c);
     const w = c.frame && !c.volume ? { url: null } : m && waveform(m, applyWave);
@@ -237,7 +240,7 @@ function videoSoundRow(track, pps) {
     if (w && w.url) bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 80%;background-position:${-c.in * k}px 50%;background-repeat:no-repeat`;
     else if (w && !w.url) cls = ' silent';   // la vidéo n'a pas de son
     else cls = ' loading';                    // onde en cours de calcul
-    const sel = c.id === state.selectedId && state.soundSel === c.id ? ' selected' : '';
+    const sel = (linkId && linkId === c.linkId) || (c.id === state.selectedId && state.soundSel === c.id) ? ' selected' : '';
     return `<div class="vwave${cls}${muted ? ' muted' : ''}${sel}" data-clip="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}" title="Son de « ${escapeHtml(clipLabel(c))} »">${muted ? '<span>muet</span>' : cls === ' silent' ? '<span>pas de son</span>' : ''}</div>`;
   }).join('');
   return `<div class="track-row vsound" aria-label="Son des vidéos">${blocks}</div>`;
@@ -293,10 +296,11 @@ const timeFromEvent = (e) => {
   return Math.max(0, (e.clientX - r.left - pad) / state.pps);
 };
 
-function snapPoints(excludeId) {
+function snapPoints(group) {
   const pts = [0, state.time];
   for (const c of state.clips) {
-    if (c.id !== excludeId) pts.push(c.start, clipEnd(c));
+    if (group.parts.includes(c)) continue;
+    pts.push(c.start, clipEnd(c));
     if (c.beats) pts.push(...beatTimes(c)); // aimant sur les temps forts de la musique
   }
   return pts;
@@ -400,6 +404,12 @@ function bind() {
 
 /** Sélectionne la vidéo dont on a touché le son, et ouvre ses réglages de son. */
 function selectSound(clipId) {
+  if (state.clips.find(c => c.id === clipId)?.linkId) {
+    state.selectedId = clipId;
+    state.soundSel = null;
+    emit('selection');
+    return;
+  }
   openTab('sound');
   state.selectedId = clipId;
   state.soundSel = clipId; // c'est le SON de cette vidéo qui est sélectionné, pas l'image
@@ -443,7 +453,7 @@ function bindPan() {
     }
     if (e.target.closest('.h, .join, [data-quickadd]')) return; // poignées, transitions, bouton « + »
     const clipEl = e.target.closest('.clip');
-    const rush = !!clipEl?.matches('.video, .image');
+    const rush = !!clipEl?.matches('.video, .image, .linked');
     const waveEl = e.target.closest('.vwave');
     g = { waveEl, rush, id: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scrollEl.scrollLeft, st: body.scrollTop, moved: false, clipEl, dragging: false, v: 0, lx: e.clientX, lt: performance.now() };
     try { scrollEl.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
@@ -546,12 +556,13 @@ function startDrag(e, el) {
   const clip = state.clips.find((c) => c.id === el.dataset.id);
   if (!clip) return;
   if (state.selectedId !== clip.id || state.soundSel) { state.selectedId = clip.id; state.soundSel = null; emit('selection'); }
-  const mode = e.target.classList.contains('l') ? 'trimL' : e.target.classList.contains('r') ? 'trimR' : 'move';
+  const mode = clip.linkId ? 'move' : e.target.classList.contains('l') ? 'trimL' : e.target.classList.contains('r') ? 'trimR' : 'move';
   const type = clipType(clip);
   const maxOut = sourceDuration(clip);
   const o = { start: clip.start, in: clip.in, out: clip.out };
   const x0 = e.clientX;
-  const pts = snapPoints(clip.id);
+  const group = clipGroup(clip);
+  const pts = snapPoints(group);
   let changed = false;
   const minLen = 0.1 * clip.speed;
   let dragFrame = 0;
@@ -588,17 +599,17 @@ function startDrag(e, el) {
       changed = true;
     }
     if (mode === 'move') {
-      let s = Math.max(0, o.start + dt);
-      const dur = clipDuration(clip);
+      let s = Math.max(0, group.start + dt);
+      const dur = group.end - group.start;
       const sStart = snap(s, pts);
       const sEnd = snap(s + dur, pts);
       if (sStart !== null) s = sStart;
       else if (sEnd !== null) s = sEnd - dur;
-      clip.start = Math.max(0, s);
+      group.moveTo(s);
       // changer de piste
       const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track-row');
       const tr = under && trackOf(under.dataset.track);
-      if (tr && tr.kind === kindFor(type)) clip.track = tr.id;
+      if (!clip.linkId && tr && tr.kind === kindFor(type)) clip.track = tr.id;
     } else if (mode === 'trimR') {
       let endT = o.start + (o.out - o.in) / clip.speed + dt;
       const s = snap(endT, pts);
