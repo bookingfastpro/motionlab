@@ -99,7 +99,7 @@ $('ttsAdd').onclick = async () => {
   if (!id) return;
   let track = state.tracks.find((t) => t.kind === 'audio' &&
     !state.clips.some((c) => c.track === t.id && c.start < at + 1 && clipEnd(c) > at));
-  if (!track) { addTrack('audio'); track = state.tracks.filter((t) => t.kind === 'audio').at(-1); }
+  if (!track) track = addTrack('audio', { manual: false });
   addClip(id, track.id, at);
   const sp = +$('ttsSpeed').value;
   const c = selectedClip();

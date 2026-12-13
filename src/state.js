@@ -81,13 +81,12 @@ export const projectDuration = () => state.clips.reduce((m, c) => Math.max(m, cl
 // Vue de la timeline uniquement. Le lecteur et l'export gardent les calques réels.
 export function timelineRows() {
   const rows = new Map(state.tracks.map((track, index) =>
-    [track.id, { track, index, clips: [], hasModel: false }]));
+    [track.id, { track, index, clips: [] }]));
   const groups = new Map();
   for (const clip of state.clips) {
     const row = rows.get(clip.track);
     if (!row) continue;
     if (!clip.linkId) { row.clips.push(clip); continue; }
-    row.hasModel = true;
     let group = groups.get(clip.linkId);
     if (!group) {
       group = { row, cover: clip, start: clip.start, end: clipEnd(clip) };
@@ -106,9 +105,9 @@ export function timelineRows() {
       start, in: 0, out: end - start, speed: 1,
     });
   }
-  const main = mainVideoTrackId();
-  return [...rows.values()].filter(row => row.clips.length || row.track.id === main ||
-    (!row.hasModel && !row.track.modelTrack));
+  // Les pistes internes restent disponibles pour le montage et l'annulation.
+  // Seul le bouton d'ajout de piste réserve une ligne vide dans la timeline.
+  return [...rows.values()].filter(row => row.clips.length || row.track.manual);
 }
 // Les musiques, les sons détachés et les titres peuvent dépasser la dernière image.
 export function montageStart() {
@@ -205,10 +204,7 @@ function freeTopVideoTrack(start, end, avoidCaptions = true) {
     const hasCaptions = avoidCaptions && state.clips.some((c) => c.track === t.id && c.caption);
     if (!busy && !hasCaptions) return t.id;
   }
-  const n = state.tracks.filter((x) => x.kind === 'video').length + 1;
-  const id = 'V' + n;
-  state.tracks.unshift({ id, kind: 'video' });
-  return id;
+  return createTrack('video').id;
 }
 
 const baseClip = (extra) => ({
@@ -233,9 +229,7 @@ export function setCaptions(segments, style, y = 0.3) {
   state.clips = state.clips.filter((c) => !c.caption);
   let track = old?.track;
   if (!track || !trackOf(track)) {
-    const n = state.tracks.filter((x) => x.kind === 'video').length + 1;
-    track = 'V' + n;
-    state.tracks.unshift({ id: track, kind: 'video' });
+    track = createTrack('video').id;
   }
   for (const s of segments) {
     state.clips.push(baseClip({
@@ -285,8 +279,7 @@ export function extractAudio(c) {
   let track = state.tracks.find((t) => t.kind === 'audio' &&
     !state.clips.some((o) => o.track === t.id && o.start < end && clipEnd(o) > c.start));
   if (!track) {
-    track = { id: 'A' + (state.tracks.filter((t) => t.kind === 'audio').length + 1), kind: 'audio' };
-    state.tracks.push(track);
+    track = createTrack('audio');
   }
   const a = { ...c, id: newId('c'), track: track.id, audioOnly: true, extractedFrom: c.id };
   c.volume = 0;
@@ -392,8 +385,7 @@ export function pasteClip(src, start) {
   if (!trackOf(copy.track) || !free(copy.track)) {
     let t = state.tracks.find((x) => x.kind === kind && free(x.id));
     if (!t) {
-      t = { id: (kind === 'video' ? 'V' : 'A') + (state.tracks.filter((x) => x.kind === kind).length + 1), kind };
-      if (kind === 'video') state.tracks.unshift(t); else state.tracks.push(t);
+      t = createTrack(kind);
     }
     copy.track = t.id;
   }
@@ -484,13 +476,23 @@ export function deleteSelected() {
   emit('remove');
 }
 
-export function addTrack(kind) {
+// Utilisé dans une opération qui possède déjà son point d'annulation.
+export function createTrack(kind) {
+  const prefix = kind === 'video' ? 'V' : 'A';
+  let n = 1;
+  while (trackOf(prefix + n)) n++;
+  const track = { id: prefix + n, kind };
+  if (kind === 'video') state.tracks.unshift(track);
+  else state.tracks.push(track);
+  return track;
+}
+
+export function addTrack(kind, { manual = true } = {}) {
   checkpoint();
-  const n = state.tracks.filter((t) => t.kind === kind).length + 1;
-  const id = (kind === 'video' ? 'V' : 'A') + n;
-  if (kind === 'video') state.tracks.unshift({ id, kind });
-  else state.tracks.push({ id, kind });
+  const track = createTrack(kind);
+  if (manual) track.manual = true;
   emit();
+  return track;
 }
 
 export function removeTrack(id) {

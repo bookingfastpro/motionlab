@@ -4,6 +4,7 @@ import { applyMontage } from '../src/montages.js';
 import {
   state, clipGroup, linkedClips, unlinkSelected, splitSelected, pasteClip, deleteSelected,
   closeFirstTrim, undo, redo, resetHistory, replaceMedia, clipDuration, timelineRows, addClip,
+  addTrack, removeTrack,
 } from '../src/state.js';
 
 const model = {
@@ -15,6 +16,49 @@ const model = {
     L.text('Titre', '', { t0: 2 });
   },
 };
+
+test('Supprimer un modèle ne révèle aucune ligne automatique, même sur une piste préexistante', async () => {
+  await setup();
+  const rows = () => timelineRows().map(r => r.track.id);
+  const before = rows();
+  deleteSelected();
+  assert.deepEqual(rows(), before);
+  undo();
+  assert.deepEqual(rows(), before);
+  redo();
+  assert.deepEqual(rows(), before);
+  const parts = await applyMontage(model, ['v', 'v'], 4);
+  state.selectedId = parts[0].id;
+  deleteSelected();
+  assert.deepEqual(rows(), before);
+  state.selectedId = 'song';
+  deleteSelected();
+  assert.deepEqual(rows(), ['V1']);
+  state.selectedId = 'intro';
+  deleteSelected();
+  assert.deepEqual(rows(), []);
+  addClip('v');
+  assert.deepEqual(rows(), ['V1']);
+});
+
+test('Seules les pistes ajoutées manuellement restent visibles à vide', async () => {
+  await setup();
+  const video = addTrack('video');
+  const audio = addTrack('audio');
+  const auto = addTrack('audio', { manual: false });
+  addClip('v', video.id, 0);
+  deleteSelected();
+  const empty = () => timelineRows().filter(r => !r.clips.length).map(r => r.track.id);
+  assert.deepEqual(empty(), [video.id, audio.id]);
+  undo();
+  assert.deepEqual(empty(), [audio.id]);
+  redo();
+  assert.deepEqual(empty(), [video.id, audio.id]);
+  removeTrack(audio.id);
+  const other = addTrack('audio');
+  assert.notEqual(other.id, auto.id);
+  assert.deepEqual(empty(), [video.id, other.id]);
+});
 
 test('Un bloc par modèle, même avec deux modèles et une musique indépendante', async () => {
   const first = await setup();

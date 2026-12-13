@@ -1,6 +1,6 @@
 // Qualité vidéo : ajustement automatique, stabilisation, ralenti fluide (fondu d'images ou flux optique).
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { state, emit, checkpoint, mediaOf, importFiles, clipEnd, newId } from './state.js';
+import { state, emit, checkpoint, mediaOf, importFiles, clipEnd, newId, createTrack } from './state.js';
 import { decodeMono } from './audio.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -395,7 +395,7 @@ export async function smoothSlowmo(c, factor, mode, onProgress) {
     const newLen = srcDur / factor;
     let track = state.tracks.find((t) => t.kind === 'audio' &&
       !state.clips.some((o) => o.track === t.id && o.start < c.start + newLen && clipEnd(o) > c.start));
-    if (!track) { track = { id: 'A' + (state.tracks.filter((t) => t.kind === 'audio').length + 1), kind: 'audio' }; state.tracks.push(track); }
+    if (!track) track = createTrack('audio');
     state.clips.push({ ...JSON.parse(JSON.stringify(c)), id: newId('c'), track: track.id, audioOnly: true, speed: factor, stab: null });
   }
   c.mediaId = id;

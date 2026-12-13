@@ -1,7 +1,7 @@
 // Modèles de montage : mises en page multi-vidéos animées (cadres, textes, décors), prêtes à remplir.
 // Un modèle décrit des « calques » à partir d'une petite boîte à outils (L) qui s'adapte au format du projet.
 // Les mêmes calques servent à l'aperçu animé de la galerie et à la création des clips du projet.
-import { state, emit, checkpoint, newId, importFiles, clipEnd } from './state.js';
+import { state, emit, checkpoint, newId, importFiles, clipEnd, createTrack } from './state.js';
 import { propsAt, animFx, frameGeom, framePath, frameShadow, frameBorder } from './effects.js';
 import { drawText, DEFAULT_STYLE, PRESETS } from './text.js';
 import { MONTAGES } from './montagelib.js';
@@ -210,14 +210,7 @@ function tracksFor(a, b, count) {
   let from = video.length;
   while (from > 0 && !busy(video[from - 1].id) && !state.clips.some((c) => c.track === video[from - 1].id && c.caption)) from--;
   const out = video.slice(from).map((t) => t.id);
-  let n = state.tracks.filter((t) => t.kind === 'video').length;
-  while (out.length < count) {
-    let id; do { id = 'V' + ++n; } while (state.tracks.some((t) => t.id === id));
-    // au-dessus des pistes vidéo existantes (les plus hautes sont en tête de liste)
-    const top = state.tracks.findIndex((t) => t.kind === 'video');
-    state.tracks.splice(Math.max(0, top), 0, { id, kind: 'video', modelTrack: true });
-    out.push(id);
-  }
+  while (out.length < count) out.push(createTrack('video').id);
   return out;
 }
 

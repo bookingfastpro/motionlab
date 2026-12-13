@@ -514,7 +514,7 @@ function addMusic(id, at) {
   }
   let track = state.tracks.find((t) => t.kind === 'audio' &&
     !state.clips.some((c) => c.track === t.id && c.start < at + item.duration && clipEnd(c) > at));
-  if (!track) { addTrack('audio'); track = state.tracks.filter((t) => t.kind === 'audio').at(-1); }
+  if (!track) track = addTrack('audio', { manual: false });
   addClip(id, track.id, at);
   if (isPhone()) closeSheet();
   toast('Musique ajoutée au curseur');
@@ -667,8 +667,7 @@ $('voiceBtn').onclick = async () => {
     if (!id) return;
     const track = state.tracks.find((t) => t.kind === 'audio' &&
       !state.clips.some((c) => c.track === t.id && c.start < startAt + 1 && clipEnd(c) > startAt));
-    if (!track) addTrack('audio');
-    const free = track || state.tracks.filter((t) => t.kind === 'audio').at(-1);
+    const free = track || addTrack('audio', { manual: false });
     addClip(id, free.id, startAt);
     const c = selectedClip();
     if (c) { c.enhance = true; emit(); }
