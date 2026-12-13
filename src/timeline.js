@@ -227,7 +227,7 @@ function videoSoundClips(track) {
 function videoSoundRow(track, pps) {
   const blocks = videoSoundClips(track).map((c) => {
     const m = mediaOf(c);
-    const w = m && waveform(m, applyWave);
+    const w = c.frame && !c.volume ? { url: null } : m && waveform(m, applyWave);
     const k = pps / c.speed; // pixels par seconde de média
     const muted = c.volume <= 0.001 || state.clips.some((x) => x.audioOnly && x.mediaId === c.mediaId && x.extractedFrom === c.id);
     let bg = '';

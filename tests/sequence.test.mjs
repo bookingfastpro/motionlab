@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sequencePlan, sequenceCache, previewPlans } from '../src/sequence.js';
 import { exportPlan } from '../src/exportPlan.js';
+import { state, setClipVolume } from '../src/state.js';
 
 function project() {
   const clip = { mediaId: 'v', start: 0, track: 1, in: 1, out: 3, speed: 1, volume: 1, opacity: 1, scale: 1 };
@@ -31,6 +32,26 @@ function withModel(start = 180.5) {
     a, { ...a, id: 'b', track: 5, start: start + 2, out: 3, speed: 0.5, volume: 0 });
   return p;
 }
+
+test('Le modèle muet conserve le MP3, puis un seul rush au choix', () => {
+  const p = withModel(4);
+  const [a, b] = p.clips.slice(-2);
+  const detached = { ...a, audioOnly: true, volume: 0.8 };
+  const other = { ...a, modelId: 'other' };
+  state.clips = [...p.clips, detached, other];
+  for (const modelId of [undefined, 'duo']) {
+    a.modelId = b.modelId = detached.modelId = modelId;
+    setClipVolume(a, 0);
+    setClipVolume(b, 0);
+    const model = previewPlans(p, 360, 640)[1];
+    assert.equal(model.request.video.length, 2);
+    assert.deepEqual(model.request.audio.map(c => c.file), ['music.mp3']);
+    setClipVolume(a, 0.4);
+    setClipVolume(b, 1);
+    assert.deepEqual([a.volume, a.prevVolume, b.volume, detached.volume, other.volume], [0, 0.4, 1, 0.8, 1]);
+    assert.equal(previewPlans(p, 360, 640)[1].request.audio.length, 2);
+  }
+});
 
 test('Un modèle décalé après le MP3 conserve le cache des rushs et leurs transitions', () => {
   const p = withModel();

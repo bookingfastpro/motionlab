@@ -20,6 +20,24 @@ globalThis.document = {
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const player = await import('../src/player.js');
+
+test('Le préroll du modèle reste muet et ne peut pas interrompre la reprise', async () => {
+  for (const takeover of [false, true]) {
+    let finish, pauses = 0;
+    const el = Object.assign(new EventTarget(), {
+      currentTime: 0.1, pause() { pauses++; },
+      play() { return new Promise(resolve => { finish = resolve; }); },
+    });
+    const cancel = player.primeModel(el);
+    assert.equal(el.muted, true);
+    if (takeover) cancel();
+    el.dispatchEvent(new Event('playing'));
+    finish();
+    await Promise.resolve();
+    assert.equal(pauses, takeover ? 0 : 1);
+    assert.equal(el.currentTime, takeover ? 0.1 : 0);
+  }
+});
 document.addEventListener = () => {};
 player.init({ getContext: () => null });
 

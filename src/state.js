@@ -187,6 +187,22 @@ export function setClipText(c, text) {
 }
 
 // ---------- audio ----------
+/** Un seul rush audible par modèle. Les musiques et sons séparés restent indépendants. */
+export function setClipVolume(c, volume) {
+  if (volume > 0 && c.frame && !c.audioOnly) {
+    for (const other of state.clips) {
+      if (other === c || !other.frame || other.audioOnly || !other.volume) continue;
+      // Les anciens modèles n'ont pas d'identifiant. Se limiter aux cadres qui se chevauchent.
+      if (c.modelId ? other.modelId !== c.modelId :
+          other.modelId || other.start >= clipEnd(c) || clipEnd(other) <= c.start) continue;
+      other.prevVolume = other.volume;
+      other.volume = 0;
+    }
+  }
+  if (volume === 0 && c.volume > 0 && c.frame) c.prevVolume = c.volume;
+  c.volume = volume;
+}
+
 /** Sépare le son d'un clip vidéo sur une piste audio (le clip vidéo devient muet). */
 export function extractAudio(c) {
   if (clipType(c) !== 'video') return;

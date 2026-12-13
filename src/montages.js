@@ -265,7 +265,7 @@ export async function applyMontage(m, mediaIds, at = state.time, onStep = () => 
   });
   const tracks = tracksFor(at, at + m.dur, Math.max(...level) + 1);
   const created = [];
-  const firstSlot = Math.min(...layers.filter((l) => l.kind === 'slot').map((l) => l.slot));
+  const modelId = newId('model');
   layers.forEach((l, i) => {
     const len = l.t1 - l.t0;
     let c;
@@ -282,8 +282,7 @@ export async function applyMontage(m, mediaIds, at = state.time, onStep = () => 
       if (!med) return;
       // vidéo trop courte : ralentie pour remplir l'emplacement
       const speed = med.type === 'video' && isFinite(med.duration) && med.duration < len ? Math.max(0.25, Math.floor((med.duration / len) * 100) / 100) : 1;
-      c = { ...clipOf(l, at, speed), mediaId: id, frame: { ...l.frame } };
-      c.volume = med.type === 'video' && l.slot === firstSlot && l.volume !== 0 ? 1 : 0;
+      c = { ...clipOf(l, at, speed), mediaId: id, frame: { ...l.frame }, modelId, volume: 0 };
     }
     c.track = tracks[level[i]];
     created.push(c);

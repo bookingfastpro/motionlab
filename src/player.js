@@ -289,7 +289,7 @@ function connect(e) {
 /** Volume d'écoute de l'aperçu, de 0 à 1,5 : agit seulement sur les haut-parleurs, jamais sur l'export. */
 export function setPreviewVolume(v) {
   previewVol = Math.max(0, Math.min(1.5, v));
-  if (single) single.el.muted = previewVol < 0.02;
+  if (single) single.el.muted = previewVol < 0.02 || !single.entry.plan.request.audio.length;
   if (monitor) monitor.gain.setTargetAtTime(previewVol, audioCtx.currentTime, 0.02);
 }
 
@@ -377,7 +377,7 @@ function getEl(clip) {
   let src = still ? m.thumb || '' : exporting ? m.url : m.previewUrl || m.url; // copie de travail légère pour l'aperçu
   if (!exporting && clip.audioOnly && !still) src = audioUrlOf(m);
   // son nettoyé (réduction du bruit, isolation de la voix) : une fois prêt, il remplace le son d'origine
-  const ce = !exporting && kind !== 'image' ? cleanStatus(m, clip) : null;
+  const ce = !exporting && kind !== 'image' && (!clip.frame || clip.volume > 0) ? cleanStatus(m, clip) : null;
   const cleanUrl = ce?.state === 'ready' ? ce.url : null;
   if (kind === 'audio' && cleanUrl) src = cleanUrl;
   const auxUrl = kind === 'video' ? cleanUrl : null; // vidéo : l'image vient de la vidéo, le son d'un lecteur à part
@@ -574,6 +574,11 @@ function sync(explicitSeek = false) {
     if (c.text != null) continue;
     // Aucun décodeur audio à déplacer au doigt. Au démarrage, sync cale le son.
     if (paused && (c.audioOnly || mediaOf(c)?.type === 'audio')) continue;
+    // Le modèle suivant a son propre aperçu. Ne pas ouvrir en plus chacun
+    // de ses rushs pendant la fin de la séquence précédente.
+    if (hasNativeImport && lightPreview() && c.frame && !c.audioOnly && nextSpan?.model &&
+        ahead.current && ahead.current.status !== 'indisponible' && c.start >= nextSpan.start &&
+        c.start < nextSpan.end && t < nextSpan.start) continue;
     // L'export précis a déjà mixé le son. Inutile de chercher chaque image d'une piste audio.
     if (precise && (c.audioOnly || mediaOf(c)?.type === 'audio')) continue;
     if (reuse && isActive(c, t)) activeByTrack.set(c.track, c);
@@ -1006,7 +1011,9 @@ let awaitingPreview = null;
 function releaseStandby() {
   if (!standby) return;
   const { el } = standby;
+  standby.cancel?.();
   standby = null;
+  el.pause();
   el.removeAttribute('src');
   el.load();
   el.remove();
@@ -1023,19 +1030,44 @@ function preloadNext(t) {
   const entry = ahead.current;
   if (!nextSpan || !entry?.file || !videoLayer || !state.playing || document.hidden) return;
   const remaining = entry.plan.start - t;
-  if (remaining > 2 || remaining <= 0) return;
+  const model = !!entry.plan.tiles;
+  if (remaining > (model ? 3 : 2) || remaining <= 0) return;
   if (!standby) {
     const el = document.createElement('video');
     el.playsInline = true;
     el.disablePictureInPicture = true;
     el.muted = true;
-    el.preload = 'metadata';
+    el.preload = model ? 'auto' : 'metadata';
     el.style.cssText = PARKED;
     el.src = entry.file.url;
     videoLayer.appendChild(el);
     standby = { entry, el };
   }
+  if (model && !standby.cancel && remaining > 0.35 && remaining <= 1.8) {
+    standby.cancel = primeModel(standby.el);
+  }
   if (remaining <= 0.85 && standby.el.preload !== 'auto') standby.el.preload = 'auto';
+}
+// WebKit peut différer le décodage malgré preload=auto. Arrêter le préroll
+// dès que la première image est disponible et neutraliser tout rappel tardif.
+export function primeModel(el) {
+  let live = true;
+  el.muted = true;
+  const cancel = () => {
+    live = false;
+    clearTimeout(timer);
+    el.removeEventListener('playing', ready);
+  };
+  const ready = () => {
+    if (!live) return;
+    cancel();
+    el.pause();
+    if (el.currentTime > 1 / 30 && !el.seeking) el.currentTime = 0;
+  };
+  const timer = setTimeout(ready, 450);
+  el.addEventListener('playing', ready, { once: true });
+  el.play().then(ready, cancel);
+  return cancel;
 }
 function entryAt(t) {
   const entry = cache.current;
@@ -1043,25 +1075,31 @@ function entryAt(t) {
 }
 let single = null;
 
-function stopSequence() {
+function stopSequence(handoff = false) {
   if (!single) return;
   const { el } = single;
   single = null;
   el.pause();
-  el.removeAttribute('src');
-  el.load();
   el.remove();
-  releaseLayers();
+  const unload = () => {
+    el.removeAttribute('src');
+    el.load();
+  };
+  if (handoff) setTimeout(unload, 160);
+  else { unload(); releaseLayers(); }
   playStartT = state.time;
   playStartPerf = performance.now();
 }
 
 function moveWindow(rebuild = false) {
-  const [current, next] = nearby(windows, state.time, lead);
+  const [current, upcoming] = nearby(windows, state.time, Math.max(lead, 8));
+  // Les cadres animés coûtent plus cher à préparer qu'une coupe franche.
+  const next = upcoming && (upcoming.model || upcoming.start - state.time <= lead) ? upcoming : null;
   if (rebuild || current !== activeSpan || next !== nextSpan) {
     const size = canvasSize(state.aspect, 360);
     const planFor = span => span && windowPlan(state, span, ...size);
-    const plan = current === activeSpan && !rebuild ? cache.current?.plan : planFor(current);
+    const plan = !rebuild && current === activeSpan ? cache.current?.plan :
+      !rebuild && current && current === nextSpan ? ahead.current?.plan : planFor(current);
     const following = next && (next === nextSpan && !rebuild ? ahead.current?.plan : planFor(next));
     if (single && single.entry.key !== plan?.key) stopSequence();
     if ((plan && ahead.current?.key === plan.key) ||
@@ -1071,7 +1109,7 @@ function moveWindow(rebuild = false) {
     if (standby && standby.entry.key !== following?.key && standby.entry.key !== plan?.key) releaseStandby();
     cache.update(plan);
     // Sans voisin à préparer, garder le dernier fichier prêt, jamais son décodeur.
-    if (following || !ahead.current?.file) ahead.update(following);
+    if (next || !ahead.current?.file) ahead.update(following);
     activeSpan = current;
     nextSpan = next;
   }
@@ -1102,11 +1140,11 @@ function startSequence(entry) {
   if (!entry?.file || !videoLayer || state.time >= entry.plan.end) return;
   const reuse = standby?.entry === entry && !standby.el.error;
   const el = reuse ? standby.el : document.createElement('video');
-  if (reuse) standby = null;
+  if (reuse) { standby.cancel?.(); standby = null; }
   else if (standby?.entry === entry) releaseStandby();
   el.playsInline = true;
   el.disablePictureInPicture = true;
-  el.muted = previewVol < 0.02;
+  el.muted = previewVol < 0.02 || !entry.plan.request.audio.length;
   el.style.cssText = 'inset:0;width:100%;height:100%';
   // Masquer la grille brute jusqu'à ce que le canvas recouvre le lecteur.
   if (entry.plan.tiles && !entry.file.composed) el.style.opacity = '0.01';
@@ -1446,7 +1484,7 @@ function loop() {
     if (el.ended || (!el.seeking && position >= entry.plan.end)) {
       // Si la musique dépasse le dernier plan, continuer à sa position réelle.
       state.time = entry.plan.end;
-      if (state.time < end) stopSequence();
+      if (state.time < end) stopSequence(!!standby && standby.entry.plan.start === state.time);
     } else if (!el.seeking && el.readyState >= 2 && position > state.time) {
       state.time = position;
       single.movingAt = now;

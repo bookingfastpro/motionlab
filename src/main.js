@@ -124,16 +124,22 @@ function renderCtxBar() {
   const tab = (id, label) => { const tb = T(id); if (tb) items.push({ act: `tab:${id}`, icon: tb.icon, label: label || tb.label }); };
   const action = (act, ic, label, cls = '') => items.push({ act, icon: ic, label, cls });
   const detached = type === 'video' && state.clips.some((x) => x.audioOnly && x.extractedFrom === c.id);
+  const toggleSound = () => action('mute', c.volume <= 0.001 ? 'vol-mid' : 'vol-off',
+    c.volume <= 0.001 ? (c.frame ? 'Activer le son' : 'Rétablir le son') : 'Couper le son');
   if (soundOnly) {
     // son d'une vidéo (ligne sous la vidéo)
     tab('sound', 'Volume');
     if (!detached) action('detach', 'audio', 'Séparer le son');
-    action('mute', c.volume <= 0.001 ? 'vol-mid' : 'vol-off', c.volume <= 0.001 ? 'Rétablir le son' : 'Couper le son');
+    toggleSound();
     action('split', 'cut', 'Couper');
   } else {
     if (type === 'text') tab('text', 'Modifier');
     action('split', 'cut', 'Couper');
     if (type === 'video' || type === 'image') {
+      if (type === 'video' && c.frame && stateMod.mediaOf(c)?.hasAudio !== false) {
+        toggleSound();
+        tab('sound', 'Volume');
+      }
       tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
       items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
       tab('fx'); tab('quality'); tab('ai');
@@ -179,7 +185,8 @@ $('ctxBar').addEventListener('click', (e) => {
   if (act === 'mute') {
     haptic('light');
     stateMod.checkpoint();
-    if (c.volume <= 0.001) c.volume = c.prevVolume || 1; else { c.prevVolume = c.volume; c.volume = 0; }
+    if (!c.frame && c.volume > 0.001) c.prevVolume = c.volume;
+    stateMod.setClipVolume(c, c.volume <= 0.001 ? c.prevVolume || 1 : 0);
     emit();
     return;
   }

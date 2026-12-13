@@ -3,7 +3,7 @@ import { toast, icon } from './ui.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf,
-  extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip,
+  extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
 import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
 import { FONTS, PRESETS, DEFAULT_STYLE, saveCustomPreset, TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
@@ -171,7 +171,7 @@ const AI = [
 
 const SOUND = [
   card('Volume'),
-  rng('Volume', prop('volume', 1), 0, 2, 0.01, { k: 100, unit: '%', reset: 1 }),
+  rng('Volume', { get: c => c.volume ?? 1, set: setClipVolume }, 0, 2, 0.01, { k: 100, unit: '%', reset: 1 }),
   rng('Fondu en entrée', prop('fadeIn', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
   rng('Fondu en sortie', prop('fadeOut', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
   card('Voix et bruit'),
@@ -788,7 +788,7 @@ export function renderProps() {
       case 'ai': c.removeBg = false; break;
       case 'quality': c.quality = null; c.stab = null; break;
       case 'fx': Object.assign(c, { fit: 'contain', bgFill: null, flip: false, blend: 'source-over', mask: 'none', chroma: null }); break;
-      case 'sound': Object.assign(c, { volume: 1, fadeIn: 0, fadeOut: 0, enhance: false, denoise: 0, isolate: false }); if (type === 'audio') c.speed = 1; break;
+      case 'sound': Object.assign(c, { volume: c.frame && !c.audioOnly ? 0 : 1, fadeIn: 0, fadeOut: 0, enhance: false, denoise: 0, isolate: false }); if (type === 'audio') c.speed = 1; break;
     }
     emit();
     toast(`Onglet « ${tab.label} » réinitialisé`);
