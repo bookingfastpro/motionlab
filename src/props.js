@@ -18,7 +18,7 @@ import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
 import { TRANS, TRANS_CATS } from './transitions.js';
 import {
-  animPreview, loopPreview, transPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, autoAnimate, clearAutoPreviews,
+  animPreview, loopPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, showTransitionStills, clearTransitionStills,
 } from './previews.js';
 
 const $ = (id) => document.getElementById(id);
@@ -436,8 +436,8 @@ async function replaceFromFile(e, c) {
 }
 
 export function renderProps() {
-  clearAutoPreviews();
   const body = $('propsBody');
+  clearTransitionStills(body);
   const c = selectedClip();
   if (!c) {
     body.innerHTML = `<div class="empty-inspector">
@@ -667,9 +667,8 @@ export function renderProps() {
 
   // galerie des transitions
   body.querySelectorAll('[data-tcat]').forEach((b) => { b.onclick = () => { transCat = b.dataset.tcat; renderProps(); }; });
+  showTransitionStills(body);
   body.querySelectorAll('[data-tr]').forEach((b) => {
-    const cv = b.querySelector('canvas');
-    autoAnimate(cv, (ctx, t) => transPreview(ctx, b.dataset.tr, t, cv.width, cv.height));
     b.onclick = () => {
       checkpoint();
       const id = b.dataset.tr;

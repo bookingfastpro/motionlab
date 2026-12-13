@@ -2,7 +2,6 @@
 import { animShape, animFx, maskPath } from './effects.js';
 import { renderTransition } from './transitions.js';
 import { drawText, DEFAULT_STYLE, TEMPLATES } from './text.js';
-import { state, onChange } from './state.js';
 import { isIOS } from './native.js';
 
 const BG = '#1c1b23';
@@ -94,15 +93,16 @@ function abFrames(w, h) {
   return { A, B };
 }
 
-/** Aperçu d'une transition : image fixe au milieu, animation en boucle au survol. */
-export function transPreview(ctx, type, t, w, h) {
+/** Image fixe du raccord. Seul le lecteur principal joue la transition. */
+function drawTransitionStill(cv) {
+  const { width: w, height: h } = cv;
+  const type = cv.closest('[data-tr]').dataset.tr;
+  const ctx = cv.getContext('2d');
   const { A, B } = abFrames(w, h);
   ctx.save();
   ctx.fillStyle = BG; ctx.fillRect(0, 0, w, h);
-  let p;
-  if (t == null) p = type === 'none' ? 0 : TRANS_STILL[type] ?? 0.5;
-  else { const c = t % 2.4; p = c < 0.4 ? 0 : c > 1.9 ? 1 : (c - 0.4) / 1.5; }
-  renderTransition(type, ctx, A, B, p, w, h, t || 0);
+  const p = type === 'none' ? 0 : TRANS_STILL[type] ?? 0.5;
+  renderTransition(type, ctx, A, B, p, w, h, 0);
   ctx.restore();
 }
 // image fixe la plus parlante pour certaines transitions
@@ -170,65 +170,23 @@ export function hoverAnimate(cv, draw) {
   host.addEventListener('blur', stop);
 }
 
-// ---------- aperçus qui tournent tout seuls (galerie des transitions) ----------
-// Chaque vignette visible à l'écran joue son animation en boucle, sans survol : on voit l'effet avant de choisir.
-// Une seule boucle pour toutes les vignettes, ~30 images/s ; les vignettes hors écran ne sont pas dessinées.
-const autoSet = new Set();
-let autoIO = null, autoRaf = 0, autoLast = 0;
-const autoT0 = performance.now();
-export function clearAutoPreviews() {
-  autoIO?.disconnect();
-  for (const { cv } of autoSet) {
-    delete cv._auto;
-    if (isIOS) cv.width = cv.height = 0;
-  }
-  autoSet.clear();
-  cancelAnimationFrame(autoRaf);
-  autoRaf = 0;
+// Dessiner chaque vignette une seule fois, quand elle entre dans le panneau.
+let stillObserver;
+export function showTransitionStills(body) {
+  const tiles = body.querySelectorAll('[data-tr] canvas');
+  if (!tiles.length) return;
+  stillObserver = new IntersectionObserver((entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      observer.unobserve(target);
+      drawTransitionStill(target);
+    }
+  });
+  tiles.forEach(cv => stillObserver.observe(cv));
 }
-onChange(what => {
-  if (isIOS && what === 'transport' && !state.playing && autoSet.size && !autoRaf)
-    autoRaf = requestAnimationFrame(autoLoop);
-});
-function autoLoop(now) {
-  autoRaf = 0;
-  if (isIOS && state.playing) return;
-  let any = false;
-  for (const it of autoSet) {
-    if (!it.cv.isConnected) { autoSet.delete(it); autoIO?.unobserve(it.cv); continue; }
-    if (it.visible) any = true;
-  }
-  if (!any) return;
-  // Donner la priorité au rendu du montage pendant l'écoute d'un raccord.
-  if (now - autoLast >= (state.playing ? 83 : 32)) {
-    autoLast = now;
-    const t = (now - autoT0) / 1000;
-    for (const it of autoSet) if (it.visible) it.draw(it.ctx, t);
-  }
-  autoRaf = requestAnimationFrame(autoLoop);
-}
-export function autoAnimate(cv, draw) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(cv.getContext('2d'), null); return; }
-  const ctx = isIOS ? null : cv.getContext('2d');
-  // Sur iPhone, ne pas calculer toute la galerie au moment de lancer le raccord.
-  if (!isIOS) draw(ctx, null);
-  if (!autoIO) {
-    autoIO = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        const it = en.target._auto;
-        if (!it) continue;
-        it.visible = en.isIntersecting;
-        if (it.visible) it.ctx ??= it.cv.getContext('2d');
-        if (isIOS ? it.visible && !it.painted : !it.visible) {
-          it.draw(it.ctx, null);
-          it.painted = true;
-        }
-      }
-      if (!autoRaf) autoRaf = requestAnimationFrame(autoLoop);
-    });
-  }
-  const it = { cv, ctx, draw, visible: false };
-  cv._auto = it;
-  autoSet.add(it);
-  autoIO.observe(cv);
+
+export function clearTransitionStills(body) {
+  stillObserver?.disconnect();
+  stillObserver = null;
+  if (isIOS) body.querySelectorAll('[data-tr] canvas').forEach(cv => { cv.width = cv.height = 0; });
 }
