@@ -113,7 +113,7 @@ export async function makeSequence(plan, signal) {
 export async function encodeNative(plan, wav, signal, progress) {
   const job = crypto.randomUUID?.() || String(Date.now());
   const sub = await MediaImport.addListener('exportProgress', e => {
-    if (job === e.job && !signal.aborted) progress(e.progress, e.preview);
+    if (job === e.job && !signal.aborted) progress(e.progress, e.preview, e.copied);
   });
   const cancel = () => MediaImport.cancelExport({ job }).catch(() => {});
   const name = job + '.wav';

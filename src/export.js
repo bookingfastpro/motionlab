@@ -1,7 +1,8 @@
-// Export vidéo. Mode principal : chaque image est calculée puis encodée (WebCodecs) dans un MP4,
-// ce qui permet la 4K, 120 i/s et un débit choisi. Secours : enregistrement en temps réel (MediaRecorder).
+// Export iOS : copie directe, montage simple ou composition native avec les originaux.
+// Rendu complet WebCodecs pour les effets restants, puis MediaRecorder en dernier recours.
 import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio, encodeNative, saveMovie } from './native.js';
 import { exportPlan } from './exportPlan.js';
+import { compositionPlan, compositionPayload, copyCandidate } from './movieComposition.js';
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { state, projectDuration } from './state.js';
 import { mixProject, SR } from './audiomix.js';
@@ -35,11 +36,16 @@ async function pickVideoCodec(w, h, fps, bitrate) {
     if (mbps <= maxMbps && fs <= maxFs && bitrate / 1e6 <= maxBr) { cands.push([`avc1.6400${lv.toString(16)}`, 'avc', 'H.264']); break; }
   }
   cands.push(['hvc1.1.6.L186.B0', 'hevc', 'H.265'], ['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
-  for (const [codec, mux, label] of cands) {
+  const configs = cands.map(([codec, mux, label]) => {
     const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
     if (mux === 'avc') cfg.avc = { format: 'avc' };
-    const choices = hasNativeImport ? [{ ...cfg, hardwareAcceleration: 'prefer-hardware' }, cfg] : [cfg];
-    for (const choice of choices) {
+    return { cfg, mux, label };
+  });
+  // Sur iPhone, essayer les deux codecs accélérés avant les réglages par défaut.
+  for (const hardware of hasNativeImport ? [true, false] : [false]) {
+    for (const { cfg, mux, label } of configs) {
+      if (hardware && mux !== 'avc' && mux !== 'hevc') continue;
+      const choice = hardware ? { ...cfg, hardwareAcceleration: 'prefer-hardware' } : cfg;
       try {
         if ((await VideoEncoder.isConfigSupported(choice)).supported) return { cfg: choice, mux, label };
       } catch { /* suivant */ }
@@ -105,7 +111,8 @@ export function openExport() {
   $('exportBar').style.width = '0';
   $('exportProgress').hidden = true;
   $('exportOptions').hidden = false;
-  $('exportStatus').textContent = canEncode() || (hasNativeImport && exportPlan(state)) ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
+  $('exportStatus').textContent = canEncode() || (hasNativeImport && (exportPlan(state) ||
+    compositionPlan(state, ...player.canvasSize(state.aspect, opt.res), opt.fps))) ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
   $('exportStart').disabled = false;
   renderOptions();
 }
@@ -143,13 +150,13 @@ function paint(source) {
   const cv = $('exportPreview');
   cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
 }
-function rendering(p, since, jpeg) {
+function rendering(p, since, jpeg, copying = false) {
   const now = performance.now();
   if (cancelled || (now - lastPaint < 100 && !jpeg && p < 1)) return;
   lastPaint = now;
   const elapsed = (now - since) / 1000;
   const eta = elapsed > 1 && p > 0.02 && p < 0.99 ? 'Encore ≈ ' + fmtTime(elapsed * (1 - p) / p) : '';
-  progress(0.06 + p * 0.88, 'Encodage vidéo', eta);
+  progress(0.06 + p * 0.88, copying ? 'Copie sans réencodage vidéo' : 'Encodage vidéo', eta);
   if (usingCanvas) paint(player.canvasEl());
   else if (jpeg) {
     const image = new Image(), job = controller;
@@ -209,19 +216,24 @@ async function startExport() {
   const [width, height] = player.canvasSize(state.aspect, opt.res);
   const { fps } = opt, bitrate = opt.rate * 1e6;
   try {
-    const plan = hasNativeImport && exportPlan(state);
+    const plan = hasNativeImport && (exportPlan(state) || compositionPlan(state, width, height, fps));
     let result, mix, size;
     if (plan) {
-      $('exportEngine').textContent = 'Moteur iOS';
+      $('exportEngine').textContent = plan.layers ? 'iOS · Composition native' : 'iOS · Montage simple';
       if (plan.mix) {
         mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
         if (!mix) throw new Error('Impossible de préparer la piste audio.');
       }
       controller.signal.throwIfAborted();
-      const since = performance.now();
       try {
-        result = await encodeNative({ ...plan, width, height, fps, bitrate },
-          mix && audioBufferToWav(mix), controller.signal, (p, jpeg) => rendering(p, since, jpeg));
+        const prep = p => progress(0.05 + p * 0.01, 'Préparation des calques', Math.round(p * 100) + ' %');
+        if (plan.layers) prep(0);
+        const payload = plan.layers ? await compositionPayload(plan, controller.signal, prep) : plan;
+        controller.signal.throwIfAborted();
+        progress(0.06, 'Démarrage de l’encodage iOS');
+        const since = performance.now();
+        result = await encodeNative({ ...payload, width, height, fps, bitrate, allowCopy: copyCandidate(payload, opt.rateTouched) },
+          mix && audioBufferToWav(mix), controller.signal, (p, jpeg, copying) => rendering(p, since, jpeg, copying));
       } catch (error) {
         controller.signal.throwIfAborted();
         console.warn('Rendu natif indisponible', error);
@@ -234,8 +246,9 @@ async function startExport() {
       saving();
       const out = await saveMovie(result.uri, fileName('mp4'));
       afterDelivery(out);
-      window.studioLastExport = { size: result.size, type: 'video/mp4', codec: result.codec, w: width, h: height, fps, bitrate: opt.rate };
-      $('exportEngine').textContent = 'iOS · ' + result.codec;
+      window.studioLastExport = { size: result.size, type: 'video/mp4', codec: result.codec, w: width, h: height, fps, bitrate: opt.rate,
+        engine: result.copied ? 'ios-copy' : plan.layers ? 'ios-composition' : 'ios', elapsedMs: Math.round(performance.now() - started) };
+      $('exportEngine').textContent = (result.copied ? 'Copie directe · ' : 'iOS · ') + result.codec;
     } else if (canEncode()) size = await runEncode(mix);
     else size = await runRealtime();
     controller.signal.throwIfAborted();

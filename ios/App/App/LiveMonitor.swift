@@ -23,7 +23,8 @@ private struct Visual {
     let transition: String
     let style: JSObject
 
-    init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32) throws {
+    init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32,
+         still: CIImage? = nil) throws {
         self.fps = Double(fps)
         guard let frames = c["poses"] as? [[NSNumber]], !frames.isEmpty else { throw badPreview }
         poses = frames.map { $0.map { CGFloat($0.doubleValue) } }
@@ -34,7 +35,9 @@ private struct Visual {
         id = track
         orientation = transform
         style = c
-        if let text = c["data"] as? String {
+        if let still = still {
+            image = still
+        } else if let text = c["data"] as? String {
             guard let data = Data(base64Encoded: text), let pic = CIImage(data: data) else { throw badPreview }
             image = pic
         } else { image = nil }
@@ -188,15 +191,15 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
     }
 }
 
-private struct LiveComposition {
+struct LiveComposition {
     let composition = AVMutableComposition()
     let video: AVMutableVideoComposition?
     let audio = AVMutableAudioMix()
-    init(_ plan: JSObject, _ directory: URL, _ token: Progress) throws {
+    init(_ plan: JSObject, _ directory: URL, _ token: Progress, exportFPS: Int32? = nil) throws {
         guard let visuals = plan["visual"] as? [JSObject], let sounds = plan["audio"] as? [JSObject],
               let background = plan["background"] as? String else { throw badPreview }
         let length = stamp(num(plan,"length"))
-        let fps: Int32 = num(plan,"fps") == 60 ? 60 : 30
+        let fps: Int32 = exportFPS ?? (num(plan,"fps") == 60 ? 60 : 30)
         let comp = composition
         var sources = [String:AVURLAsset]()
         var lanes = [AVMutableCompositionTrack]()
@@ -236,18 +239,31 @@ private struct LiveComposition {
             if segment.duration != target {
                 track.scaleTimeRange(CMTimeRange(start:start,duration:segment.duration),toDuration:target)
             }
-            return (track,src.preferredTransform)
+            var orientation = src.preferredTransform
+            if exportFPS != nil && type == .video {
+                // Les originaux conservent la rotation de la caméra. Le repère
+                // de Core Image est inversé en Y, et draw() recentre l'étendue.
+                orientation.b = -orientation.b
+                orientation.c = -orientation.c
+            }
+            return (track,orientation)
         }
 
         for c in visuals.sorted(by:{ num($0,"start")-num($0,"overlap") < num($1,"start")-num($1,"overlap") }) {
             var id = kCMPersistentTrackID_Invalid
             var transform = CGAffineTransform.identity
-            if c["data"] == nil {
+            var still: CIImage?
+            if exportFPS != nil, let file = c["imageFile"] as? String {
+                guard !file.isEmpty, file != ".", file != "..", file == (file as NSString).lastPathComponent,
+                      let picture = CIImage(contentsOf: directory.appendingPathComponent(file),
+                                            options: [.applyOrientationProperty: true]) else { throw badPreview }
+                still = picture
+            } else if c["data"] == nil {
                 let (track,orientation) = try insert(c,.video)
                 id = track.trackID
                 transform = orientation
             }
-            let layer = try Visual(c,id,transform,fps)
+            let layer = try Visual(c,id,transform,fps,still:still)
             points.insert(stamp(layer.start-layer.overlap).value)
             points.insert(stamp(layer.end).value)
             layers.append(layer)

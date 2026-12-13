@@ -749,10 +749,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 defer { DispatchQueue.main.async { self.jobs[job] = nil } }
                 let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
                 do {
-                    let result = try self.writeMovie(call, job, token, dest)
+                    var copying = false
+                    let result: (codec: String, frames: [String])
+                    do {
+                        result = try self.writeMovie(call, job, token, dest, copying: &copying)
+                    } catch {
+                        guard copying, !token.isCancelled else { throw error }
+                        try? FileManager.default.removeItem(at: dest)
+                        copying = false
+                        result = try self.writeMovie(call, job, token, dest, copying: &copying, retry: true)
+                    }
                     let size = try dest.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard !token.isCancelled, size > 0 else { throw ProxyError(message: "Export interrompu") }
-                    call.resolve(["uri": dest.absoluteString, "size": size, "codec": result.codec, "frames": result.frames])
+                    call.resolve(["uri": dest.absoluteString, "size": size, "codec": result.codec, "frames": result.frames, "copied": copying])
                 } catch {
                     try? FileManager.default.removeItem(at: dest)
                     call.reject(error.localizedDescription)
@@ -833,10 +842,12 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         }
     }
 
-    private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL) throws -> (codec: String, frames: [String]) {
+    private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL,
+                            copying: inout Bool, retry: Bool = false) throws -> (codec: String, frames: [String]) {
         let preview = call.getBool("preview") == true
+        let composition = preview ? nil : call.getObject("composition")
         let invalid = ProxyError(message: "Composition incompatible avec le rendu natif")
-        guard let clips = call.getArray("video", JSObject.self), !clips.isEmpty,
+        guard let clips = call.getArray("video", JSObject.self), !clips.isEmpty || composition != nil,
               let sounds = call.getArray("audio", JSObject.self),
               let width = call.getInt("width"), let height = call.getInt("height"),
               let fps = call.getInt("fps"), let bitrate = call.getInt("bitrate"),
@@ -859,10 +870,10 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         func number(_ c: JSObject, _ key: String, _ fallback: Double = 0) -> Double {
             (c[key] as? NSNumber)?.doubleValue ?? fallback
         }
-        let comp = AVMutableComposition()
+        var comp = AVMutableComposition()
         guard let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
         let size = CGSize(width: CGFloat(width), height: CGFloat(height))
-        let video = AVMutableVideoComposition()
+        var video = AVMutableVideoComposition()
         video.renderSize = size
         video.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
         video.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
@@ -877,6 +888,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let modelLayers = try (scene?["layers"] as? [JSObject] ?? []).map { try ModelLayer($0) }
         if scene != nil && (modelLayers.isEmpty || !(2...960).contains(outW) || !(2...960).contains(outH)) { throw invalid }
         var videoTracks = [track]
+        var copyFormat: CMFormatDescription?
+        var copyTransform = CGAffineTransform.identity
         var tiles = [AVMutableVideoCompositionLayerInstruction]()
         for c in clips {
             guard !token.isCancelled, let source = try asset(c).tracks(withMediaType: .video).first else { throw invalid }
@@ -894,6 +907,21 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             if speed != 1 { target.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: duration) }
             let bounds = CGRect(origin: .zero, size: source.naturalSize).applying(source.preferredTransform)
             guard bounds.width > 0, bounds.height > 0 else { throw invalid }
+            // Un seul rush entier sans transformation. Une coupe arbitraire
+            // pourrait commencer entre deux images clés et doit être réencodée.
+            if !preview, !retry, call.getBool("allowCopy") == true, clips.count == 1,
+               from == 0, speed == 1, source.timeRange.start == .zero,
+               abs(source.timeRange.duration.seconds - length) < 0.0001,
+               bounds.size == size, abs(Double(source.nominalFrameRate) - Double(fps)) < 0.01,
+               source.estimatedDataRate > 0, source.estimatedDataRate <= Float(bitrate),
+               source.formatDescriptions.count == 1,
+               let format = source.formatDescriptions.first.map({ $0 as! CMFormatDescription }) {
+                let codec = CMFormatDescriptionGetMediaSubType(format)
+                if codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC {
+                    copyFormat = format
+                    copyTransform = source.preferredTransform
+                }
+            }
             if tiled {
                 let index = Int(number(c, "tile"))
                 guard clips.count <= 4, clips.indices.contains(index) else { throw invalid }
@@ -932,7 +960,22 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             group.layerInstructions = tiles
             instructions.append(group)
         }
-        video.instructions = instructions
+        if var plan = composition {
+            // Instance indépendante du lecteur. Aucun proxy, aucun AVPlayer
+            // et aucune recherche image par image dans la vue web.
+            guard clips.isEmpty, number(plan, "length") > 0 else { throw invalid }
+            plan["audio"] = [JSObject]()
+            plan["width"] = width
+            plan["height"] = height
+            plan["background"] = hex
+            let movie = try LiveComposition(plan, dir, token, exportFPS: Int32(fps))
+            guard let rendered = movie.video else { throw invalid }
+            comp = movie.composition
+            video = rendered
+            cursor = time(number(plan, "length"))
+        } else {
+            video.instructions = instructions
+        }
         var params: [AVMutableAudioMixInputParameters] = []
         var audioTracks: [AVMutableCompositionTrack] = []
         if let path = call.getString("mixFile"), let url = URL(string: path), url.isFileURL {
@@ -967,29 +1010,59 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     audioTracks[index].scaleTimeRange(CMTimeRange(start: at, duration: range.duration),
                                                        toDuration: time((end - begin) / speed))
                 }
-                params[index].setVolume(Float(number(c, "volume", 1)), at: at)
+                let volume = Float(number(c, "volume", 1))
+                let fadeIn = number(c, "fadeIn"), fadeOut = number(c, "fadeOut")
+                if composition != nil && fadeIn > 0 {
+                    params[index].setVolumeRamp(fromStartVolume: 0, toEndVolume: volume,
+                        timeRange: CMTimeRange(start: time(start), duration: time(fadeIn)))
+                } else { params[index].setVolume(volume, at: at) }
+                if composition != nil && fadeOut > 0 {
+                    params[index].setVolumeRamp(fromStartVolume: volume, toEndVolume: 0,
+                        timeRange: CMTimeRange(start: time(start + length / speed - fadeOut), duration: time(fadeOut)))
+                }
                 ends[index] = start + length / speed
             }
         }
         let reader = try AVAssetReader(asset: comp)
         reader.timeRange = CMTimeRange(start: .zero, duration: cursor)
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: videoTracks, videoSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-        ])
-        output.videoComposition = video
+        let sources = comp.tracks(withMediaType: .video)
+        guard !sources.isEmpty else { throw invalid }
+        let output: AVAssetReaderOutput
+        if copyFormat != nil {
+            copying = true
+            output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        } else {
+            let pixelFormat = composition == nil ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+            let rendered = AVAssetReaderVideoCompositionOutput(videoTracks: sources, videoSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: Int(pixelFormat)
+            ])
+            rendered.videoComposition = video
+            output = rendered
+        }
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw invalid }
         reader.add(output)
         let writer = try AVAssetWriter(outputURL: dest, fileType: .mp4)
-        let hevc = width * height > 4096 * 2160 || (max(width, height) >= 3840 && fps > 60)
-        let settings: [String: Any] = [
+        var hevc = !preview && (max(width, height) >= 3840 || fps > 60)
+        var settings: [String: Any] = [
             AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
             AVVideoWidthKey: outW, AVVideoHeightKey: outH,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
                 AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: preview ? 12 : fps * 2]
         ]
-        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw invalid }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let input: AVAssetWriterInput
+        if let hint = copyFormat {
+            hevc = CMFormatDescriptionGetMediaSubType(hint) == kCMVideoCodecType_HEVC
+            input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: hint)
+            input.transform = copyTransform
+        } else {
+            if !preview && !writer.canApply(outputSettings: settings, forMediaType: .video) {
+                hevc.toggle()
+                settings[AVVideoCodecKey] = hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264
+            }
+            guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw invalid }
+            input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        }
         let adapter = scene == nil ? nil : AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
             sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
                 kCVPixelBufferWidthKey as String: outW, kCVPixelBufferHeightKey as String: outH,
@@ -1066,7 +1139,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     } else if !dst.append(sample) { throw invalid }
                     lastSample = ProcessInfo.processInfo.systemUptime
                     if dst !== input { return }
-                    videoEnd = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                    videoEnd = max(videoEnd, CMSampleBufferGetPresentationTimeStamp(sample).seconds)
                     // Image entrante déjà cadrée, sans relire le fichier au raccord.
                     if preview {
                         if frames.count < cuts.count && videoEnd + 0.0001 >= cuts[frames.count] {
@@ -1080,7 +1153,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     }
                     if lastSample - lastUpdate < 0.12 { return }
                     lastUpdate = lastSample
-                    var event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds]
+                    var event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds, "copied": copyFormat != nil]
                     if lastSample - lastPreview > 0.55, let buffer = CMSampleBufferGetImageBuffer(sample) {
                         lastPreview = lastSample
                         let k = 360 / max(size.width, size.height)
