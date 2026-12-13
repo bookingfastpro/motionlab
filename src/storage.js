@@ -35,6 +35,12 @@ const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolv
 // ---------- fichiers médias ----------
 export const saveBlob = (id, blob) => tx('blobs', 'readwrite', (s) => { s.put({ id, blob }); });
 export const getBlob = (id) => tx('blobs', 'readonly', (s) => req(s.get(id))).then((r) => r?.blob || null);
+// Miniatures audio régénérables, séparées des données du projet et de ses exports.
+const wavePrefix = 'wave-v1:';
+export const waveStore = {
+  read: id => getBlob(wavePrefix + id),
+  write: (id, value) => saveBlob(wavePrefix + id, value),
+};
 setMediaHook((media, file) => saveBlob(media.id, file).catch((e) => console.warn('Média non sauvegardé', e)));
 
 // ---------- projet courant ----------
@@ -222,7 +228,7 @@ export async function deleteProject(id) {
   const used = new Set(all.flatMap((p) => p.data.media.map((m) => m.id)));
   if (current.id && current.id !== id) for (const m of state.media) used.add(m.id);
   const keys = await tx('blobs', 'readonly', (s) => req(s.getAllKeys()));
-  const orphans = keys.filter((k) => !used.has(k));
+  const orphans = keys.filter(k => !used.has(typeof k === 'string' && k.startsWith(wavePrefix) ? k.slice(wavePrefix.length) : k));
   if (orphans.length) await tx('blobs', 'readwrite', (s) => { orphans.forEach((k) => s.delete(k)); });
 }
 

@@ -63,16 +63,28 @@ export function init(c) {
   ctx2d = canvas.getContext('2d');
   setResolution(720);
   ensureLayer();
-  if (isIOS) document.addEventListener('visibilitychange', () => {
-    if (exporting || precise) return;
-    if (document.hidden) {
+  if (!isIOS) return;
+  let suspended = false;
+  const visibility = hidden => {
+    if (exporting || precise || hidden === suspended) return;
+    suspended = hidden;
+    if (hidden) {
       clearTimeout(idleWarmTimer);
-      if (state.playing) pause();
+      if (hasNativeImport) resetAll();
+      else if (state.playing) pause();
       else for (const e of els.values()) {
         if (e.warming) { e.warming = null; e.el.pause(); }
       }
-    } else refresh();
-  });
+    } else if (!state.playing) refresh();
+  };
+  document.addEventListener('visibilitychange', () => visibility(document.hidden));
+  // WebKit peut suspendre le JS avant de livrer visibilitychange.
+  if (hasNativeImport) import('@capacitor/app').then(async ({ App }) => {
+    await App.addListener('pause', () => visibility(true));
+    await App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && !document.hidden) visibility(false);
+    });
+  }).catch(err => console.warn('Cycle de vie iOS indisponible', err));
 }
 
 // ---------- aperçu direct (iPhone / iPad) ----------
@@ -1402,6 +1414,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  monitorIOS.coldStart();
   neighbors.clear();
   closeLive();
   releaseLayers();

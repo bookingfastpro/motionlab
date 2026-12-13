@@ -100,6 +100,41 @@ test('Arrêt immédiat, reprise et événement tardif ne relancent jamais le lec
   assert.equal(controls.at(-1).action,'stop');
   assert.equal(clock.session,null);
 });
+test('Réouverture et veille : patienter à froid sans basculer au premier seek', async () => {
+  const {clock, events, opened, advance, controls} = mock();
+  const p = plan(project());
+  await clock.open(p, 0, 1);
+  assert.equal(opened[0].cold, true);
+  events[0]({id:opened[0].id, time:0, running:false});
+  advance(3400);
+  assert.deepEqual(clock.tick(0), {waiting:true});
+  events[0]({id:opened[0].id, time:0.1, running:true});
+  assert.equal(clock.tick(0).time, 0.1);
+  await clock.open(p, 1.8, 1);
+  assert.equal(opened[1].cold, false);
+  clock.coldStart();
+  advance(7200000);
+  assert.equal(controls.at(-1).action, 'stop');
+  assert.equal(clock.tick(1.8), null);
+  events[1]({id:opened[1].id, time:3, running:true});
+  await clock.open(p, 1.8, 1);
+  assert.equal(opened[2].cold, true);
+  assert.equal(opened[2].start, 1.8);
+  assert.deepEqual(opened[2].plan, opened[0].plan);
+  advance(8100);
+  assert.deepEqual(clock.tick(1.8), {fallback:true});
+});
+test('Un verrouillage pendant la préparation annule la demande en cours', async () => {
+  const {clock, opened} = mock();
+  const p = plan(project());
+  const pending = clock.open(p, 1.6, 1);
+  clock.coldStart();
+  await pending;
+  assert.equal(opened.length, 0);
+  await clock.open(p, 1.6, 1);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].cold, true);
+});
 test('Le lecteur natif signale sa fin ou rend la main en cas d’erreur', async () => {
   for (const event of ['error','end']) {
     const {clock,events,opened} = mock();

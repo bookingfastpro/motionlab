@@ -1,6 +1,6 @@
 // Analyse audio : décodage, formes d'onde, détection des silences et du rythme.
 
-import { waitPreview, audioUrlOf } from './state.js';
+import { state, waitPreview, audioUrlOf } from './state.js';
 import { isIOS } from './native.js';
 
 const cache = new Map(); // `${mediaId}@${sr}` -> Promise<Float32Array|null>
@@ -48,6 +48,8 @@ function rmsEnvelope(samples, sr, hop) {
 const waves = new Map();
 let waveQueue = Promise.resolve();
 let generation = 0;
+let waveStore;
+export function setWaveStore(store) { waveStore = store; }
 export function resetAnalysis() {
   generation++;
   cache.clear();
@@ -66,9 +68,22 @@ export function waveform(media, onReady) {
     waves.set(media.id, 'pending');
     const session = generation;
     // Attendre la copie en dehors de la file pour ne pas bloquer les sons déjà prêts.
-    waitPreview(media).then(() => {
+    waitPreview(media).then(async () => {
       if (session !== generation) return;
+      const source = media.native && (media.proxyFile || media.audioFile || media.file);
+      const store = source && waveStore;
+      const saved = store && await store.read(media.id).catch(() => null);
+      if (session !== generation) return;
+      if (saved?.source === source && saved?.wave?.url && saved.wave.pxPerSec > 0) {
+        waves.set(media.id, saved.wave);
+        onReady?.(media, saved.wave);
+        return;
+      }
       waveQueue = waveQueue.then(async () => {
+        // Ne pas lancer un décodage complet pour une miniature pendant la lecture.
+        while (store && session === generation && (state.playing || document.hidden)) {
+          await new Promise(resolve => setTimeout(resolve, 300));
+        }
         if (session !== generation) return;
         const mono = await decodeMono(media, 8000);
         if (session !== generation) return;
@@ -78,6 +93,7 @@ export function waveform(media, onReady) {
           if (mono?.length) wave = paintWave(mono);
         } catch (err) { console.warn('Onde indisponible', err); }
         waves.set(media.id, wave);
+        if (store && wave.url) store.write(media.id, { source, wave }).catch(() => {});
         onReady?.(media, wave);
       }).catch((err) => console.warn('Affichage de l’onde impossible', err));
     });

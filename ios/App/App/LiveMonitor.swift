@@ -310,6 +310,7 @@ final class LiveMonitor {
     private var layer: AVPlayerLayer?
     private var observer: Any?
     private var finished: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
     private var status: NSKeyValueObservation?
     private var report: ((JSObject)->Void)?
     private var startTime = 0.0
@@ -317,6 +318,7 @@ final class LiveMonitor {
     private var volume: Float = 1
     private var stalls = 0
     private var wasRunning = false
+    private var preparing = false
     private var revealed = false
     private var drops = 0, events = 0
 
@@ -326,8 +328,12 @@ final class LiveMonitor {
         status = nil
         if let handle = observer { player?.removeTimeObserver(handle) }
         if let handle = finished { NotificationCenter.default.removeObserver(handle) }
+        if let handle = backgroundObserver { NotificationCenter.default.removeObserver(handle) }
+        backgroundObserver = nil
         observer = nil
         finished = nil
+        if preparing { player?.cancelPendingPrerolls() }
+        preparing = false
         player?.pause()
         layer?.removeFromSuperlayer()
         player = nil
@@ -363,11 +369,27 @@ final class LiveMonitor {
         }
     }
 
+    // Au retour de veille, laisser AVFoundation remplir ses tampons avant
+    // de démarrer l'horloge. Une ancienne préparation ne peut pas relancer un seek.
+    private func startPrepared(_ job: Progress, timeout: Bool) {
+        guard token === job, preparing, let av = player else { return }
+        preparing = false
+        if timeout { av.cancelPendingPrerolls() }
+        av.play()
+    }
+
     func open(_ id: String, _ plan: JSObject, _ dir: URL, _ web: WKWebView,
-              _ start: Double, _ box: JSObject, _ level: Float, _ notify: @escaping (JSObject)->Void) {
+              _ start: Double, _ box: JSObject, _ level: Float, cold: Bool, _ notify: @escaping (JSObject)->Void) {
         close()
         let job = Progress(totalUnitCount:1)
         token = job
+        // La vue web peut déjà être suspendue quand iOS verrouille l'écran.
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.token === job else { return }
+            self.close()
+        }
         session = id
         startTime = start
         position = box
@@ -378,6 +400,7 @@ final class LiveMonitor {
         wasRunning = false
         revealed = false
         queue.async { [weak self,weak web] in
+            if cold && !job.isCancelled { try? AVAudioSession.sharedInstance().setActive(true) }
             let result = Result { try LiveComposition(plan,dir,job) }
             DispatchQueue.main.async {
                 guard let self = self, self.token === job, !job.isCancelled else { return }
@@ -421,7 +444,15 @@ final class LiveMonitor {
                         av.seek(to:stamp(start),toleranceBefore:.zero,toleranceAfter:.zero) { ok in
                             DispatchQueue.main.async {
                                 guard self.token === job else { return }
-                                if ok { av.play() } else { self.send("error"); self.close() }
+                                guard ok else { self.send("error"); self.close(); return }
+                                guard cold, av.status == .readyToPlay else { av.play(); return }
+                                self.preparing = true
+                                av.preroll(atRate: 1) { [weak self] _ in
+                                    DispatchQueue.main.async { self?.startPrepared(job, timeout: false) }
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                                    self?.startPrepared(job, timeout: true)
+                                }
                             }
                         }
                     }

@@ -38,7 +38,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                   let box = call.getObject("box"), let web = self.bridge?.webView,
                   let dir = try? self.mediaDir() else { call.reject("Aperçu indisponible"); return }
             self.monitor.open(id, plan, dir, web, call.getDouble("start") ?? 0, box,
-                              Float(call.getDouble("volume") ?? 1)) { [weak self] event in
+                              Float(call.getDouble("volume") ?? 1), cold: call.getBool("cold") ?? false) { [weak self] event in
                 self?.notifyListeners("previewClock", data: event)
             }
             call.resolve()

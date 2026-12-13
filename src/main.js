@@ -13,7 +13,7 @@ import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayer
 import { openProjects, setOnOpened } from './projects.js';
 import { initHome, openHome } from './home.js';
 import { initMontages, openMontages, montageMediaChanged } from './montagepanel.js';
-import { resetAnalysis } from './audio.js';
+import { resetAnalysis, setWaveStore } from './audio.js';
 import { setCleanHooks, resetMix } from './audiomix.js';
 import * as storage from './storage.js';
 import * as stateMod from './state.js';
@@ -430,8 +430,8 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
       const lines = [`version ${version}`, `lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas} ${d.mode}  t=${d.time}  son:${d.audio}  lecteurs:${d.players}`];
       if (d.sequence) lines.push('Aperçu continu : ' + d.sequence);
       if (d.metrics) {
-        const { latency, stalls, drops, reason } = d.metrics;
-        lines.push(`AVPlayer · démarrage ${latency ?? '…'} ms · attentes ${stalls} · pertes signalées ${drops}`);
+        const { latency, stalls, drops, reason, cold } = d.metrics;
+        lines.push(`AVPlayer · démarrage${cold ? ' à froid' : ''} ${latency ?? '…'} ms · attentes ${stalls} · pertes signalées ${drops}`);
         if (reason) lines.push('Retour au lecteur web · ' + reason);
       }
       for (const e of d.els) {
@@ -748,6 +748,7 @@ $('projectName').onchange = (e) => {
 $('projectName').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 $('projectsBtn').onclick = openProjects;
 setOnOpened(() => { $('projectName').value = current.name; $('zoom').value = state.pps; });
+if (hasNativeImport) setWaveStore(storage.waveStore);
 setPlayerReset(() => { player.resetAll(); resetAnalysis(); resetMix(); });
 $('helpBtn').onclick = () => { $('helpModal').hidden = false; };
 $('helpClose').onclick = () => { $('helpModal').hidden = true; };
