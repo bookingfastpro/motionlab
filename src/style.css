@@ -498,7 +498,12 @@ table.keys td:first-child { white-space: nowrap; width: 1%; padding-right: 16px;
   content: "✓"; position: absolute; top: 4px; right: 4px; width: 17px; line-height: 17px;
   border-radius: 50%; text-align: center; background: var(--beam); color: var(--beam-ink); font-size: 12px; font-weight: 800;
 }
-.cap-actions { position: sticky; bottom: 0; z-index: 1; background: var(--g800); margin-top: 12px; padding: 10px 0 4px; border-top: 1px solid var(--line); }
+/* Le pied fixe couvre aussi les marges du panneau pendant le défilement. */
+#drawer:has(> [data-panel="captions"]:not([hidden])) { padding-bottom: 0; }
+.cap-actions {
+  position: sticky; bottom: 0; z-index: 1; background: var(--g800);
+  margin: 12px -16px 0; padding: 10px 16px 22px; border-top: 1px solid var(--line);
+}
 .cap-choice { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 #capStatus:empty, .cap-actions .progress:has(+ #capStatus:empty) { display: none; }
 @media (max-width: 900px) {
