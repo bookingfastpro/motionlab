@@ -670,10 +670,10 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 defer { DispatchQueue.main.async { self.jobs[job] = nil } }
                 let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
                 do {
-                    let codec = try self.writeMovie(call, job, token, dest)
+                    let result = try self.writeMovie(call, job, token, dest)
                     let size = try dest.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard !token.isCancelled, size > 0 else { throw ProxyError(message: "Export interrompu") }
-                    call.resolve(["uri": dest.absoluteString, "size": size, "codec": codec])
+                    call.resolve(["uri": dest.absoluteString, "size": size, "codec": result.codec, "frames": result.frames])
                 } catch {
                     try? FileManager.default.removeItem(at: dest)
                     call.reject(error.localizedDescription)
@@ -682,7 +682,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         }
     }
 
-    private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL) throws -> String {
+    private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL) throws -> (codec: String, frames: [String]) {
+        let preview = call.getBool("preview") == true
         let invalid = ProxyError(message: "Composition incompatible avec le rendu natif")
         guard let clips = call.getArray("video", JSObject.self), !clips.isEmpty,
               let sounds = call.getArray("audio", JSObject.self),
@@ -792,7 +793,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
             AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
-                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: fps * 2]
+                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: preview ? 12 : fps * 2]
         ]
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw invalid }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -826,6 +827,8 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let context = CIContext(options: [.cacheIntermediates: false])
         var lastUpdate = 0.0, lastPreview = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
         var videoEnd = -1.0
+        let cuts = preview ? clips.dropFirst().map { number($0, "start") } : []
+        var frames = [String]()
         while !streams.isEmpty {
             guard !token.isCancelled, writer.status == .writing, reader.status != .failed else { throw invalid }
             var advanced = false
@@ -844,6 +847,17 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     lastSample = ProcessInfo.processInfo.systemUptime
                     if dst !== input { return }
                     videoEnd = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                    // Image entrante déjà cadrée, sans relire le fichier au raccord.
+                    if preview {
+                        if frames.count < cuts.count && videoEnd + 0.0001 >= cuts[frames.count] {
+                            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw invalid }
+                            let image = CIImage(cvPixelBuffer: buffer)
+                            guard let cg = context.createCGImage(image, from: image.extent),
+                                  let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.86) else { throw invalid }
+                            frames.append("data:image/jpeg;base64," + data.base64EncodedString())
+                        }
+                        return
+                    }
                     if lastSample - lastUpdate < 0.12 { return }
                     lastUpdate = lastSample
                     var event: JSObject = ["job": job, "progress": videoEnd / cursor.seconds]
@@ -869,7 +883,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         guard done.wait(timeout: .now() + 60) == .success, writer.status == .completed else { throw invalid }
-        return hevc ? "HEVC" : "H.264"
+        return (hevc ? "HEVC" : "H.264", frames)
     }
 
     /// Supprime les fichiers d'un média (original et copie de travail).

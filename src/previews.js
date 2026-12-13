@@ -208,8 +208,8 @@ function autoLoop(now) {
   autoRaf = requestAnimationFrame(autoLoop);
 }
 export function autoAnimate(cv, draw) {
-  const ctx = cv.getContext('2d');
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(ctx, null); return; }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(cv.getContext('2d'), null); return; }
+  const ctx = isIOS ? null : cv.getContext('2d');
   // Sur iPhone, ne pas calculer toute la galerie au moment de lancer le raccord.
   if (!isIOS) draw(ctx, null);
   if (!autoIO) {
@@ -218,6 +218,7 @@ export function autoAnimate(cv, draw) {
         const it = en.target._auto;
         if (!it) continue;
         it.visible = en.isIntersecting;
+        if (it.visible) it.ctx ??= it.cv.getContext('2d');
         if (isIOS ? it.visible && !it.painted : !it.visible) {
           it.draw(it.ctx, null);
           it.painted = true;

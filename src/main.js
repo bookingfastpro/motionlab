@@ -405,6 +405,7 @@ $('fileInput').onchange = (e) => { importAndReport([...e.target.files]); e.targe
       const d = player.debugState();
       const version = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
       const lines = [`version ${version}`, `lecture:${d.playing ? 'oui' : 'non'}  ${d.fps} i/s  aperçu ${d.canvas} ${d.mode}  t=${d.time}  son:${d.audio}  lecteurs:${d.players}`];
+      if (d.sequence) lines.push('Aperçu continu : ' + d.sequence);
       for (const e of d.els) {
         lines.push(`${e.active ? '▶' : '·'} ${e.name} [${e.kind}] prêt:${e.ready} réseau:${e.net} ${e.paused ? 'pause' : 'lit'} t=${e.t} l=${e.w} err:${e.err ?? '-'} copie:${e.proxy} son:${e.sound} ${e.view}`);
         if (e.msg) lines.push(`   erreur iOS : ${e.msg}`);

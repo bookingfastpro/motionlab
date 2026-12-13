@@ -1,6 +1,7 @@
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
-import { isIOS } from './native.js';
+import { isIOS, hasNativeImport, makeSequence } from './native.js';
+import { sequencePlan, sequenceCache } from './sequence.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
@@ -23,6 +24,7 @@ let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), da
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
 export const setExporting = (v) => {
+  if (v) { stopSequence(); cache.clear(); }
   if (!v && exporting) releaseLayers();
   exporting = v;
   // l'export lit les originaux, l'aperçu les copies de travail : on recrée les lecteurs
@@ -284,6 +286,7 @@ function connect(e) {
 /** Volume d'écoute de l'aperçu, de 0 à 1,5 : agit seulement sur les haut-parleurs, jamais sur l'export. */
 export function setPreviewVolume(v) {
   previewVol = Math.max(0, Math.min(1.5, v));
+  if (single) single.el.muted = previewVol < 0.02;
   if (monitor) monitor.gain.setTargetAtTime(previewVol, audioCtx.currentTime, 0.02);
 }
 
@@ -533,6 +536,7 @@ function continuousCut(left, right) {
 }
 
 function sync(explicitSeek = false) {
+  if (single) return;
   const t = state.time;
   // Sur une piste découpée en petits plans, réserver un seul décodeur d'avance.
   const next = new Map();
@@ -577,6 +581,7 @@ function sync(explicitSeek = false) {
     if (e.kind === 'image') continue;
     const el = e.el;
     const active = isActive(c, t);
+    if (active) e.parkedAt = null;
     const incoming = c.trans && c.trans.type !== 'none' && c.start > t && c.start - t <= c.trans.dur;
     const preroll = !incoming && state.playing && !precise && !exporting && !active && t < c.start && c.start - t < Math.min(0.12, startLatency);
     // pendant la lecture, un préchauffage en cours est rattrapé par la vraie lecture
@@ -652,10 +657,12 @@ function sync(explicitSeek = false) {
       e.prerolling = false;
       if (!el.paused) el.pause();
       if (!incoming && state.playing && t < c.start && c.start - t < WARM_AHEAD
-          && (!isIOS || !c.trans || c.start - t > c.trans.dur + 0.35)) {
+          && (!isIOS || !c.trans || c.trans.type === 'none')) {
         warm(e, c.in); // préchauffé puis garé sur sa première image : il repartira aussitôt au raccord
-      } else if (t < c.start && (incoming || c.start - t < 2.5) && !el.seeking && Math.abs(el.currentTime - c.in) > 0.01) {
+      } else if (t < c.start && (incoming || c.start - t < 2.5) && !el.seeking &&
+          (!isIOS || exporting || precise || e.parkedAt !== c.in) && Math.abs(el.currentTime - c.in) > 0.01) {
         el.currentTime = c.in; // pré-chargement (et première image pour les transitions)
+        e.parkedAt = c.in;
       }
     }
     if (e.aux) followAux(e);
@@ -926,6 +933,104 @@ function incomingFor(c, trackClips, t) {
   return null;
 }
 
+const cache = sequenceCache(makeSequence, () => showPrep(state.time), 350, () => !state.playing && !document.hidden);
+let single = null;
+
+function stopSequence() {
+  if (!single) return;
+  const { el } = single;
+  single = null;
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+  el.remove();
+  releaseLayers();
+  playStartT = state.time;
+  playStartPerf = performance.now();
+}
+
+function prepareSequence() {
+  if (!hasNativeImport || exporting || precise) return;
+  const plan = sequencePlan(state, ...canvasSize(state.aspect, 360));
+  if (single && single.entry.key !== plan?.key) stopSequence();
+  return cache.update(plan);
+}
+
+function fallback(run) {
+  if (single !== run) return;
+  stopSequence();
+  run.entry.file.release();
+  run.entry.file = null;
+  run.entry.status = 'indisponible';
+  sync(true);
+  draw();
+}
+
+function startSequence(entry) {
+  if (!entry?.file || !videoLayer) return;
+  const el = document.createElement('video');
+  el.playsInline = true;
+  el.disablePictureInPicture = true;
+  el.muted = previewVol < 0.02;
+  el.style.cssText = 'inset:0;width:100%;height:100%';
+  const run = single = { el, entry, movingAt: performance.now(), frame: -1 };
+  el.onerror = () => fallback(run);
+  el.src = entry.file.url;
+  videoLayer.appendChild(el);
+  for (const id of [...els.keys()]) dispose(id);
+  boxes = [];
+  if (state.time) {
+    el.currentTime = state.time;
+    // Certaines versions de WebKit ignorent la position avant les métadonnées.
+    el.onloadedmetadata = () => {
+      if (single === run && Math.abs(el.currentTime - state.time) > 0.1) el.currentTime = state.time;
+    };
+  }
+  el.play().catch(() => fallback(run));
+}
+
+function drawSequence(run, W, H) {
+  const { el, entry } = run;
+  if (el.readyState < 2 || el.seeking) return;
+  const t = state.time, frame = Math.floor(t * 30);
+  if (frame === run.frame && !poster && run.width === W && run.height === H) return;
+  const { videos, titles } = entry.plan;
+  const i = videos.findIndex(c => c.start > t);
+  const inc = i > 0 && incomingFor(videos[i - 1], [videos[i]], t);
+  const visible = titles.filter(c => isActive(c, t));
+  // Hors effet, la vidéo est affichée directement par le système.
+  if (run.dirty !== false || inc || visible.length || poster) {
+    ctx2d.clearRect(0, 0, W, H);
+    el.style.transform = '';
+  }
+  run.dirty = !!inc || !!visible.length || poster;
+  run.frame = poster ? -1 : frame;
+  run.width = W;
+  run.height = H;
+  if (poster && !inc) ctx2d.drawImage(el, 0, 0, W, H);
+  if (inc) {
+    const type = inc.n.trans.type, image = entry.file.images[i - 1];
+    ctx2d.save();
+    if (!poster && directTransitions.has(type)) {
+      const { out, inn, overlay } = transitionFx(type, inc.p);
+      if (out.dx || out.dy) el.style.transform = 'translate3d(' + out.dx * 100 + '%,' + out.dy * 100 + '%,0)';
+      ctx2d.globalAlpha = inn.alpha;
+      ctx2d.drawImage(image, inn.dx * W, inn.dy * H, W, H);
+      if (overlay) {
+        ctx2d.globalAlpha = overlay.alpha;
+        ctx2d.fillStyle = overlay.color;
+        ctx2d.fillRect(0, 0, W, H);
+      }
+    } else {
+      ctx2d.fillStyle = state.background;
+      ctx2d.fillRect(0, 0, W, H);
+      renderTransition(type, ctx2d, el, image, inc.p, W, H, t);
+    }
+    ctx2d.restore();
+  }
+  for (const c of visible) drawClip(c, t);
+}
+
 // Indicateur « Préparation de la vidéo… » sur l'aperçu, tant que la copie de montage du clip affiché se prépare.
 let prepEl = null, prepText = '';
 function showPrep(t) {
@@ -936,7 +1041,8 @@ function showPrep(t) {
     const x = mediaOf(c);
     if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
   }
-  const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` : '';
+  const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
+    !state.playing && cache.current?.status === 'préparation' ? 'Optimisation de la lecture…' : '';
   if (text === prepText) return;
   prepText = text;
   if (!prepEl) {
@@ -956,6 +1062,7 @@ export function draw() {
   if (!ctx2d) return;
   compositeAbove = false;
   const W = canvas.width, H = canvas.height;
+  if (single) return drawSequence(single, W, H);
   const direct = DIRECT && !!videoLayer && !exporting && !precise && !poster;
   if (direct) {
     // le canvas (au-dessus des vidéos) peint le fond ; chaque vidéo affichée y perce sa place (placeDirect)
@@ -1017,6 +1124,7 @@ function requestDraw() {
 export function resetAll() {
   releaseLayers();
   if (state.playing) pause();
+  cache.clear();
   clearTimeout(idleWarmTimer);
   for (const id of [...els.keys()]) dispose(id);
 }
@@ -1035,6 +1143,7 @@ export function refreshPreview(shortSide) {
 /** Après toute modification du projet. */
 export function refresh() {
   frozenPlan = null;
+  prepareSequence();
   sync();
   draw();
   if (!state.playing) scheduleIdleWarm();
@@ -1078,7 +1187,7 @@ export function debugState() {
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode: DIRECT ? 'direct' : 'canvas', players: els.size, els: list };
+  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode: single ? 'continu' : DIRECT ? 'direct' : 'canvas', sequence: cache.current?.status, players: single ? 1 : els.size, els: list };
 }
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
@@ -1111,7 +1220,9 @@ function loop() {
   if (!state.playing) return;
   const end = projectDuration();
   const now = performance.now();
-  if (!precise && !exporting && waitingForMedia(now)) {
+  if (single && now - single.movingAt > 1500 && !single.el.ended &&
+      (single.el.seeking || single.el.readyState < 2 || single.el.currentTime <= state.time)) fallback(single);
+  if (!single && !precise && !exporting && waitingForMedia(now)) {
     // l'image reste sur le début du clip au lieu de laisser filer le temps sur une image figée
     playStartT = state.time;
     playStartPerf = now;
@@ -1122,6 +1233,30 @@ function loop() {
   }
   if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
   lastLoopAt = now;
+  if (single) {
+    const { el } = single;
+    if (el.ended) state.time = end;
+    else if (!el.seeking && el.readyState >= 2 && el.currentTime > state.time) {
+      state.time = el.currentTime;
+      single.movingAt = now;
+    }
+  } else advanceClock(now);
+  if ((stopAt != null && state.time >= stopAt) || state.time >= end) {
+    state.time = Math.min(end, stopAt ?? end);
+    pause();
+    tickListeners.forEach((fn) => fn(true));
+    return;
+  }
+  if (!single) {
+    sync();
+    if (lightPreview()) adaptQuality(now);
+  }
+  draw();
+  tickListeners.forEach((fn) => fn(false));
+  raf = requestAnimationFrame(loop);
+}
+
+function advanceClock(now) {
   let t = playStartT + (now - playStartPerf) / 1000;
   const m = mediaClock(t);
   if (m != null && m >= state.time && m - t < 0.25) {
@@ -1135,25 +1270,6 @@ function loop() {
   // l'horloge ne recule jamais pendant la lecture : plus de petits retours en arrière visibles
   if (t < state.time) { playStartT += state.time - t; t = state.time; }
   state.time = t;
-  if (stopAt != null && state.time >= stopAt) {
-    // fin d'un passage joué en aperçu (transition qu'on vient de choisir)
-    state.time = stopAt;
-    stopAt = null;
-    pause();
-    tickListeners.forEach((fn) => fn(true));
-    return;
-  }
-  if (state.time >= end) {
-    state.time = end;
-    pause();
-    tickListeners.forEach((fn) => fn(true));
-    return;
-  }
-  sync();
-  if (lightPreview()) adaptQuality(now);
-  draw();
-  tickListeners.forEach((fn) => fn(false));
-  raf = requestAnimationFrame(loop);
 }
 
 export function play() {
@@ -1165,7 +1281,9 @@ export function play() {
   state.playing = true;
   playStartT = state.time;
   playStartPerf = performance.now();
-  if (lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(Math.min(playShort, baseShort)); }
+  startSequence(prepareSequence());
+  if (lightPreview()) { lastFrame = 0; frameEma = 0; slowFrames = 0; applySize(single ? 360 : Math.min(playShort, baseShort)); }
+  showPrep(state.time);
   sync();
   if (isIOS && !exporting) tickListeners.forEach((fn) => fn(false));
   emit('transport');
@@ -1176,6 +1294,7 @@ export function pause() {
   stopAt = null;
   if (!state.playing) return;
   state.playing = false;
+  stopSequence();
   lastLoopAt = 0;
   cancelAnimationFrame(raf);
   if (!exporting) applySize(baseShort); // à l'arrêt : image nette
@@ -1200,6 +1319,14 @@ export function seek(t) {
   if (!state.playing) stopAt = null;
   state.time = Math.max(0, Math.min(t, Math.max(projectDuration(), 0)));
   if (state.playing) { playStartT = state.time; playStartPerf = performance.now(); }
+  if (single) {
+    prepareSequence();
+    if (single) {
+      single.movingAt = performance.now();
+      single.frame = -1;
+      single.el.currentTime = state.time;
+    }
+  }
   sync(state.playing);
   draw();
   tickListeners.forEach((fn) => fn(false));

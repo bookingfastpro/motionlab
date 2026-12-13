@@ -79,6 +79,25 @@ const MediaImport = registerPlugin('MediaImport');
 export const hasNativeImport = isNative && platform === 'ios';
 export const nativeFiles = (audioOnly = false) => MediaImport.pickFile({ audioOnly });
 
+export async function makeSequence(plan, signal) {
+  const { uri, frames } = await encodeNative(plan, null, signal, () => {});
+  const release = () => MediaImport.remove({ paths: [decodeURIComponent(new URL(uri).pathname)] }).catch(() => {});
+  try {
+    signal.throwIfAborted();
+    if (frames.length !== plan.video.length - 1) throw Error('Raccord incomplet');
+    const images = await Promise.all(frames.map(async src => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img;
+    }));
+    return { url: Capacitor.convertFileSrc(uri), images, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 export async function encodeNative(plan, wav, signal, progress) {
   const job = crypto.randomUUID?.() || String(Date.now());
   const sub = await MediaImport.addListener('exportProgress', e => {
