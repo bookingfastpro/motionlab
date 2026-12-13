@@ -2,6 +2,7 @@
 import { adjacentBlock } from './cut.js';
 import { toast, icon } from './ui.js';
 import { elementOf, cropAvatar } from './elements.js';
+import { editorialOf, motions } from './editorial.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
@@ -191,6 +192,25 @@ const gradStop = (i) => ({
   set: (c, v) => { const g = [...(c.style.grad || DEFAULT_STYLE.grad)]; g[i] = v; c.style.grad = g; },
 });
 function elementControls(item) {
+  if(item.key) return [
+    card(item.name),
+    {type:'elementField',key:'text',label:'Titre'},
+    ...(item.agenda ? [sw('Afficher les horaires',st('showTimes')),{type:'agenda'}] : [
+      {type:'elementField',key:'subtitle',label:'Deuxième ligne'},
+      {type:'elementField',key:'number',label:'Numéro ou repère'},
+      sw('Afficher le numéro',st('showNumber'))
+    ]),
+    card('Typographie et couleurs'),
+    sel('Police',st('font'),FONTS.map(f=>[f,f])),
+    sel(item.agenda?'Horaires':'Deuxième ligne',st('detailFont'),FONTS.map(f=>[f,f])),
+    sw('Majuscules',st('uppercase')),
+    colr('Texte',st('ink')),colr('Accent',st('color')),colr('Fond',st('panel')),
+    rng('Opacité du fond',st('panelAlpha'),0,1,.01,{unit:'%',k:100,reset:item.style.panelAlpha}),
+    card('Apparition'),
+    ...(!item.agenda?[sw('Reflet coloré',{get:c=>c.style.sweep!==false,set:(c,v)=>{c.style.sweep=v;}})]:[]),
+    sel('Mouvement',st('entry'),motions.map((m,i)=>[String(i),m])),
+    rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
+  ];
   const profile = !!item.style.button;
   const numeric = item.family===2 && item.id!=='count';
   return [
@@ -348,6 +368,15 @@ function controlHtml(ctl, i, c, type) {
     case 'hint': return `<p class="hint">${ctl.text}</p>`;
     case 'button': return `<button class="btn-block${ctl.primary ? ' btn-primary' : ''}" id="${ctl.id}">${ctl.label}</button>`;
     case 'elementField': return `<label class="element-field">${ctl.label}<input type="text" maxlength="60" data-element-field="${ctl.key}" value="${esc(ctl.key==='text'?c.text:c.style[ctl.key])}"></label>`;
+    case 'agenda': return `<div class="agenda-rows">${c.style.rows.map(({title,time},i)=>`
+      <div class="agenda-row" data-row="${i}">
+        <input aria-label="Horaire ${i+1}" maxlength="8" data-part="time" value="${esc(time)}">
+        <button data-shift="-1" aria-label="Monter le chapitre ${i+1}" ${i===0?'disabled':''}>↑</button>
+        <button data-shift="1" aria-label="Descendre le chapitre ${i+1}" ${i===c.style.rows.length-1?'disabled':''}>↓</button>
+        <button data-shift="0" aria-label="Retirer le chapitre ${i+1}" ${c.style.rows.length===1?'disabled':''}>${icon('trash')}</button>
+        <input aria-label="Chapitre ${i+1}" maxlength="80" data-part="title" value="${esc(title)}">
+      </div>`).join('')}
+      <button class="btn-block" id="agendaAdd" ${c.style.rows.length>=12?'disabled':''}>+ Ajouter un chapitre · ${c.style.rows.length}/12</button></div>`;
     case 'photo': return `<div class="row"><label class="btn-like">${icon('upload')} Photo de profil<input type="file" id="avatarFile" accept="image/*" hidden></label>${c.style.avatar?'<button id="clearAvatar">Retirer</button>':''}</div>`;
     case 'textarea':
       return `<div class="text-edit"><textarea id="textInput" rows="2" placeholder="Ton texte">${esc(c.text)}</textarea>
@@ -514,7 +543,7 @@ export function renderProps() {
   if (type === 'text') c.style = { ...DEFAULT_STYLE, ...c.style };
   const tabs = TABS.filter((tb) => (!c.linkId || tb.id === 'trans') && tb.when(type, c));
   const tab = tabs.find((tb) => tb.id === lastTab[type]) || tabs[0];
-  const item = tab.id==='text' && elementOf(c);
+  const item = tab.id==='text' && (editorialOf(c)||elementOf(c));
   const controls = (item ? elementControls(item) : tab.controls).filter((ctl) => !ctl.when || ctl.when(type, c));
   const [typeLabel, typeColor] = TYPE_INFO[type];
   const canReplace = !c.linkId && type !== 'text';
@@ -646,6 +675,35 @@ export function renderProps() {
     input.onchange=end;
   });
   const photo=$('avatarFile');
+  if($('agendaAdd')){
+    const changeRows=(edit,focus)=>{
+      checkpoint();
+      const rows=c.style.rows.slice();
+      edit(rows);
+      c.style.rows=rows;
+      emit();
+      body.querySelector(`[data-row="${focus}"]`)?.scrollIntoView({block:'nearest'});
+    };
+    $('agendaAdd').onclick=()=>changeRows(rows=>rows.push({time:'00:00',title:'Nouveau chapitre'}),c.style.rows.length);
+    body.querySelectorAll('.agenda-row').forEach(row=>{
+      const i=+row.dataset.row;
+      row.querySelectorAll('[data-part]').forEach(input=>{
+        input.oninput=()=>{
+          begin();
+          c.style.rows=c.style.rows.map((r,j)=>i===j?{...r,[input.dataset.part]:input.value}:r);
+          live(false);
+        };
+        input.onchange=end;
+      });
+      row.querySelectorAll('[data-shift]').forEach(button=>button.onclick=()=>{
+        const shift=+button.dataset.shift;
+        changeRows(rows=>{
+          const [current]=rows.splice(i,1);
+          if(shift) rows.splice(i+shift,0,current);
+        },shift?i+shift:Math.max(i-1,0));
+      });
+    });
+  }
   if(photo) photo.onchange=async()=>{
     if(!photo.files[0]) return;
     try {
@@ -862,7 +920,12 @@ export function renderProps() {
   $('resetTab').onclick = () => {
     checkpoint();
     switch (tab.id) {
-      case 'text': c.style = { ...DEFAULT_STYLE, ...(item?.style || {}) }; break;
+      case 'text': {
+        const keep = {};
+        if(item?.key) for(const key of ['rows','number','subtitle']) if(key in c.style) keep[key]=c.style[key];
+        c.style = { ...DEFAULT_STYLE, ...(item?.style || {}), ...keep };
+        break;
+      }
       case 'base': Object.assign(c, { x: 0, y: c.caption ? c.y : 0, scale: 1, rot: 0, opacity: 1, keys: null }); if (type === 'video') c.speed = 1; break;
       case 'anim': c.animIn = c.animOut = c.animLoop = null; break;
       case 'trans': c.trans = null; break;

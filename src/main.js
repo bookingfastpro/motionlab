@@ -544,7 +544,8 @@ window.addEventListener('drop', (e) => {
 
 // ---------- texte : galerie de modèles ----------
 setOnPick((tpl) => {
-  addText(tpl.text, tpl.style, { ...(tpl.clip || {}) });
+  const left = tpl.agenda && state.aspect==='16:9';
+  addText(tpl.text, tpl.style, { ...(tpl.clip || {}), ...(left ? {x:-.235} : {}) });
   if (tpl.style.element) setPropsTab(selectedClip(),'text');
   toast(`Modèle « ${tpl.name} » ajouté`);
   if (isPhone()) openTool('props'); // téléphone : on passe directement aux réglages du texte pour l'éditer

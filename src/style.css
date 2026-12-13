@@ -513,7 +513,16 @@ body.home-open .toasts, body:has(.modal:not([hidden])) .toasts {
 #elementStyles .tpl-grid { grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); }
 #elementStyles .wide-elements { grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); }
 #elementStyles .tpl-card span { font-size:12px; }
+#elementCats { position:sticky; top:-18px; z-index:3; padding-block:8px; background:var(--g800); }
+@media (max-width:900px) { #elementCats { top:22px; } }
 .rail button[data-tool="elements"] { min-width:61px; }
+.agenda-rows { display:grid; gap:9px; max-height:310px; padding:4px; overflow:auto; overscroll-behavior:contain; }
+.agenda-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(3,36px); gap:4px; padding:6px; border-radius:12px; background:var(--g850); }
+.agenda-row input { background:var(--g800); border-radius:7px; color:var(--text); min-width:0; width:100%; font-size:16px; padding:7px; }
+.agenda-row input[data-part="title"] { grid-column:1/-1; }
+.agenda-row input[data-part="time"] { color:var(--beam); font-variant-numeric:tabular-nums; }
+.agenda-row button { min-height:36px; font-size:17px; padding:0; }
+.agenda-row svg { width:16px; height:16px; }
 #capStyles .tpl-card { position: relative; grid-template-columns: minmax(0, 1fr); min-width: 0; scroll-margin-bottom: 112px; }
 #capWords { width: 100%; }
 #capStyles .tpl-card span, .cap-choice strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

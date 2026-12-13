@@ -10,6 +10,7 @@ import { previewWindows, windowPlan, nearby } from './previewwindows.js';
 import { modelScene } from './modelpreview.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
+import { editorialOf, editorialIntro } from './editorial.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
 import { renderTransition, releaseTransitionBuffers } from './transitions.js';
@@ -922,7 +923,7 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
     // Au point d'insertion montrer le texte sélectionné, même si sa première image est vide.
     const editing = !state.playing && !exporting && !precise && t === c.start &&
       (c.style?.element || (c.id === state.selectedId && c.style?.textAnim?.startsWith('motion-')));
-    const local = editing ? c.in + (c.style.element ? .52 : 1.4) / (c.style.animSpeed || 1) : mediaTimeAt(c,t);
+    const local = editing ? c.in + (editorialOf(c) ? editorialIntro : c.style.element ? .52 : 1.4) / (c.style.animSpeed || 1) : mediaTimeAt(c,t);
     box = drawText(ctx2d, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, local, W, H);
   } else {
     box = drawMediaFx(c, e, v, f.blur);

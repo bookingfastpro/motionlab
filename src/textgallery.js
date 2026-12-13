@@ -1,6 +1,7 @@
 // Galerie des modèles de texte : aperçus dessinés avec le vrai moteur de rendu, animés au survol.
 import { TEXT_TEMPLATES as TEMPLATES, drawText, DEFAULT_STYLE } from './text.js';
 import { elements } from './elements.js';
+import { editorial } from './editorial.js';
 
 const PW = 320, PH = 180;
 const STATIC_T = 2.2; // instant montré quand on ne survole pas (animations terminées)
@@ -89,12 +90,17 @@ let stopPreview;
 const observers = new Map();
 export function renderGallery(pack=false,current='Tous') {
   stopPreview?.();
-  const templates = pack ? elements : TEMPLATES;
+  const templates = pack ? [...editorial,...elements] : TEMPLATES;
   const CATS = [...new Set(templates.map(t=>t.cat))];
   observers.get(pack)?.disconnect();
   const chips = document.getElementById(pack?'elementCats':'textCats');
   chips.innerHTML = ['Tous', ...CATS].map((c) => `<button data-cat="${c}" class="${c === current ? 'active' : ''}">${c}</button>`).join('');
-  chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => renderGallery(pack,b.dataset.cat); });
+  chips.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => {
+    const scroll=chips.scrollLeft;
+    renderGallery(pack,b.dataset.cat);
+    chips.scrollLeft=scroll;
+    if(pack) chips.closest('.drawer').scrollTop=0;
+  }; });
 
   const host = document.getElementById(pack?'elementStyles':'textStyles');
   const cats = current === 'Tous' ? CATS : [current];
@@ -106,7 +112,7 @@ export function renderGallery(pack=false,current='Tous') {
   });
   host.innerHTML = sections.map(([label,items]) => `
     <h3 class="gallery-h">${label}</h3>
-    <div class="tpl-grid${pack && [0,4].includes(items[0]?.family)?' wide-elements':''}">${items.map((t) => `
+    <div class="tpl-grid${pack && (items[0]?.key || [0,4].includes(items[0]?.family))?' wide-elements':''}">${items.map((t) => `
       <div class="text-tile"><button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
         <canvas width="${PW}" height="${PH}"></canvas><span>${t.name}</span>
       </button>${pack || t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
@@ -157,12 +163,12 @@ export function renderGallery(pack=false,current='Tous') {
 
 /** Redessine les aperçus (après le chargement des polices). */
 export function repaintGallery() {
-  document.querySelectorAll('#textStyles .tpl-card, #capStyles .tpl-card').forEach((card) => {
+  document.querySelectorAll('#textStyles .tpl-card, #capStyles .tpl-card, #elementStyles .tpl-card').forEach((card) => {
     const tpl = card.querySelector('canvas')._template || TEMPLATES.find((t) => t.name === card.dataset.name);
     if (!tpl) return;
     const cv = card.querySelector('canvas');
-    if (card.closest('#textStyles') && !cv._visible) return;
+    if (card.closest('#textStyles, #elementStyles') && !cv._visible) return;
     cv._clip = null; // les mesures changent quand la police arrive
-    paint(cv, tpl, STATIC_T);
+    paint(cv, tpl, tpl.style.element && tpl.style.button ? .52 : STATIC_T);
   });
 }
