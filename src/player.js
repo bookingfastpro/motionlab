@@ -2,6 +2,7 @@
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame, livePreview } from './native.js';
 import { livePlan } from './liveplan.js';
+import { transitionSource } from './cut.js';
 import { liveClock } from './liveclock.js';
 import { scrubQueue } from './scrub.js';
 import { sequenceCache } from './sequence.js';
@@ -367,6 +368,15 @@ const pausedFrames = scrubQueue(nativeScrubFrame, requestDraw, entry => {
 });
 const nativePause = () => hasNativeImport && !state.playing && !exporting && !precise;
 
+// La topologie ne change pas entre deux modifications du montage. Ne pas
+// reparcourir toutes les pistes à chaque image pour retrouver le même voisin.
+const neighbors = new Map();
+function previousAtCut(clip) {
+  if (!clip.trans || clip.trans.type === 'none') return null;
+  if (!neighbors.has(clip)) neighbors.set(clip, transitionSource(state.clips, clip));
+  return neighbors.get(clip);
+}
+
 function getEl(clip) {
   let e = els.get(clip.id);
   const m = mediaOf(clip);
@@ -394,7 +404,7 @@ function getEl(clip) {
   const ce = !exporting && kind !== 'image' && (!clip.frame || clip.volume > 0) ? cleanStatus(m, clip) : null;
   const cleanUrl = ce?.state === 'ready' ? ce.url : null;
   if (kind === 'audio' && cleanUrl) src = cleanUrl;
-  const separate = !precise && clip.trans && clip.trans.type !== 'none' && clip.volume > 0 && m.hasAudio !== false;
+  const separate = !precise && clip.volume > 0 && m.hasAudio !== false && previousAtCut(clip);
   const auxUrl = kind === 'video' ? cleanUrl || (separate ? src : null) : null;
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src && (e.auxUrl || null) === auxUrl) return e;
   if (e) dispose(clip.id);
@@ -575,8 +585,8 @@ function followAux(e, c, t) {
 function introDuration(c, t) {
   const tr = c.trans;
   if (!tr || tr.type === 'none' || !(tr.dur > 0) || c.audioOnly || Math.abs(t - c.start) > tr.dur) return 0;
-  const prev = state.clips.find(p => p !== c && p.track === c.track && Math.abs(clipEnd(p) - c.start) <= 0.05);
-  return prev ? Math.min(tr.dur, clipLen(prev), clipLen(c)) : 0;
+  const prev = previousAtCut(c);
+  return prev ? Math.min(c.start - prev.start, tr.dur, clipLen(prev), clipLen(c)) : 0;
 }
 
 function pictureTime(c, t, d) {
@@ -619,7 +629,7 @@ function sync(explicitSeek = false) {
       if (!last || clipEnd(last) < clipEnd(c)) previous.set(c.track, c);
     }
     if ((!DIRECT && !precise) || isActive(c, t) || (exporting && !precise && c.start > t && c.start - t < 2.5)
-        || (c.start > t && c.start - t <= Math.min(clipLen(c), c.trans?.dur || 0))) {
+        || (c.start > t && c.start - t <= introDuration(c, t))) {
       available.add(c.id);
     } else if (!paused && c.start > t && c.start - t < 2.5) {
       const first = next.get(c.track);
@@ -1007,7 +1017,7 @@ function incomingFor(c, trackClips, t) {
   const end = clipEnd(c);
   for (const n of trackClips) {
     if (n === c || !n.trans || n.trans.type === 'none' || Math.abs(n.start - end) > 0.05) continue;
-    const d = Math.min(n.trans.dur, clipLen(c), clipLen(n));
+    const d = Math.min(n.start - c.start, n.trans.dur, clipLen(c), clipLen(n));
     if (t >= n.start - d && t < n.start) return { n, p: (t - (n.start - d)) / d };
   }
   return null;
@@ -1135,7 +1145,7 @@ function moveWindow(rebuild = false) {
       const plan = span && windowPlan(state, span, ...size);
       // Le fichier de secours à coupes franches ne contient qu'une photo du
       // deuxième plan. Pour un effet non pris en charge en natif, lire les deux.
-      return plan?.videos?.some(c => c.trans && c.trans.type !== 'none') ? null : plan;
+      return plan?.videos?.some(c => transitionSource(state.clips, c)) ? null : plan;
     };
     const plan = !rebuild && current === activeSpan ? cache.current?.plan :
       !rebuild && current && current === nextSpan ? ahead.current?.plan : planFor(current);
@@ -1392,6 +1402,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  neighbors.clear();
   closeLive();
   releaseLayers();
   if (state.playing) pause();
@@ -1413,6 +1424,7 @@ export function refreshPreview(shortSide) {
 
 /** Après toute modification du projet. */
 export function refresh() {
+  neighbors.clear();
   frozenPlan = null;
   prepareSequence();
   sync();
@@ -1807,7 +1819,7 @@ export async function renderAt(t) {
     if (c.text != null) continue;
     const e = els.get(c.id);
     if (!e) continue;
-    const near = isActive(c, t) || (t < c.start && c.trans?.type !== 'none' && c.start - t <= c.trans?.dur);
+    const near = isActive(c, t) || (t < c.start && c.start - t <= introDuration(c, t));
     if (!near) continue;
     const el = e.el;
     if (e.kind === 'image' && !el.complete) waits.push(el.decode());

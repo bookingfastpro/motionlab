@@ -3,6 +3,7 @@
 import { modelPose } from './modelpreview.js';
 import { animFx, lookOf, needsPixels, propsAt } from './effects.js';
 import { drawText } from './text.js';
+import { transitionSource } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
   'white', 'black', 'wipe', 'zoom', 'blur', 'circle']);
@@ -38,7 +39,7 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
   if (!/^#[a-f0-9]{6}$/i.test(background)) return null;
   const sources = new Map(media.map(m => [m.id, m]));
   const order = new Map(tracks.map((t, i) => [t.id, -i]));
-  const layers = [], audio = [], previous = new Map();
+  const layers = [], audio = [];
   let length = 0, mix = false, videos = 0, samples = 0;
   for (const c of [...clips].sort((a, b) => a.start - b.start)) {
     const m = sources.get(c.mediaId);
@@ -79,14 +80,13 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
         line: (c.frame?.bw || 0) * Math.min(width, height) / 1000, stroke: c.frame?.bc || '#ffffff',
         shadow: c.frame?.sh || 0, glow: c.frame?.gc || '' });
     }
-    if (c.trans && c.trans.type !== 'none') {
-      const prev = previous.get(c.track);
-      if (text || !prev || (c.animIn?.type && c.animIn.type !== 'none') || Math.abs(prev.end - c.start) > 0.0001 ||
+    const prev = transitionSource(clips, c);
+    if (prev) {
+      if (text || prev.text != null || (c.animIn?.type && c.animIn.type !== 'none') ||
           !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
       item.transition = c.trans.type;
-      item.overlap = Math.min(duration, prev.end - prev.start, c.trans.dur);
+      item.overlap = Math.min(c.start - prev.start, duration, (prev.out - prev.in) / prev.speed, c.trans.dur);
     }
-    previous.set(c.track, item);
     const count = animated(c) ? Math.ceil(duration * fps) : 1;
     if ((samples += count) > 24000) return null;
     layers.push({ c, m, item, count, intro });

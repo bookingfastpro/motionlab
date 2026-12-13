@@ -1,6 +1,7 @@
 import { bitmap, modelPose } from './modelpreview.js';
 import { needsPixels, lookOf } from './effects.js';
 import { previewRate } from './previewrate.js';
+import { transitionSource } from './cut.js';
 
 const transitions = new Set(['fade','slideLeft','slideRight','slideUp','slideDown','white','black','wipe','zoom','blur','circle']);
 const end = c => c.start + (c.out - c.in) / c.speed;
@@ -46,11 +47,11 @@ export function livePlan(state, width, height) {
     const item = { ...part, z:z.get(c.track), brightness, contrast, saturation, hue, sepia, blur,
       line:(c.frame?.bw || 0)*Math.min(width,height)/1000, stroke:c.frame?.bc || '#ffffff',
       shadow:c.frame?.sh || 0, glow:c.frame?.gc || '' };
-    if (c.trans && c.trans.type !== 'none') {
-      const prev = layers.findLast(l => l.clip.track === c.track && Math.abs(l.item.end-c.start)<0.001);
-      if (!prev || !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
+    const prev = transitionSource(state.clips, c);
+    if (prev) {
+      if (prev.text != null || !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
       item.transition = c.trans.type;
-      item.overlap = Math.min(duration(prev.clip),duration(c),c.trans.dur);
+      item.overlap = Math.min(c.start - prev.start,duration(prev),duration(c),c.trans.dur);
     }
     layers.push({ clip:c, item, count, media:m, image });
   }
