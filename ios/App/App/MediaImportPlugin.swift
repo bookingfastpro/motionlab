@@ -767,16 +767,39 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         video.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         var instructions: [AVMutableVideoCompositionInstruction] = []
         var cursor = CMTime.zero
+        let tiled = preview && call.getBool("tiled") == true
+        var videoTracks = [track]
+        var tiles = [AVMutableVideoCompositionLayerInstruction]()
         for c in clips {
             guard !token.isCancelled, let source = try asset(c).tracks(withMediaType: .video).first else { throw invalid }
             let from = number(c, "from"), length = number(c, "to") - from, speed = number(c, "speed", 1)
             guard length > 0, speed > 0 else { throw invalid }
             let range = CMTimeRange(start: time(from), duration: time(length))
-            try track.insertTimeRange(range, of: source, at: cursor)
             let duration = time(length / speed)
-            if speed != 1 { track.scaleTimeRange(CMTimeRange(start: cursor, duration: range.duration), toDuration: duration) }
+            let at = tiled ? time(number(c, "start")) : cursor
+            if tiled && !tiles.isEmpty {
+                guard let extra = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
+                videoTracks.append(extra)
+            }
+            guard let target = videoTracks.last else { throw invalid }
+            try target.insertTimeRange(range, of: source, at: at)
+            if speed != 1 { target.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: duration) }
             let bounds = CGRect(origin: .zero, size: source.naturalSize).applying(source.preferredTransform)
             guard bounds.width > 0, bounds.height > 0 else { throw invalid }
+            if tiled {
+                let index = Int(number(c, "tile"))
+                guard clips.count <= 4, clips.indices.contains(index) else { throw invalid }
+                let side = size.width / (clips.count == 1 ? 1 : 2)
+                let transform = source.preferredTransform
+                    .concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+                    .concatenating(CGAffineTransform(scaleX: side / bounds.width, y: side / bounds.height))
+                    .concatenating(CGAffineTransform(translationX: CGFloat(index % 2) * side, y: CGFloat(index / 2) * side))
+                let tile = AVMutableVideoCompositionLayerInstruction(assetTrack: target)
+                tile.setTransform(transform, at: .zero)
+                tiles.append(tile)
+                cursor = CMTimeMaximum(cursor, CMTimeAdd(at, duration))
+                continue
+            }
             let sx = size.width / bounds.width, sy = size.height / bounds.height
             let fit = (c["cover"] as? Bool == true ? max(sx, sy) : min(sx, sy)) * CGFloat(number(c, "scale", 1))
             let transform = source.preferredTransform
@@ -793,6 +816,13 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             instruction.layerInstructions = [layer]
             instructions.append(instruction)
             cursor = CMTimeAdd(cursor, duration)
+        }
+        if tiled {
+            let group = AVMutableVideoCompositionInstruction()
+            group.timeRange = CMTimeRange(start: .zero, duration: cursor)
+            group.backgroundColor = color
+            group.layerInstructions = tiles
+            instructions.append(group)
         }
         video.instructions = instructions
         var params: [AVMutableAudioMixInputParameters] = []
@@ -820,15 +850,22 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 let end = min(from + length, CMTimeRangeGetEnd(src.timeRange).seconds)
                 guard end > begin else { throw invalid }
                 let range = CMTimeRange(start: time(begin), duration: time(end - begin))
-                let at = CMTimeAdd(time(start), CMTimeSubtract(range.start, time(from)))
+                let speed = tiled ? number(c, "speed", 1) : 1
+                guard speed > 0 else { throw invalid }
+                let offset = speed == 1 ? CMTimeSubtract(range.start, time(from)) : time((begin - from) / speed)
+                let at = CMTimeAdd(time(start), offset)
                 try audioTracks[index].insertTimeRange(range, of: src, at: at)
+                if speed != 1 {
+                    audioTracks[index].scaleTimeRange(CMTimeRange(start: at, duration: range.duration),
+                                                       toDuration: time((end - begin) / speed))
+                }
                 params[index].setVolume(Float(number(c, "volume", 1)), at: at)
-                ends[index] = start + length
+                ends[index] = start + length / speed
             }
         }
         let reader = try AVAssetReader(asset: comp)
         reader.timeRange = CMTimeRange(start: .zero, duration: cursor)
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: videoTracks, videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         ])
         output.videoComposition = video
@@ -875,7 +912,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let context = CIContext(options: [.cacheIntermediates: false])
         var lastUpdate = 0.0, lastPreview = 0.0, lastSample = ProcessInfo.processInfo.systemUptime
         var videoEnd = -1.0
-        let cuts = preview ? clips.dropFirst().map { number($0, "start") } : []
+        let cuts = preview && !tiled ? clips.dropFirst().map { number($0, "start") } : []
         var frames = [String]()
         while !streams.isEmpty {
             guard !token.isCancelled, writer.status == .writing, reader.status != .failed else { throw invalid }

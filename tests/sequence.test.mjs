@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { sequencePlan, sequenceCache } from '../src/sequence.js';
+import { sequencePlan, sequenceCache, previewPlans } from '../src/sequence.js';
 import { exportPlan } from '../src/exportPlan.js';
 
 function project() {
@@ -20,6 +20,48 @@ function withMusic() {
   p.clips.push({ mediaId: 'song', track: 3, start: 0.5, in: 8, out: 188, speed: 1, volume: 0.6 });
   return p;
 }
+
+function withModel(start = 180.5) {
+  const p = withMusic();
+  Object.assign(p.media[0], { height: 2160, duration: 30 });
+  p.media.push({ id: 'bg', type: 'image', gen: true });
+  p.tracks.unshift({ id: 5 }, { id: 4 });
+  const a = { ...p.clips[0], id: 'a', frame: { w: 0.5 }, start, track: 4, in: 0, out: 8 };
+  p.clips.push({ ...a, id: 'bg', frame: null, track: 1, mediaId: 'bg', volume: 0 },
+    a, { ...a, id: 'b', track: 5, start: start + 2, out: 3, speed: 0.5, volume: 0 });
+  return p;
+}
+
+test('Un modèle décalé après le MP3 conserve le cache des rushs et leurs transitions', () => {
+  const p = withModel();
+  const [base, model] = previewPlans(p, 360, 640);
+  assert.equal(base.key, plan(withMusic()).key);
+  assert.equal(model.start, 180.5);
+  assert.equal(model.end, 188.5);
+  assert.deepEqual(model.request.video.map(c => [c.tile, c.start, c.speed]), [[0, 0, 1], [1, 2, 0.5]]);
+  assert.deepEqual(model.visual.map(c => c.id), ['bg', 'a', 'b']);
+  assert.equal(model.request.audio.length, 1);
+  assert.equal(model.tiles.get('b').x, 448);
+  p.clips.at(-1).x = 0.2;
+  assert.equal(previewPlans(p, 360, 640)[1].key, model.key);
+  p.clips.splice(-3);
+  const [restored, removed] = previewPlans(p, 360, 640);
+  assert.equal(restored.key, base.key);
+  assert.equal(removed, null);
+});
+
+test('La musique à cheval sur le modèle garde sa position et aucune piste muette ne la double', () => {
+  const p = withModel(4);
+  const [base, model] = previewPlans(p, 360, 640);
+  assert.equal(base.end, 4);
+  const music = model.request.audio.find(c => c.file === 'music.mp3');
+  assert.deepEqual([music.start, music.from, music.to], [0, 11.5, 19.5]);
+  assert.equal(model.request.audio.length, 2);
+  p.clips.at(-1).removeBg = true;
+  const [stillReady, fallback] = previewPlans(p, 360, 640);
+  assert.equal(stillReady.key, base.key);
+  assert.equal(fallback, null);
+});
 
 test('Un MP3 plus long que les images reste mixé au lecteur continu sans raccourcir la piste', () => {
   const p = withMusic(), before = structuredClone(p);

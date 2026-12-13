@@ -1,5 +1,61 @@
 import { exportPlan } from './exportPlan.js';
 
+const endOf = c => c.start + (c.out - c.in) / c.speed;
+function previewFile(m) {
+  const small = m.proxyState === 'done' && Math.max(m.width, m.height) <= 1280;
+  return m.previewUrl && m.proxyFile ? m.proxyFile : small ? m.file : null;
+}
+
+// Conserver la séquence déjà prête quand un modèle est ajouté après elle,
+// même si le MP3 a repoussé le modèle bien après la dernière image.
+export function previewPlans(state, width, height) {
+  const { media, clips, tracks } = state;
+  const sources = new Map(media.map(m => [m.id, m]));
+  const sound = c => c.audioOnly || sources.get(c.mediaId)?.type === 'audio';
+  const slots = clips.filter(c => !sound(c) && c.frame && sources.get(c.mediaId)?.type === 'video');
+  if (!slots.length) return [sequencePlan(state, width, height), null];
+  const start = Math.min(...slots.map(c => c.start));
+  const end = Math.max(...slots.map(endOf));
+  const before = clips.filter(c => !sound(c) && c.start < start && endOf(c) <= start && !c.frame);
+  const boundary = Math.max(0, ...before.filter(c => sources.get(c.mediaId)?.type === 'video').map(endOf));
+  const prefix = clips.filter(c => sound(c) || c.start < boundary);
+  const first = sequencePlan({ ...state, clips: prefix }, width, height);
+  const layers = clips.filter(c => c.start < end && endOf(c) > start);
+  if (slots.length > 4 || end - start > 30 || start < (first?.end || 0) ||
+      layers.some(c => !sound(c) && ((c.trans && c.trans.type !== 'none') || c.stab || c.removeBg ||
+      (c.text == null && !slots.includes(c) && sources.get(c.mediaId)?.type !== 'image')))) return [first, null];
+
+  // Chaque source occupe une zone fixe du même flux. Le canvas recadre les
+  // zones au dernier moment avec les animations et décors du projet.
+  const video = [], audio = [];
+  for (const c of [...layers].sort((a,b) => a.start - b.start)) {
+    const m = sources.get(c.mediaId);
+    if (c.text != null || m?.type === 'image') continue;
+    const file = m?.type === 'video' ? previewFile(m) : m?.file;
+    if (sound(c) && !c.volume) continue;
+    if (!m?.native || !file || m.missing || !(c.speed > 0) || c.out > m.duration + 0.001) return [first, null];
+    const from = c.in + Math.max(0, start - c.start) * c.speed;
+    const to = Math.min(c.out, c.in + (end - c.start) * c.speed);
+    const part = { file, from, to, start: Math.max(0, c.start - start), speed: c.speed };
+    if (!sound(c)) {
+      if (!(m.width && m.height)) return [first, null];
+      video.push({ ...part, tile: slots.indexOf(c) });
+    }
+    if (c.volume > 0 && m.hasAudio !== false) {
+      if (c.fadeIn || c.fadeOut || c.enhance || c.denoise || c.isolate || c.volume > 1) return [first, null];
+      audio.push({ ...part, volume: c.volume });
+    }
+  }
+  const side = slots.length <= 2 ? 448 : 352;
+  const request = { preview: true, tiled: true, video, audio, width: side * Math.min(2, slots.length),
+    height: side * Math.ceil(slots.length / 2), fps: 30, bitrate: 3000000, background: '#000000' };
+  const order = c => tracks.findIndex(t => t.id === c.track);
+  const visual = layers.filter(c => !sound(c)).sort((a,b) => order(b) - order(a) || a.start - b.start);
+  const tiles = new Map(slots.map((c,i) => [c.id, { x: i % 2 * side, y: Math.floor(i / 2) * side,
+    side, width: sources.get(c.mediaId).width, height: sources.get(c.mediaId).height }]));
+  return [first, { request, key: JSON.stringify(request), start, end, tiles, visual }];
+}
+
 // Le fichier continu contient des coupes franches. L'effet et les titres
 // restent modifiables pendant la lecture sans invalider ce fichier.
 export function sequencePlan({ clips, tracks, media, background }, width, height) {
@@ -32,9 +88,7 @@ export function sequencePlan({ clips, tracks, media, background }, width, height
     clips: parts,
     media: media.map(m => {
       if (m.type !== 'video') return m;
-      const small = m.proxyState === 'done' && Math.max(m.width, m.height) <= 1280;
-      const file = m.previewUrl && m.proxyFile ? m.proxyFile : small ? m.file : null;
-      return { ...m, file };
+      return { ...m, file: previewFile(m) };
     }),
   });
   if (!plan || plan.mix) return null;

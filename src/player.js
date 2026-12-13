@@ -2,7 +2,7 @@
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame } from './native.js';
 import { scrubQueue } from './scrub.js';
-import { sequencePlan, sequenceCache } from './sequence.js';
+import { previewPlans, sequenceCache } from './sequence.js';
 import { cleanStatus } from './audiomix.js';
 import { drawText } from './text.js';
 import { personMask, loadSegmenter } from './vision.js';
@@ -25,7 +25,7 @@ let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), da
 let exporting = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
 export const setExporting = (v) => {
-  if (v) { stopSequence(); cache.clear(); }
+  if (v) { stopSequence(); cache.clear(); modelCache.clear(); }
   if (!v && exporting) releaseLayers();
   exporting = v;
   // l'export lit les originaux, l'aperçu les copies de travail : on recrée les lecteurs
@@ -714,10 +714,17 @@ function snapshot(e) {
 const frameSrc = (e) => (e.kind === 'video' && e.el.readyState < 2 && e.snapOk ? e.snap : e.el);
 
 function mediaSize(e) {
+  if (e.tile) return [e.tile.width, e.tile.height];
   const el = e.el;
   if (e.kind === 'video') return el.readyState >= 2 ? [el.videoWidth, el.videoHeight] : e.snapOk ? [el.videoWidth || e.snap.width, el.videoHeight || e.snap.height] : null;
   if (e.kind === 'image') return el.complete && el.naturalWidth ? [el.naturalWidth, el.naturalHeight] : null;
   return null;
+}
+
+function paintSource(ctx, e, x, y, w, h) {
+  const tile = e.tile;
+  if (tile) ctx.drawImage(e.el, tile.x, tile.y, tile.side, tile.side, x, y, w, h);
+  else ctx.drawImage(frameSrc(e), x, y, w, h);
 }
 
 /** Dessine l'image d'un média (sans transformation d'animation : elle est déjà appliquée au contexte). */
@@ -762,7 +769,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
     offCtx.clearRect(0, 0, ow, oh);
     offCtx.filter = cssFilter({ ...col, blur: 0 }, 0, S);
-    offCtx.drawImage(frameSrc(e), 0, 0, ow, oh);
+    paintSource(offCtx, e, 0, 0, ow, oh);
     offCtx.filter = 'none';
     if (needsPixels(c)) postProcess(offCtx, ow, oh, c, state.time);
     if (c.removeBg) {
@@ -780,7 +787,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.drawImage(off, x, y, dw, dh);
   } else {
     ctx2d.filter = cssFilter(col, blurExtra, S);
-    ctx2d.drawImage(frameSrc(e), x, y, dw, dh);
+    paintSource(ctx2d, e, x, y, dw, dh);
   }
   ctx2d.filter = 'none';
   if (fg) {
@@ -802,7 +809,7 @@ function drawBlurFill(c, e, alpha) {
   ctx2d.save();
   ctx2d.globalAlpha = alpha;
   ctx2d.filter = `blur(${Math.round(Math.min(W, H) * 0.035)}px) brightness(0.75)`;
-  ctx2d.drawImage(frameSrc(e), (W - dw) / 2, (H - dh) / 2, dw, dh);
+  paintSource(ctx2d, e, (W - dw) / 2, (H - dh) / 2, dw, dh);
   ctx2d.restore();
 }
 
@@ -818,7 +825,8 @@ function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
   const alpha = Math.max(0, Math.min(1, v.opacity * f.alpha));
   if (alpha <= 0.001) return null;
   const isText = c.text != null;
-  const e = isText ? null : getEl(c);
+  const tile = single?.entry.plan.tiles?.get(c.id);
+  const e = isText ? null : tile ? { kind: 'tile', tile, el: single.el } : getEl(c);
   frameT = t;
   if (e && !poster && !clipIn && !compositeAbove && directOK(c, e)) return placeDirect(c, e, v, f, alpha);
   compositeAbove = true;
@@ -960,7 +968,13 @@ function incomingFor(c, trackClips, t) {
   return null;
 }
 
-const cache = sequenceCache(makeSequence, () => showPrep(state.time), 350, () => !state.playing && !document.hidden);
+const makeCache = () => sequenceCache(makeSequence, () => showPrep(state.time), 350, () => !state.playing && !document.hidden);
+const cache = makeCache(), modelCache = makeCache();
+function entryAt(t) {
+  const model = modelCache.current;
+  if (model && t >= model.plan.start && t < model.plan.end) return model;
+  if (cache.current && t < cache.current.plan.end) return cache.current;
+}
 let single = null;
 
 function stopSequence() {
@@ -978,9 +992,12 @@ function stopSequence() {
 
 function prepareSequence() {
   if (!hasNativeImport || exporting || precise) return;
-  const plan = sequencePlan(state, ...canvasSize(state.aspect, 360));
+  const [base, model] = previewPlans(state, ...canvasSize(state.aspect, 360));
+  const plan = model && state.time >= model.start && state.time < model.end ? model : base;
   if (single && (single.entry.key !== plan?.key || state.time >= plan.end)) stopSequence();
-  return cache.update(plan);
+  cache.update(base);
+  modelCache.update(model);
+  return entryAt(state.time);
 }
 
 function fallback(run) {
@@ -1000,17 +1017,23 @@ function startSequence(entry) {
   el.disablePictureInPicture = true;
   el.muted = previewVol < 0.02;
   el.style.cssText = 'inset:0;width:100%;height:100%';
-  const run = single = { el, entry, movingAt: performance.now(), frame: -1 };
+  // Masquer la grille brute jusqu'à ce que le canvas recouvre le lecteur.
+  if (entry.plan.tiles) el.style.opacity = '0.01';
+  const offset = entry.plan.start || 0;
+  const run = single = { el, entry, offset, movingAt: performance.now(), frame: -1 };
   el.onerror = () => fallback(run);
   el.src = entry.file.url;
   videoLayer.appendChild(el);
   for (const id of [...els.keys()]) dispose(id);
   boxes = [];
-  if (state.time) {
-    el.currentTime = state.time;
+  if (entry.plan.tiles) {
+    for (const c of entry.plan.visual) if (c.text == null && !entry.plan.tiles.has(c.id)) getEl(c);
+  }
+  if (state.time > offset) {
+    el.currentTime = state.time - offset;
     // Certaines versions de WebKit ignorent la position avant les métadonnées.
     el.onloadedmetadata = () => {
-      if (single === run && Math.abs(el.currentTime - state.time) > 0.1) el.currentTime = state.time;
+      if (single === run && Math.abs(el.currentTime + offset - state.time) > 0.1) el.currentTime = state.time - offset;
     };
   }
   el.play().catch(() => fallback(run));
@@ -1019,8 +1042,18 @@ function startSequence(entry) {
 function drawSequence(run, W, H) {
   const { el, entry } = run;
   if (el.readyState < 2 || el.seeking) return;
-  const t = state.time, frame = Math.floor(t * 30);
+  const t = state.time, frame = Math.floor((t - run.offset) * 30);
   if (frame === run.frame && !poster && run.width === W && run.height === H) return;
+  if (entry.plan.tiles) {
+    ctx2d.fillStyle = state.background;
+    ctx2d.fillRect(0, 0, W, H);
+    if (el.style.opacity) el.style.opacity = '';
+    run.width = W;
+    run.height = H;
+    run.frame = poster ? -1 : frame;
+    for (const c of entry.plan.visual) if (isActive(c, t)) drawClip(c, t);
+    return;
+  }
   const { videos, titles } = entry.plan;
   const i = videos.findIndex(c => c.start > t);
   const inc = i > 0 && incomingFor(videos[i - 1], [videos[i]], t);
@@ -1069,6 +1102,7 @@ function showPrep(t) {
     if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
   }
   const text = m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
+    !state.playing && modelCache.current?.status === 'préparation' ? 'Optimisation du modèle…' :
     !state.playing && cache.current?.status === 'préparation' ? 'Optimisation de la lecture…' : '';
   if (text === prepText) return;
   prepText = text;
@@ -1157,6 +1191,7 @@ export function resetAll() {
   releaseLayers();
   if (state.playing) pause();
   cache.clear();
+  modelCache.clear();
   clearTimeout(idleWarmTimer);
   for (const id of [...els.keys()]) dispose(id);
 }
@@ -1167,7 +1202,7 @@ export function refreshPreview(shortSide) {
   if (exporting || precise) return;
   if (shortSide) {
     baseShort = shortSide;
-    applySize(lightPreview() ? Math.min(playShort, shortSide) : shortSide);
+    applySize(lightPreview() ? (single ? 360 : Math.min(playShort, shortSide)) : shortSide);
   }
   refresh();
 }
@@ -1223,7 +1258,8 @@ export function debugState() {
       sound: e.kind === 'image' ? '-' : e.gain ? `web ${e.gain.gain.value.toFixed(2)}` : el.muted ? 'coupé' : 'direct',
     });
   }
-  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode: single ? 'continu' : DIRECT ? 'direct' : 'canvas', sequence: cache.current?.status, players: single ? 1 : els.size, els: list };
+  const mode = single ? (single.entry.plan.tiles ? 'modèle' : 'continu') : DIRECT ? 'direct' : 'canvas';
+  return { playing: state.playing, fps: Math.round(loopFps), canvas: `${canvas.width}x${canvas.height}`, time: +state.time.toFixed(2), audio: DIRECT_AUDIO ? 'direct' : audioCtx ? audioCtx.state : 'off', mode, sequence: entryAt(state.time)?.status, players: single ? 1 : els.size, els: list };
 }
 
 /** Vrai si un média qui vient de devenir actif n'a pas encore réellement démarré (on retient l'horloge). */
@@ -1257,7 +1293,7 @@ function loop() {
   const end = projectDuration();
   const now = performance.now();
   if (single && now - single.movingAt > 1500 && !single.el.ended &&
-      (single.el.seeking || single.el.readyState < 2 || single.el.currentTime <= state.time)) fallback(single);
+      (single.el.seeking || single.el.readyState < 2 || single.el.currentTime + single.offset <= state.time)) fallback(single);
   if (!single && !precise && !exporting && waitingForMedia(now)) {
     // l'image reste sur le début du clip au lieu de laisser filer le temps sur une image figée
     playStartT = state.time;
@@ -1270,13 +1306,14 @@ function loop() {
   if (lastLoopAt) loopFps = loopFps ? loopFps * 0.9 + (1000 / Math.max(1, now - lastLoopAt)) * 0.1 : 1000 / Math.max(1, now - lastLoopAt);
   lastLoopAt = now;
   if (single) {
-    const { el, entry } = single;
-    if (el.ended || (!el.seeking && el.currentTime >= entry.plan.end)) {
+    const { el, entry, offset } = single;
+    const position = el.currentTime + offset;
+    if (el.ended || (!el.seeking && position >= entry.plan.end)) {
       // Si la musique dépasse le dernier plan, continuer à sa position réelle.
       state.time = entry.plan.end;
       if (state.time < end) stopSequence();
-    } else if (!el.seeking && el.readyState >= 2 && el.currentTime > state.time) {
-      state.time = el.currentTime;
+    } else if (!el.seeking && el.readyState >= 2 && position > state.time) {
+      state.time = position;
       single.movingAt = now;
     }
   } else advanceClock(now);
@@ -1285,6 +1322,10 @@ function loop() {
     pause();
     tickListeners.forEach((fn) => fn(true));
     return;
+  }
+  if (!single && modelCache.current?.file && entryAt(state.time) === modelCache.current) {
+    startSequence(modelCache.current);
+    if (single) applySize(360);
   }
   if (!single) {
     sync();
@@ -1368,7 +1409,7 @@ export function seek(t) {
     if (single) {
       single.movingAt = performance.now();
       single.frame = -1;
-      single.el.currentTime = state.time;
+      single.el.currentTime = state.time - single.offset;
     } else if (entry?.file && state.time < entry.plan.end) {
       startSequence(entry);
       if (single) applySize(360);

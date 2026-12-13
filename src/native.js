@@ -91,7 +91,7 @@ export async function makeSequence(plan, signal) {
   const release = () => MediaImport.remove({ paths: [decodeURIComponent(new URL(uri).pathname)] }).catch(() => {});
   try {
     signal.throwIfAborted();
-    if (frames.length !== plan.video.length - 1) throw Error('Raccord incomplet');
+    if (frames.length !== (plan.tiled ? 0 : plan.video.length - 1)) throw Error('Raccord incomplet');
     const images = await Promise.all(frames.map(async src => {
       const img = new Image();
       img.src = src;
