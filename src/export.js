@@ -2,6 +2,7 @@
 // Rendu complet WebCodecs pour les effets restants, puis MediaRecorder en dernier recours.
 import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio, encodeNative, saveMovie } from './native.js';
 import { exportPlan } from './exportPlan.js';
+import { projectFonts } from './fontLibrary.js';
 import { compositionPlan, compositionPayload, copyCandidate } from './movieComposition.js';
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { state, projectDuration } from './state.js';
@@ -243,6 +244,8 @@ async function startExport() {
   const [width, height] = player.canvasSize(state.aspect, opt.res);
   const { fps } = opt, bitrate = opt.rate * 1e6;
   try {
+    await projectFonts(state.clips);
+    controller.signal.throwIfAborted();
     const plan = hasNativeImport && (exportPlan(state) || compositionPlan(state, width, height, fps));
     let result, mix, size;
     if (plan) {

@@ -1,0 +1,26 @@
+.font-trigger { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:6px 12px; border-radius:11px; background:var(--g850); gap:8px; min-width:0; }
+.font-trigger span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:17px; }
+.font-trigger::after { content:'⌄'; font-size:18px; color:var(--muted); }
+.font-browser { width:min(660px,94vw); height:min(710px,82dvh); padding:16px; border:1px solid var(--g600); border-radius:24px; color:var(--text); background:var(--g850); box-shadow:0 24px 70px #0007; overflow:hidden; }
+.font-browser[open] { display:flex; flex-direction:column; gap:12px; }
+.font-browser::backdrop { background:#080812aa; }
+.font-browser header,.font-browser h2,.font-tools,.font-option { display:flex; align-items:center; gap:10px; }
+.font-browser header { justify-content:space-between; }
+.font-browser h2 { font:800 22px var(--display); margin:0; }
+.font-browser h2 small { background:var(--g700); padding:4px 8px; font:600 12px var(--ui); border-radius:14px; color:var(--muted); }
+.font-browser header button { font-size:23px; border-radius:50%; width:36px; min-height:36px; background:var(--g700); }
+.font-tools :is(input,select) { background:var(--g800); height:43px; border-radius:12px; border:1px solid var(--g600); padding:0 11px; min-width:0; }
+.font-tools input { flex:1; font-size:16px; }
+.font-tools input::placeholder { font-size:13px; }
+.font-tools select { width:38%; max-width:192px; font-size:13px; }
+.font-results { display:grid; overflow:auto; overscroll-behavior:contain; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:8px; align-content:start; padding:2px; }
+.font-results p { grid-column:1/-1; text-align:center; color:var(--muted); }
+.font-option { min-width:0; border-radius:14px; border:1px solid var(--line); background:var(--g800); gap:0; }
+.font-option.chosen { border-color:var(--beam); background:#ffd54a0d; }
+.font-pick { min-width:0; flex:1; display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:3px; padding:10px 0 10px 13px; min-height:80px; text-align:left; }
+.font-pick small { color:var(--muted); font:500 12px var(--ui); }
+.font-pick span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; line-height:1.55!important; }
+.font-star { font-size:22px; color:var(--muted); min-width:44px; height:48px; }
+.font-star[aria-pressed=true],.chosen .font-pick small { color:var(--beam); }
+body.kb-open .font-browser { max-height:calc(100dvh - var(--kb) - 46px); margin-top:max(12px,env(safe-area-inset-top)); }
+@media(prefers-reduced-motion:no-preference){.font-browser[open]{animation:panel-in .2s ease-out;}}

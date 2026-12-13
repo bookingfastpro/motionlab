@@ -5,13 +5,14 @@ import { elementOf, cropAvatar } from './elements.js';
 import { editorialOf, motions } from './editorial.js';
 import { accentOf } from './accents.js';
 import { widgetOf } from './widgets.js';
+import { chooseFont } from './fontPicker.js';
 import { settingsHtml } from './projectsettings.js';
 import {
   state, emit, checkpoint, selectedClip, clipType, clipLabel, clipEnd, clipDuration, setClipText, mediaOf, linkedClips, unlinkSelected,
   extractAudio, replaceWithRanges, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
 import { speechRanges, SILENCE_LEVELS, detectBeats } from './audio.js';
-import { FONTS, PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
+import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
   valueAt, setKeyed, toggleKey, keyAt, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
@@ -212,7 +213,7 @@ function elementControls(item) {
       ...(item.style.value!=null?[rng(labels[3]||'Niveau',st('value'),0,100,1,{unit:'%',reset:item.style.value})]:[]),
       card('Style et animation'),
       colr('Couleur',st('color')),
-      sel('Police',st('font'),FONTS.map(f=>[f,f])),
+      {type:'font',field:'font',label:'Police'},
       rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
     ];
   }
@@ -230,8 +231,8 @@ function elementControls(item) {
       sw('Afficher le numéro',st('showNumber'))
     ]),
     card('Typographie et couleurs'),
-    sel('Police',st('font'),FONTS.map(f=>[f,f])),
-    sel(item.agenda?'Horaires':'Deuxième ligne',st('detailFont'),FONTS.map(f=>[f,f])),
+    {type:'font',field:'font',label:'Police'},
+    {type:'font',field:'detailFont',label:item.agenda?'Horaires':'Deuxième ligne'},
     sw('Majuscules',st('uppercase')),
     colr('Texte',st('ink')),colr('Accent',st('color')),colr('Fond',st('panel')),
     rng('Opacité du fond',st('panelAlpha'),0,1,.01,{unit:'%',k:100,reset:item.style.panelAlpha}),
@@ -260,7 +261,7 @@ const TEXT = [
   { type: 'textarea' },
   { type: 'templateStrip' },
   card('Police'),
-  sel('Police', st('font'), FONTS.map((f) => [f, f])),
+  {type:'font',field:'font',label:'Police'},
   rng('Taille', st('size'), 20, 260, 1, {}),
   { type: 'textToggles' },
   seg('Alignement', st('align'), [['left', icon('al-left')], ['center', icon('al-center')], ['right', icon('al-right')]]),
@@ -352,6 +353,11 @@ function controlHtml(ctl, i, c, type) {
       const v = ctl.get(c);
       return `<div class="ctl" data-i="${i}"><div class="ctl-label">${ctl.label}</div><div class="seg">${ctl.options
         .map(([val, lab]) => `<button data-v="${val}" class="${String(val) === String(v) ? 'on' : ''}" title="${typeof lab === 'string' && !lab.startsWith('<') ? esc(lab) : val}">${lab}</button>`).join('')}</div></div>`;
+    }
+    case 'font': {
+      const family=c.style[ctl.field];
+      return `<div class="ctl" data-i="${i}"><div class="ctl-label">${ctl.label}</div>
+        <button class="font-trigger" aria-haspopup="dialog" aria-label="${ctl.label} · ${esc(family)}"><span>${esc(family)}</span></button></div>`;
     }
     case 'select': {
       const v = ctl.get(c);
@@ -647,6 +653,19 @@ export function renderProps() {
           hoverAnimate(cv, (ctx, t) => prev(ctx, b.dataset.v, t, cv.width, cv.height));
         });
       }
+    } else if (ctl.type === 'font') {
+      const button=el.querySelector('button');
+      const current=c.style[ctl.field];
+      button.querySelector('span').style.fontFamily='"'+current+'",sans-serif';
+      button.onclick=()=>{
+        player.pause();
+        chooseFont(c,ctl.field,current,family=>{
+          if(!state.clips.includes(c))return;
+          checkpoint();
+          c.style[ctl.field]=family;
+          emit('props');
+        });
+      };
     } else if (ctl.type === 'select') {
       const s = el.querySelector('select');
       s.onchange = () => { begin(); ctl.set(c, s.value); end(); };

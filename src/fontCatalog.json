@@ -1,0 +1,1713 @@
+[
+  {
+    "slug": "montserrat",
+    "family": "Montserrat",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "400-italic.woff2",
+      "500-normal.woff2",
+      "500-italic.woff2",
+      "600-normal.woff2",
+      "600-italic.woff2",
+      "700-normal.woff2",
+      "700-italic.woff2",
+      "800-normal.woff2",
+      "800-italic.woff2"
+    ]
+  },
+  {
+    "slug": "poppins",
+    "family": "Poppins",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "400-italic.woff2",
+      "500-normal.woff2",
+      "500-italic.woff2",
+      "600-normal.woff2",
+      "600-italic.woff2",
+      "700-normal.woff2",
+      "700-italic.woff2",
+      "800-normal.woff2",
+      "800-italic.woff2"
+    ]
+  },
+  {
+    "slug": "onest",
+    "family": "Onest",
+    "category": "Modernes",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "500-normal.woff2",
+      "600-normal.woff2",
+      "700-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "space-grotesk",
+    "family": "Space Grotesk",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "500-normal.woff2",
+      "600-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "syne",
+    "family": "Syne",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "unbounded",
+    "family": "Unbounded",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bricolage-grotesque",
+    "family": "Bricolage Grotesque",
+    "category": "Modernes",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "500-normal.woff2",
+      "600-normal.woff2",
+      "700-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "inter",
+    "family": "Inter",
+    "category": "Modernes",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "manrope",
+    "family": "Manrope",
+    "category": "Modernes",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "dm-sans",
+    "family": "DM Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "outfit",
+    "family": "Outfit",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "urbanist",
+    "family": "Urbanist",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "figtree",
+    "family": "Figtree",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "plus-jakarta-sans",
+    "family": "Plus Jakarta Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "sora",
+    "family": "Sora",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "epilogue",
+    "family": "Epilogue",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "work-sans",
+    "family": "Work Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "mulish",
+    "family": "Mulish",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "exo-2",
+    "family": "Exo 2",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "league-spartan",
+    "family": "League Spartan",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "red-hat-display",
+    "family": "Red Hat Display",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rubik",
+    "family": "Rubik",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lexend",
+    "family": "Lexend",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "albert-sans",
+    "family": "Albert Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "archivo",
+    "family": "Archivo",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "public-sans",
+    "family": "Public Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "readex-pro",
+    "family": "Readex Pro",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "instrument-sans",
+    "family": "Instrument Sans",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "commissioner",
+    "family": "Commissioner",
+    "category": "Modernes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lato",
+    "family": "Lato",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "open-sans",
+    "family": "Open Sans",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "roboto",
+    "family": "Roboto",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "nunito",
+    "family": "Nunito",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "nunito-sans",
+    "family": "Nunito Sans",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "raleway",
+    "family": "Raleway",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "karla",
+    "family": "Karla",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "assistant",
+    "family": "Assistant",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "barlow",
+    "family": "Barlow",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "hind",
+    "family": "Hind",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "cabin",
+    "family": "Cabin",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "oxygen",
+    "family": "Oxygen",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "libre-franklin",
+    "family": "Libre Franklin",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "source-sans-3",
+    "family": "Source Sans 3",
+    "category": "Classiques",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "noto-sans",
+    "family": "Noto Sans",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "fira-sans",
+    "family": "Fira Sans",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "josefin-sans",
+    "family": "Josefin Sans",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "titillium-web",
+    "family": "Titillium Web",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "ubuntu",
+    "family": "Ubuntu",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "asap",
+    "family": "Asap",
+    "category": "Classiques",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "archivo-black",
+    "family": "Archivo Black",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "oswald",
+    "family": "Oswald",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "500-normal.woff2",
+      "600-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "anton",
+    "family": "Anton",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bebas-neue",
+    "family": "Bebas Neue",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bowlby-one",
+    "family": "Bowlby One",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bungee",
+    "family": "Bungee",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bangers",
+    "family": "Bangers",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "righteous",
+    "family": "Righteous",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "monoton",
+    "family": "Monoton",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "fjalla-one",
+    "family": "Fjalla One",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "passion-one",
+    "family": "Passion One",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lilita-one",
+    "family": "Lilita One",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "alfa-slab-one",
+    "family": "Alfa Slab One",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "luckiest-guy",
+    "family": "Luckiest Guy",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "ultra",
+    "family": "Ultra",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "teko",
+    "family": "Teko",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "staatliches",
+    "family": "Staatliches",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "sigmar",
+    "family": "Sigmar",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "anton-sc",
+    "family": "Anton SC",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rock-salt",
+    "family": "Rock Salt",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "barlow-condensed",
+    "family": "Barlow Condensed",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "barlow-semi-condensed",
+    "family": "Barlow Semi Condensed",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "yanone-kaffeesatz",
+    "family": "Yanone Kaffeesatz",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "big-shoulders-display",
+    "family": "Big Shoulders Display",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "six-caps",
+    "family": "Six Caps",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "league-gothic",
+    "family": "League Gothic",
+    "category": "Affiches",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "playfair-display",
+    "family": "Playfair Display",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "400-italic.woff2",
+      "500-normal.woff2",
+      "500-italic.woff2",
+      "600-normal.woff2",
+      "600-italic.woff2",
+      "700-normal.woff2",
+      "700-italic.woff2",
+      "800-normal.woff2",
+      "800-italic.woff2"
+    ]
+  },
+  {
+    "slug": "dm-serif-display",
+    "family": "DM Serif Display",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "abril-fatface",
+    "family": "Abril Fatface",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "cinzel",
+    "family": "Cinzel",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bodoni-moda",
+    "family": "Bodoni Moda",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "cormorant-garamond",
+    "family": "Cormorant Garamond",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "libre-baskerville",
+    "family": "Libre Baskerville",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lora",
+    "family": "Lora",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "crimson-pro",
+    "family": "Crimson Pro",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "alegreya",
+    "family": "Alegreya",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "merriweather",
+    "family": "Merriweather",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "spectral",
+    "family": "Spectral",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "cardo",
+    "family": "Cardo",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "eb-garamond",
+    "family": "EB Garamond",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "fraunces",
+    "family": "Fraunces",
+    "category": "Élégantes",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "vollkorn",
+    "family": "Vollkorn",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "prata",
+    "family": "Prata",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "noto-serif",
+    "family": "Noto Serif",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bitter",
+    "family": "Bitter",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "pt-serif",
+    "family": "PT Serif",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rokkitt",
+    "family": "Rokkitt",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "young-serif",
+    "family": "Young Serif",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "yeseva-one",
+    "family": "Yeseva One",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "instrument-serif",
+    "family": "Instrument Serif",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "dm-serif-text",
+    "family": "DM Serif Text",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "libre-caslon-display",
+    "family": "Libre Caslon Display",
+    "category": "Élégantes",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "pacifico",
+    "family": "Pacifico",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "caveat",
+    "family": "Caveat",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "permanent-marker",
+    "family": "Permanent Marker",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "dancing-script",
+    "family": "Dancing Script",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "great-vibes",
+    "family": "Great Vibes",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "allura",
+    "family": "Allura",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "sacramento",
+    "family": "Sacramento",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "satisfy",
+    "family": "Satisfy",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "parisienne",
+    "family": "Parisienne",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "indie-flower",
+    "family": "Indie Flower",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "handlee",
+    "family": "Handlee",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "shadows-into-light",
+    "family": "Shadows Into Light",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "gloria-hallelujah",
+    "family": "Gloria Hallelujah",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "marck-script",
+    "family": "Marck Script",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "courgette",
+    "family": "Courgette",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "kaushan-script",
+    "family": "Kaushan Script",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "yellowtail",
+    "family": "Yellowtail",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "nothing-you-could-do",
+    "family": "Nothing You Could Do",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "architects-daughter",
+    "family": "Architects Daughter",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "cookie",
+    "family": "Cookie",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "homemade-apple",
+    "family": "Homemade Apple",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "amatic-sc",
+    "family": "Amatic SC",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lobster",
+    "family": "Lobster",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "lobster-two",
+    "family": "Lobster Two",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "playball",
+    "family": "Playball",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "tangerine",
+    "family": "Tangerine",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "patrick-hand",
+    "family": "Patrick Hand",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "just-another-hand",
+    "family": "Just Another Hand",
+    "category": "Manuscrites",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "shrikhand",
+    "family": "Shrikhand",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "fredoka",
+    "family": "Fredoka",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "500-normal.woff2",
+      "600-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "baloo-2",
+    "family": "Baloo 2",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "chewy",
+    "family": "Chewy",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "comfortaa",
+    "family": "Comfortaa",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "modak",
+    "family": "Modak",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bagel-fat-one",
+    "family": "Bagel Fat One",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "caprasimo",
+    "family": "Caprasimo",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "baloo-bhai-2",
+    "family": "Baloo Bhai 2",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "kalam",
+    "family": "Kalam",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "boogaloo",
+    "family": "Boogaloo",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "atma",
+    "family": "Atma",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rammetto-one",
+    "family": "Rammetto One",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "special-elite",
+    "family": "Special Elite",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bungee-inline",
+    "family": "Bungee Inline",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "bungee-shade",
+    "family": "Bungee Shade",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rubik-mono-one",
+    "family": "Rubik Mono One",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "ranchers",
+    "family": "Ranchers",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "paytone-one",
+    "family": "Paytone One",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "museomoderno",
+    "family": "MuseoModerno",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "henny-penny",
+    "family": "Henny Penny",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "titan-one",
+    "family": "Titan One",
+    "category": "Créatives",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "orbitron",
+    "family": "Orbitron",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "press-start-2p",
+    "family": "Press Start 2P",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "space-mono",
+    "family": "Space Mono",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "vt323",
+    "family": "VT323",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "share-tech-mono",
+    "family": "Share Tech Mono",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "silkscreen",
+    "family": "Silkscreen",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "audiowide",
+    "family": "Audiowide",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "oxanium",
+    "family": "Oxanium",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "rajdhani",
+    "family": "Rajdhani",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "chakra-petch",
+    "family": "Chakra Petch",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "michroma",
+    "family": "Michroma",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "russo-one",
+    "family": "Russo One",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "electrolize",
+    "family": "Electrolize",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "black-ops-one",
+    "family": "Black Ops One",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "tourney",
+    "family": "Tourney",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "wallpoet",
+    "family": "Wallpoet",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "syncopate",
+    "family": "Syncopate",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "major-mono-display",
+    "family": "Major Mono Display",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2"
+    ]
+  },
+  {
+    "slug": "jetbrains-mono",
+    "family": "JetBrains Mono",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "ibm-plex-mono",
+    "family": "IBM Plex Mono",
+    "category": "Tech & rétro",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "roboto-mono",
+    "family": "Roboto Mono",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "fira-code",
+    "family": "Fira Code",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "700-normal.woff2"
+    ]
+  },
+  {
+    "slug": "inconsolata",
+    "family": "Inconsolata",
+    "category": "Tech & rétro",
+    "version": "5.3.1",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  },
+  {
+    "slug": "source-code-pro",
+    "family": "Source Code Pro",
+    "category": "Tech & rétro",
+    "version": "5.3.2",
+    "files": [
+      "400-normal.woff2",
+      "800-normal.woff2"
+    ]
+  }
+]

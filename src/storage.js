@@ -1,6 +1,7 @@
 // Sauvegarde des projets dans le navigateur (IndexedDB) : projets, modèles et fichiers médias.
 import { deliverFile, mediaFileUrl } from './native.js';
 import { avatar } from './elements.js';
+import { projectFonts } from './fontLibrary.js';
 import { toast } from './ui.js';
 import { state, newId, emit, resetHistory, setMediaHook, getHistory, setHistory } from './state.js';
 
@@ -126,6 +127,7 @@ export const setPlayerReset = (fn) => { resetPlayer = fn; };
 
 /** Charge les données d'un projet dans l'éditeur (médias recréés depuis le stockage). */
 async function applyData(data) {
+  const fontsReady=projectFonts(data.clips);
   for (const m of state.media) URL.revokeObjectURL(m.url);
   resetPlayer();
   thumbImgs.clear();
@@ -155,6 +157,7 @@ async function applyData(data) {
       for (const k of ['brightness', 'contrast', 'saturation', 'temperature', 'tint']) delete col[k];
     }
   }
+  await fontsReady;
   Object.assign(state, {
     aspect: data.aspect, background: data.background, tracks: data.tracks, clips: data.clips,
     media, pps: data.pps || 60, time: 0, playing: false, selectedId: null, soundSel: null,

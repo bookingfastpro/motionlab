@@ -7,13 +7,7 @@ import { accentOf, drawAccent } from './accents.js';
 import { widgetOf, drawWidget } from './widgets.js';
 const TEMPLATES = [...kineticTemplates, ...originals];
 
-export const FONTS = [
-  'Montserrat', 'Poppins', 'Onest', 'Space Grotesk', 'Syne', 'Unbounded', 'Archivo Black', 'Oswald',
-  'Anton', 'Bebas Neue', 'Bowlby One', 'Bungee', 'Bangers', 'Righteous', 'Monoton', 'Orbitron',
-  'Press Start 2P', 'Space Mono', 'Playfair Display', 'DM Serif Display', 'Abril Fatface', 'Cinzel',
-  'Shrikhand', 'Fredoka', 'Pacifico', 'Caveat', 'Permanent Marker',
-  'Arial', 'Georgia', 'Impact', 'Courier New',
-];
+export { FONTS } from './fontLibrary.js';
 
 export const DEFAULT_STYLE = {
   font: 'Montserrat',
@@ -94,9 +88,14 @@ export function preloadFonts(onReady) {
     wanted.add(fontOf(s, 40));
     if (s.sub) wanted.add(fontOf({ ...s, ...s.sub }, 40));
   }
-  for (const f of FONTS) { wanted.add(`400 40px "${f}"`); wanted.add(`800 40px "${f}"`); }
+  // Les autres familles restent sur disque tant qu'elles ne sont pas utilisées.
+  for (const f of ['Onest','Space Mono','Space Grotesk']) wanted.add(`800 40px "${f}"`);
   Promise.allSettled([...wanted].map((f) => document.fonts.load(f))).then(onReady);
-  document.fonts.addEventListener?.('loadingdone', onReady);
+  let timer;
+  document.fonts.addEventListener?.('loadingdone', ()=>{
+    clearTimeout(timer);
+    if(!document.querySelector('.font-browser[open]'))timer=setTimeout(onReady,70);
+  });
 }
 
 // ---------- outils ----------
