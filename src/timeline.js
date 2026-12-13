@@ -123,21 +123,25 @@ export function render() {
 
   // libellés
   const mainV = mainVideoTrack();
-  const showSound = videoSoundClips(mainV).length > 0;
   const visible = timelineRows();
-  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + visible.map(({ track: t, clips }) => {
+  // Chaque rangée vidéo porte ses propres ondes, y compris après un changement de piste.
+  for (const row of visible) {
+    row.sounds = row.track.kind === 'video'
+      ? row.clips.filter(c => !c.linkId && clipType(c) === 'video') : [];
+  }
+  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + visible.map(({ track: t, clips, sounds }) => {
     const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1 &&
       !state.clips.some(c => c.track === t.id && c.linkId);
     const empty = !clips.length ? ' empty' : '';
     const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
-    return label + (showSound && t.id === mainV?.id ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
+    return label + (sounds.length ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
   }).join('');
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
   // pistes + clips
   const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
   const hideJoins = selected && (selected.linkId || ['video', 'image'].includes(clipType(selected)));
-  const rows = visible.map(({ track: t, clips: blocks }) => {
+  const rows = visible.map(({ track: t, clips: blocks, sounds }) => {
     const clips = blocks.map((c) => {
       const type = clipType(c);
       const m = mediaOf(c);
@@ -186,7 +190,7 @@ export function render() {
       add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ouvrir les médias" aria-label="Ouvrir les médias pour ajouter un rush en fin de piste"><svg><use href="#i-plus"/></svg></button>`;
     }
     const row = `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
-    return row + (showSound && t.id === mainV?.id ? videoSoundRow(mainV, pps) : '');
+    return row + (sounds.length ? videoSoundRow(sounds, pps) : '');
   }).join('');
 
   contentEl.style.width = width + 2 * pad + 'px';
@@ -227,19 +231,12 @@ function applyWave(media, wave) {
   }
 }
 
-/** Clips de la piste vidéo principale qui ont un son à montrer. */
-function videoSoundClips(track) {
-  if (!track) return [];
-  return state.clips.filter((c) => c.track === track.id && !c.linkId && clipType(c) === 'video' && !c.audioOnly);
-}
-
 /**
  * Ligne « son des vidéos » : l'onde sonore de chaque vidéo, juste sous elle, pour voir le son.
  * Elle suit la vidéo (déplacer, couper, raccourcir la vidéo agit aussi sur son son). Toucher = réglages du son.
  */
-function videoSoundRow(track, pps) {
-  const linkId = state.clips.find(c => c.id === state.selectedId)?.linkId;
-  const blocks = videoSoundClips(track).map((c) => {
+function videoSoundRow(sounds, pps) {
+  const blocks = sounds.map((c) => {
     const m = mediaOf(c);
     const w = c.frame && !c.volume ? { url: null } : m && waveform(m, applyWave);
     const k = pps / c.speed; // pixels par seconde de média
@@ -249,7 +246,7 @@ function videoSoundRow(track, pps) {
     if (w && w.url) bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 80%;background-position:${-c.in * k}px 50%;background-repeat:no-repeat`;
     else if (w && !w.url) cls = ' silent';   // la vidéo n'a pas de son
     else cls = ' loading';                    // onde en cours de calcul
-    const sel = (linkId && linkId === c.linkId) || (c.id === state.selectedId && state.soundSel === c.id) ? ' selected' : '';
+    const sel = c.id === state.selectedId && state.soundSel === c.id ? ' selected' : '';
     return `<div class="vwave${cls}${muted ? ' muted' : ''}${sel}" data-clip="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}" title="Son de « ${escapeHtml(clipLabel(c))} »">${muted ? '<span>muet</span>' : cls === ' silent' ? '<span>pas de son</span>' : ''}</div>`;
   }).join('');
   return `<div class="track-row vsound" aria-label="Son des vidéos">${blocks}</div>`;
