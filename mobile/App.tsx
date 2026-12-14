@@ -16,7 +16,7 @@ import {Asset} from 'expo-asset'
 import {sounds,fonts} from './generated/library'
 import {Timeline,Button,gold,clock} from './timeline'
 import {s,projects,load,save,readArchive,archive,activate,Project,importAsset,root,engine} from './projects'
-import {formats,aspect,buildPlan,transitions,parseCaptions} from './model.mjs'
+import {formats,aspect,buildPlan,transitionOptions,parseCaptions} from './model.mjs'
 import * as edit from '../src/state.js'
 import {MASKS,BLENDS,toggleKey,setKeyed} from '../src/effects.js'
 import {adjacentBlock} from '../src/cut.js'
@@ -26,7 +26,7 @@ import {musicIndex} from '../src/music.js'
 const Monitor=requireNativeViewManager<any>('MotionEngine')
 const ios=Platform.OS==='ios'
 const songs=musicIndex(require('../src/freepd.json'))
-const labels=['Fondu','Gauche','Droite','Haut','Bas','Blanc','Noir','Balayage','Zoom','Flou','Cercle']
+const transitions=transitionOptions(Platform.OS)
 const fail=(e:any)=>Alert.alert('MotionLab',e?.message||String(e))
 export default function App(){
   return <SafeAreaProvider><StatusBar barStyle="light-content"/><SafeAreaView style={css.screen}><Studio/></SafeAreaView></SafeAreaProvider>
@@ -265,7 +265,7 @@ function Studio(){
       <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Button label="←" access="Outils" run={()=>select(null)}/>
-          {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<Button label="Délier" run={()=>commit(edit.unlinkSelected)}/>:<>
+          {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{adjacentBlock(s,c)&&<Button label="Transition" run={()=>show('Transition')}/>}<Button label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {kind==='text'&&<Button label="Modifier" run={()=>show('Modifier le texte',c.text)}/>}
             {['image','video'].includes(kind)&&<><Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
             {kind==='text'&&<Button label="Style" run={()=>show('Style')}/>}
@@ -384,11 +384,12 @@ function Studio(){
               s.time=c.start
             },true),String(c.speed))}
             {panel==='Échelle'&&choices(['50 %','75 %','100 %','125 %','150 %','200 %'],v=>commit(()=>{setKeyed(c,'scale',parseInt(v)/100,s.time)},true),c.scale*100+' %')}
-            {panel==='Transition'&&choices(['Aucune',...labels.filter((_,idx)=>ios||idx<5||idx===8)],(v)=>{
-              const i=labels.indexOf(v)+1
-              commit(()=>{c.trans=i?{type:transitions[i-1],dur:.5}:null},true)
-              transport(Math.max(0,c.start-.7),true)
-            },labels[transitions.indexOf(c.trans?.type)]||'Aucune')}
+            {panel==='Transition'&&transitions.map(({type,label,dur})=>
+              <Button key={type} label={label} active={(c.trans?.type||'none')===type} run={()=>{
+                commit(()=>{c.trans=type==='none'?null:{type,dur}},true)
+                const start=adjacentBlock(s,c)?.block.start??c.start
+                transport(Math.max(0,start-dur-.25),true)
+              }}/>)}
             {panel==='Exporter'&&project&&<>
               <Button label="Projet .motionlab" run={()=>run('Création de la copie',async()=>shareAsync(await archive(project)))}/>
               {!warnings&&plan?.raw&&[720,1080].map(short=><Button primary key={short} label={'MP4 · '+short+'p'} run={()=>run('Export natif en cours…',async()=>{

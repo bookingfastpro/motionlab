@@ -6,14 +6,22 @@ npm ci
 npm run typecheck
 npm test
 case "$1" in
-  ios)
+  ios|testflight)
     npx expo prebuild --platform ios --no-install
     (cd ios && pod install)
+    if ! grep -q 'MotionEngineModule' ios/Pods/Target\ Support\ Files/Pods-*/ExpoModulesProvider.swift; then
+      echo 'Le moteur MotionEngine est absent des modules Expo enregistrés.'
+      exit 1
+    fi
+    if [[ "$1" == testflight ]]; then exit 0; fi
     workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
     scheme=$(basename "$workspace" .xcworkspace)
-    xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+    xcodebuild -quiet -workspace "$workspace" -scheme "$scheme" -configuration Release \
       -destination 'generic/platform=iOS Simulator' -derivedDataPath dist/xcode \
       CODE_SIGNING_ALLOWED=NO build
+    if [[ "${MOTIONLAB_SMOKE:-}" == 1 ]]; then
+      bash smoke-ios.sh
+    fi
     ;;
   android)
     npx expo prebuild --platform android --no-install

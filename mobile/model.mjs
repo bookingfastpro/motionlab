@@ -2,6 +2,8 @@ import {modelPose} from '../src/modelpreview.js'
 import {lookOf,animFx,BLENDS,MASKS} from '../src/effects.js'
 import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
+import {iosTransitions} from '../src/movieComposition.js'
+import {TRANS} from '../src/transitions.js'
 import {state,checkpoint,montageStart,createTrack,newId,mainVideoTrackId} from '../src/state.js'
 
 // Coordonnées normalisées des cadres, de gauche à droite puis de haut en bas.
@@ -32,7 +34,12 @@ export function assemble(name,media){
 }
 
 export const formats=['9:16','16:9','1:1','4:5','4:3','3:4','21:9']
-export const transitions=['fade','slideLeft','slideRight','slideUp','slideDown','white','black','wipe','zoom','blur','circle']
+export const transitions=iosTransitions
+const androidTransitions=['fade','slideLeft','slideRight','slideUp','slideDown','zoom']
+const supported=platform=>platform==='ios'?transitions:androidTransitions
+export function transitionOptions(platform){
+  return ['none',...supported(platform)].map(type=>({type,label:TRANS[type].name,dur:TRANS[type].dur||0}))
+}
 export function validate({data,files},remaining){
   const valid=(ok)=>{ if(!ok) throw Error('Projet incomplet ou invalide') }
   valid(data && Array.isArray(data.media)&&Array.isArray(data.clips)&&Array.isArray(data.tracks)&&Array.isArray(files))
@@ -88,7 +95,7 @@ export function buildPlan(s,platform,short=720){
       item.transition=c.trans.type
       item.overlap=Math.min(c.start-prev.start,duration,c.trans.dur)
     }
-    if(item.transition&&(!transitions.includes(item.transition)||platform==='android'&&!['fade','slideLeft','slideRight','slideUp','slideDown','zoom'].includes(item.transition)))warnings.add('transition')
+    if(item.transition&&!supported(platform).includes(item.transition))warnings.add('transition')
     const look=lookOf(c)
     for(const k of ['brightness','contrast','saturation','hue','sepia','blur'])item[k]=look[k]
     const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on

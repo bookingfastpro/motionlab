@@ -2,6 +2,7 @@ import {mkdirSync,writeFileSync,readFileSync,copyFileSync} from 'node:fs'
 import woff from 'wawoff2'
 const read=f=>readFileSync('../'+f,'utf8')
 mkdirSync('generated',{recursive:true})
+copyFileSync('../resources/icon-1024.png','generated/icon.png')
 const table=[]
 for(const {family,slug,files} of JSON.parse(read('src/fontCatalog.json'))){
   const name=files.includes('700-normal.woff2')?'700-normal.woff2':files.find(f=>f.includes('normal'))||files[0]

@@ -2,7 +2,7 @@ import test,{beforeEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {state,appendClips,undo,splitSelected,resetHistory,deleteSelected,clipEnd,
   addText,extractAudio,timelineRows,closeFirstTrim} from '../src/state.js'
-import {assemble,layouts,buildPlan,validate,transitions} from './model.mjs'
+import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from './model.mjs'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -48,11 +48,21 @@ test('Son séparé une seule fois et texte calé sur la tête',()=>{
   assert.equal(plan.audio.filter(x=>x.file==='a.mp4').length,1)
   assert.equal(plan.visual.find(x=>x.title==='été').start,1.25)
 })
+test('Le sélecteur reprend les noms et durées des raccords pris en charge',()=>{
+  const ios=transitionOptions('ios')
+  assert.equal(ios.length,25)
+  assert.equal(transitionOptions('android').length,7)
+  assert.deepEqual(ios[0],{type:'none',label:'Aucune',dur:0})
+  assert.equal(new Set(ios.map(t=>t.label)).size,ios.length)
+  assert.ok(ios.slice(1).every(t=>t.label&&t.dur>0))
+  assert.equal(ios.find(t=>t.type==='spin').dur,.7)
+})
 test('Un raccord modifié remplace le précédent et ne double pas le son',()=>{
   for(const type of transitions){
     state.clips[1].trans={type,dur:.4}
     const plan=buildPlan(state,'ios')
     assert.equal(plan.visual[1].transition,type)
+    assert.deepEqual(plan.warnings,[])
     assert.equal(plan.visual[1].overlap,.4)
     assert.equal(plan.audio.filter(a=>a.file==='b.mp4')[0].start,5)
     assert.deepEqual(buildPlan(state,'android').warnings,['fade','slideLeft','slideRight','slideUp','slideDown','zoom'].includes(type)?[]:['transition'])
@@ -97,6 +107,21 @@ test('Les calques liés se déplacent ensemble',()=>{
   applyDrag(id,dragPlan(id,'move',-10,0))
   assert.deepEqual(state.clips.filter(c=>c.linkId).map(c=>c.start),[0,0])
   assert.equal(state.clips[0].start,5)
+})
+test('Un raccord vers un modèle anime ses deux images sans modifier le mixage',()=>{
+  assemble('Duo vertical',[media('a2'),media('b2')])
+  const first=state.clips.find(c=>c.id===state.selectedId)
+  first.trans={type:'wipeDiag',dur:.6}
+  const plan=buildPlan(state,'ios')
+  const group=plan.visual.filter(x=>x.group===first.linkId)
+  assert.equal(group.length,2)
+  for(const x of group){
+    assert.equal(x.transition,'wipeDiag')
+    assert.equal(x.cutAt,10)
+    assert.ok(Math.abs(x.overlap-.6)<1e-6)
+  }
+  assert.equal(plan.audio.length,3)
+  assert.deepEqual(plan.warnings,[])
 })
 test('Les sous-titres importés conservent leurs temps relatifs',()=>{
   const [a,b]=parseCaptions('WEBVTT\n\n00:01.200 --> 00:02.200\nA B\n\n2\n00:00:03,000 --> 00:00:04,000\nC')

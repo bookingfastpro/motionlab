@@ -11,7 +11,9 @@ const core=part(swift('LiveMonitor'),'import AVFoundation','final class LiveMoni
   .replace('import Capacitor','').replace('import WebKit','typealias JSObject = [String:Any]')
   .replace('if let file = l.texture {',`if let first = l.texture {
                         let count = Int(num(l.style,"textureCount"))
-                        let i = min(max(0,count-1),max(0,Int((t-l.start)*num(l.style,"textureRate"))))
+                        let boundary = l.cutAt + l.cutDuration
+                        let local = l.cutDuration > 0 ? (t < boundary ? (t+boundary)/2 : t) - l.poseStart : t-l.start
+                        let i = min(max(0,count-1),max(0,Int(local*num(l.style,"textureRate")+0.0001)))
                         let file = i == 0 ? first : first.deletingPathExtension().appendingPathExtension(String(i)+".png")`)
 if(!core.includes('textureCount'))throw Error("Vérifier la lecture des calques animés")
 const clock=part(swift('MediaImportPlugin'),'private func makeClock','private func writeMovie')

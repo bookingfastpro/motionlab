@@ -1,22 +1,66 @@
 # Codemagic : compile l'app iOS MotionLab et l'envoie sur TestFlight.
 # Avant le premier lancement, voir IOS.md (clé App Store Connect, identifiant de l'app).
 workflows:
+  native-ios-testflight:
+    name: MotionLab Native · TestFlight interne
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Hevogame account
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.motionlab.editor
+      vars:
+        APP_STORE_APPLE_ID: 6846307711
+        MOTIONLAB_TESTFLIGHT: "1"
+      node: 24
+      xcode: latest
+    scripts:
+      - name: Tester et préparer MotionLab natif
+        script: |
+          set -euo pipefail
+          test "$CM_BRANCH" = codex/native-mobile
+          latest=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          [[ "$latest" =~ ^[0-9]+$ ]]
+          export MOTIONLAB_BUILD=$((latest+1))
+          echo "MOTIONLAB_BUILD=$MOTIONLAB_BUILD" >> "$CM_ENV"
+          echo "MotionLab Native 1.1.0 ($MOTIONLAB_BUILD)"
+          bash mobile/check-native.sh testflight
+      - name: Signer et compiler la version iPhone
+        script: |
+          set -euo pipefail
+          cd mobile
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          scheme=$(basename "$workspace" .xcworkspace)
+          test -d "$workspace"
+          (cd ios && xcode-project use-profiles --project "$scheme.xcodeproj")
+          xcode-project build-ipa --workspace "$workspace" --scheme "$scheme" \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$MOTIONLAB_BUILD" || {
+              grep -hE '(error:|fatal error|Command .* failed)' /tmp/xcodebuild_logs/*.log | head -40 || true
+              exit 1
+            }
+    artifacts:
+      - mobile/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Dépôt interne uniquement. Aucune soumission à la revue bêta externe.
+        submit_to_testflight: false
+        submit_to_app_store: false
   native-ios-simulator:
     name: MotionLab Native · iOS Simulator
     instance_type: mac_mini_m2
     environment:
       node: 24
       xcode: latest
-    triggering:
-      events: [push]
-      branch_patterns:
-        - pattern: codex/native-mobile
-          include: true
     scripts:
       - name: Compiler la cible iOS sans signature
-        script: bash mobile/check-native.sh ios
+        script: MOTIONLAB_SMOKE=1 bash mobile/check-native.sh ios
     artifacts:
       - mobile/dist/xcode/Build/Products/Release-iphonesimulator/*.app
+      - mobile/dist/accueil-ios.png
   native-android-debug:
     name: MotionLab Native · Android Debug
     instance_type: mac_mini_m2

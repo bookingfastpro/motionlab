@@ -10,9 +10,10 @@ import { accentOf, accentIntro } from './accents.js';
 import { widgetOf, widgetIntro } from './widgets.js';
 import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
-const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
+export const iosTransitions = Object.freeze(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
   'white', 'black', 'wipe', 'zoom', 'blur', 'circle', 'zoomOut','coverLeft','coverUp',
   'reveal','bounce','split','luma','desat','wipeSoft','wipeDiag','barn','pixelate','spin']);
+const transitions = new Set(iosTransitions);
 const animated = c => c.motion || c.frame || c.keys?.length ||
   [c.animIn, c.animOut, c.animLoop].some(a => a && a.type !== 'none');
 

@@ -1,6 +1,6 @@
 {"expo":{
   "name":"MotionLab Native","slug":"motionlab-native","version":"1.0.0",
-  "orientation":"default","userInterfaceStyle":"dark",
+  "orientation":"default","userInterfaceStyle":"dark","icon":"./generated/icon.png",
   "ios":{"supportsTablet":true,"bundleIdentifier":"com.motionlab.editor.nativepreview"},
   "android":{"package":"com.motionlab.editor.nativepreview"},
   "plugins":[["expo-image-picker",{"photosPermission":"Choisis les vidéos et photos à monter dans MotionLab.","cameraPermission":false,"microphonePermission":"Enregistrer une voix off pour ton montage."}],["expo-audio",{"microphonePermission":"Enregistrer une voix off pour ton montage.","recordAudioAndroid":false}],"expo-sharing"]

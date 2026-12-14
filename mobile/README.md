@@ -31,4 +31,6 @@ Sur iPhone, le lecteur prépare des copies vidéo au-delà de 1 280 pixels et co
 
 L’export MP4 720p et 1080p doit être testé sur iPhone. Les variantes 4K, les transitions hors de la liste de compatibilité, le détourage IA, la création de stabilisations, certains effets audio, les portraits des éléments et le rendu complet des styles restent à valider ou à porter. Les avertissements ne garantissent pas la fidélité de tous les anciens montages. Android reste une seconde étape, notamment pour l’audio et la composition multicouche.
 
-Les workflows Codemagic de test ne publient aucun binaire. Sur la branche codex/native-mobile, le déclencheur de push concerne uniquement le simulateur iOS. Le test Android est manuel. Le workflow TestFlight de l’éditeur existant conserve sa branche main.
+Les trois workflows natifs sont manuels. Les tests simulateur et Android ne publient aucun binaire. Le simulateur tente aussi de lancer l’app et de capturer son accueil si un iPhone virtuel est disponible. La cible native propose 24 transitions sur iOS.
+
+Le workflow TestFlight interne de la branche codex/native-mobile utilise la fiche com.motionlab.editor pour la version 1.1.0. Son installation remplace l’application historique sur l’iPhone. Avant la mise à jour, sauvegarder les projets dans Fichiers au format .motionlab. La nouvelle bibliothèque ne lit pas directement les données IndexedDB. Ne pas désinstaller l’app. Le workflow de l’éditeur historique conserve sa branche main.
