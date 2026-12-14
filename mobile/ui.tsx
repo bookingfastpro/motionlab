@@ -1,14 +1,14 @@
 import React,{useEffect,useState} from 'react'
-import {Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
+import {ActivityIndicator,Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
 import {SvgXml} from 'react-native-svg'
 import {LinearGradient} from 'expo-linear-gradient'
 import {icons,posters} from './generated/library'
 import {collection} from './art.mjs'
-import {thumbnail} from './graphics'
+import {thumbnail,modelScene} from './graphics'
 import {MONTAGES} from '../src/montages.js'
 import {FILTERS} from '../src/filters.js'
 import {movements,motionPose} from '../src/movements.js'
-import {Skia} from '@shopify/react-native-skia'
+import {Skia,SkiaPictureView} from '@shopify/react-native-skia'
 import {File} from 'expo-file-system'
 import {samplePixels,swatch} from './swatches.mjs'
 import {picture,Chips} from './library'
@@ -53,7 +53,7 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
         {list.map((p:any)=><Pressable key={p.id} onPress={()=>load(p)} style={{width:wide?162:118,gap:5}}>
           <View style={{height:wide?180:146,justifyContent:'center',alignItems:'center'}}>
             <View style={{aspectRatio:aspect(p.aspect),width:Math.min(wide?162:118,(wide?180:146)*aspect(p.aspect)),overflow:'hidden',borderRadius:14,backgroundColor:'#282832',alignItems:'center',justifyContent:'center'}}>
-              {p.cover?<Image source={{uri:p.cover}} style={StyleSheet.absoluteFill}/>:<Icon id="media"/>}
+              {p.cover?<Image source={{uri:p.cover}} resizeMode="contain" style={u.full}/>:<Icon id="media"/>}
               <Text style={{position:'absolute',bottom:5,right:5,fontSize:10,backgroundColor:'#000a',padding:3,color:'white'}}>{p.duration}</Text>
             </View>
           </View>
@@ -77,7 +77,7 @@ function Sample({item}:any){
     if(!thumbs.has(item))thumbnail(item).then(src=>{thumbs.set(item,src);if(live)set(src)}).catch(()=>{})
     return ()=>{live=false}
   },[item])
-  return uri?<Image style={{width:'100%',aspectRatio:320/202}} source={{uri}}/>:<View style={{height:54}}/>
+  return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<View style={{height:54}}/>
 }
 function FilterSample({source,id}:any){
   const [uri,set]=useState('')
@@ -93,7 +93,7 @@ function FilterSample({source,id}:any){
     })
     return ()=>{live=false;cancelAnimationFrame(handle)}
   },[source,id])
-  return uri?<Image style={StyleSheet.absoluteFill} source={{uri}}/>:<Icon id="filter"/>
+  return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<Icon id="filter"/>
 }
 
 function Movement({id,uri,active}:any){
@@ -107,21 +107,68 @@ function Movement({id,uri,active}:any){
     return ()=>loop.stop()
   },[active])
   const poses=React.useMemo(()=>Array.from({length:53},(_,i)=>motionPose({id},i/20,2.6)!),[id])
-  const still=poses[8]
   const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/52),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
   return <View style={StyleSheet.absoluteFill} onLayout={e=>size(e.nativeEvent.layout.width)}>
-    <Animated.Image source={uri?{uri}:(posters as any).split} style={[StyleSheet.absoluteFill,active?{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}:{transform:[{translateX:still.dx*side},{translateY:still.dy*side},{rotate:still.rot+'deg'},{scale:still.scale}]}]}/>
+    <Animated.Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={[u.full,active?{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}:null]}/>
     <View style={{position:'absolute',bottom:6,left:6,padding:5,borderRadius:18,backgroundColor:'#10101ccc'}}><Icon id={active?'anim':'play'} color={active?gold:'#fff'} size={12}/></View>
   </View>
 }
-export function Gallery({title,choose,children,media,current}:any){
+function ModelDemo({item,ratio,back,choose}:any){
+  const [box,measure]=useState({width:0,height:0})
+  const width=Math.min(box.width,box.height*ratio)
+  const [picture,show]=useState<any>(null)
+  const [paused,pause]=useState(false)
+  const [error,fail]=useState(false)
+  const elapsed=React.useRef(0)
+  useEffect(()=>{
+    if(width<=0||paused)return
+    let live=true,id=0,sample:any
+    modelScene(item,ratio).then(scene=>{
+      if(!live){scene.dispose();return}
+      sample=scene
+      const start=performance.now()-elapsed.current
+      let last=-1
+      function draw(){
+        if(!live)return
+        elapsed.current=performance.now()-start
+        const tick=Math.floor(elapsed.current*24/1000)
+        if(tick!==last){
+          last=tick
+          try{show(scene.frame((tick/24)%item.dur,width))}
+          catch{fail(true);return}
+        }
+        id=requestAnimationFrame(draw)
+      }
+      draw()
+    }).catch(()=>{if(live)fail(true)})
+    return ()=>{live=false;cancelAnimationFrame(id);sample?.dispose()}
+  },[item,ratio,width,paused])
+  return <View style={[StyleSheet.absoluteFill,{backgroundColor:'#1c1c25',gap:9}]}>
+    <View style={u.row}>
+      <Tap id="back" access="Tous les modèles" run={back}/>
+      <View style={{flex:1}}>
+        <Text numberOfLines={1} style={u.name}>{item.name}</Text>
+        <Text style={u.sub}>{item.slots} médias · {item.dur} s</Text>
+      </View>
+      {!error&&<Tap id={paused?'play':'pause'} access={paused?'Lire':'Pause'} run={()=>pause(!paused)}/>}
+    </View>
+    <View onLayout={e=>measure(e.nativeEvent.layout)} style={{flex:1,alignItems:'center',justifyContent:'center',overflow:'hidden',borderRadius:15,backgroundColor:'#13131b'}}>
+      {error?<Text style={u.sub}>Animation indisponible</Text>:picture?
+        <SkiaPictureView style={{width,height:width/ratio}} picture={picture}/>:<ActivityIndicator color={gold}/>}
+    </View>
+    <Pressable accessibilityRole="button" onPress={()=>choose(item)} style={[u.row,{justifyContent:'center',minHeight:45,backgroundColor:gold,borderRadius:15}]}>
+      <Icon id="plus" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Utiliser ce modèle</Text>
+    </Pressable>
+  </View>
+}
+export function Gallery({title,ratio,choose,children,media,current}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const [source,pixels]=useState<any>(null)
   const data=library[title]
   const groups=['Tous',...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
-  const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/108)))
+  const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
   const uri=picture(media)
   useEffect(()=>{
     if(!filters)return
@@ -134,18 +181,20 @@ export function Gallery({title,choose,children,media,current}:any){
     prepare().catch(()=>{if(live)pixels({pixels:samplePixels(Skia,null),results:new Map()})})
     return ()=>{live=false}
   },[uri])
-  return <>
+  return <View style={{flex:1}}>
+    <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
     {children}
     <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
-    {preview&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
+    {preview&&!model&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
     <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
-        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onPress={()=>motion?focus(a):choose(a)}>
+        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>motion||model?focus(a):choose(a)}>
           <View style={{backgroundColor:'#2b2b38',borderRadius:13,overflow:'hidden',alignItems:'center',justifyContent:'center',borderWidth:2,borderColor:active||current===a.id&&a.id?gold:'transparent',aspectRatio:model?216/320:filters||motion?1:1.55}}>
-            {model?<><Image style={StyleSheet.absoluteFill} source={(posters as any)[a.id]}/>
+            {model?<><Image style={u.full} resizeMode="contain" source={(posters as any)[a.id]}/>
+              <View style={{position:'absolute',top:6,right:6,padding:5,backgroundColor:'#10101cbb',borderRadius:20}}><Icon id="play" size={13} color="#fff"/></View>
               <LinearGradient style={[StyleSheet.absoluteFill,{justifyContent:'flex-end',padding:7}]} colors={['transparent','transparent','#070711da']}>
                 <Text style={{fontSize:11,color:'#fff',fontWeight:'700'}}>{a.slots} médias · {a.dur} s</Text></LinearGradient></>:
               filters?<FilterSample source={source} id={a.id}/>:motion?<Movement active={active} id={a.id} uri={uri}/>:<Sample item={a}/>}
@@ -153,9 +202,12 @@ export function Gallery({title,choose,children,media,current}:any){
           <Text numberOfLines={1} style={[u.name,{color:active?gold:'#efeff6',textAlign:'center',fontSize:12}]}>{a.name||a.title}</Text>
         </Pressable>
       }}/>
-  </>
+    </View>
+    {model&&preview&&<ModelDemo ratio={ratio} item={preview} choose={choose} back={()=>focus(null)}/>}
+  </View>
 }
 const u=StyleSheet.create({
+  full:{width:'100%',height:'100%'},
   row:{flexDirection:'row',alignItems:'center',gap:10},
   chip:{backgroundColor:'#262630',borderRadius:14,paddingHorizontal:12,paddingVertical:9,borderColor:'transparent',borderWidth:1},
   selected:{backgroundColor:'#342f22',borderColor:'#887032'},

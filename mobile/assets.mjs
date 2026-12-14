@@ -18,6 +18,15 @@ for(const {id} of JSON.parse(read('src/soundCatalog.json')).filter(a=>a.id.start
 const icons=Object.fromEntries([...read('index.html').matchAll(/<symbol id="i-([^"]+)"([^>]*)>(.*?)<\/symbol>/gs)].map(([,id,attrs,body])=>[id,'<svg '+attrs+' stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>']))
 icons.logo=read('public/icon.svg')
 for(const [id,d] of Object.entries({
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M5 19l1-1 M18 6l1-1',
+  contrast:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18V21 M15 5v14 M18 7v10',
+  drop:'M12 2C10 6 5 10 5 14a7 7 0 1 0 14 0C19 10 14 6 12 2Z M9 14q0 3 3 3',
+  warmth:'M9 13V5a3 3 0 0 1 6 0v8a5 5 0 1 1-6 0 M12 10v8 M18 5h2 M18 9h1',
+  detail:'M12 3 2 20h20Z M12 3v17 M15 9v11 M18 14v6',
+  shade:'M3 9V5q0-2 2-2h4 M15 3h4q2 0 2 2v4 M21 15v4q0 2-2 2h-4 M9 21H5q-2 0-2-2v-4 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+  noise:'M4 5h.2 M12 5h.2 M20 5h.2 M8 9h.2 M16 9h.2 M4 13h.2 M12 13h.2 M20 13h.2 M8 17h.2 M16 17h.2 M4 21h.2 M12 21h.2 M20 21h.2',
+  mirror:'M12 2v20 M8 5 2 18h6Z M16 5 22 18h-6Z',
+  rotate:'M4 10a8 8 0 1 1 2 8 M4 4v6h6',
   edit:'M4 16 16 4 Q18 2 20 4 Q22 6 20 8 L8 20 3 21Z M14 6 18 10',
   type:'M3 19 9 4 15 19 M5 14H13 M17 10 Q22 8 22 13V19 M22 14 Q15 13 17 18 Q19 21 22 18',
   trimStart:'M5 4V20 M9 7H20V17H9 M12 11 9 12 12 13',

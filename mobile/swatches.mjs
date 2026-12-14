@@ -1,4 +1,5 @@
-import {lookOf,processPixels} from '../src/effects.js'
+import {mobileLook} from './look.mjs'
+import {processPixels} from '../src/effects.js'
 import {render} from './art.mjs'
 import {drawPlaceholder} from '../src/montages.js'
 
@@ -11,18 +12,18 @@ export function samplePixels(K,bytes){
   data.dispose()
   if(!image){if(bytes)return samplePixels(K);throw Error('Image illisible')}
   const surface=K.Surface.Make(n,n),paint=K.Paint()
-  const w=image.width(),h=image.height(),k=Math.min(w,h)
+  const w=image.width(),h=image.height(),k=n/Math.max(w,h)
   try{
     const g=surface.getCanvas()
     g.clear(K.Color('#181823'))
-    g.drawImageRect(image,K.XYWHRect((w-k)/2,(h-k)/2,k,k),K.XYWHRect(0,0,n,n),paint)
+    g.drawImageRect(image,K.XYWHRect(0,0,w,h),K.XYWHRect((n-w*k)/2,(n-h*k)/2,w*k,h*k),paint)
     surface.flush()
     const frame=surface.makeImageSnapshot()
     try{return frame.readPixels(0,0,info)}finally{frame.dispose()}
   }finally{image.dispose();paint.dispose();surface.dispose()}
 }
 export function swatch(K,pixels,id){
-  const c={filter:{id,amount:100}},l=lookOf(c)
+  const c={filter:{id,amount:100}},l=mobileLook(c)
   const data=new Uint8ClampedArray(pixels)
   const b=1+l.brightness/100,k=1+l.contrast/100,s=1+l.saturation/100,t=l.sepia/100
   const angle=l.hue*Math.PI/100,co=Math.cos(angle),si=Math.sin(angle)

@@ -1,5 +1,6 @@
 import {modelPose} from '../src/modelpreview.js'
-import {lookOf,animFx,BLENDS,MASKS} from '../src/effects.js'
+import {mobileLook} from './look.mjs'
+import {animFx,BLENDS,MASKS} from '../src/effects.js'
 import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
 import {iosTransitions} from '../src/movieComposition.js'
@@ -109,7 +110,7 @@ export function buildPlan(s,platform,short=720,settings=null){
       item.overlap=Math.min(c.start-prev.start,duration,c.trans.dur)
     }
     if(item.transition&&!supported(platform).includes(item.transition))warnings.add('transition')
-    const look=lookOf(c)
+    const look=mobileLook(c)
     for(const k of ['brightness','contrast','saturation','hue','sepia','blur'])item[k]=look[k]
     const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on
     if(c.removeBg||platform!=='ios'&&complex||c.mask&&!Object.hasOwn(MASKS,c.mask)||c.blend&&!Object.hasOwn(BLENDS,c.blend))warnings.add('effets avancés')

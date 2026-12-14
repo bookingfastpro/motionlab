@@ -2,7 +2,7 @@ import {cleaned} from './speech'
 import {Skia} from '@shopify/react-native-skia'
 import {Asset} from 'expo-asset'
 import {File,Directory,Paths} from 'expo-file-system'
-import {artwork,render} from './art.mjs'
+import {artwork,render,titleSample} from './art.mjs'
 import {fonts} from './generated/library'
 import {newId,state,checkpoint,montageStart} from '../src/state.js'
 import {gradeValues} from '../src/movieComposition.js'
@@ -10,7 +10,13 @@ import {layersOf,clipOf,tracksFor} from '../src/montages.js'
 import {engine,root,s} from './projects'
 import {aspect} from './model.mjs'
 
+import {cubeGrade} from './look.mjs'
+import {scene} from './scene.mjs'
 const faces=new Map()
+export async function modelScene(model:any,ratio:number){
+  await font('Montserrat')
+  return scene(Skia,faces,model,Math.round(480*Math.min(1,ratio)),Math.round(480/Math.max(1,ratio)))
+}
 const cache=new Directory(Paths.cache,'motion-graphics')
 cache.create({idempotent:true})
 const prepared=new Map<string,string>()
@@ -31,7 +37,7 @@ async function loadStyle(c:any){
 export async function thumbnail(item:any){
   await loadStyle(item)
   const f=new File(cache,newId('sample')+'.png')
-  await f.write(artwork(Skia,faces,320,202,{...item,...item.clip,in:0,out:4,speed:1,text:item.text||item.name},1.6))
+  await f.write(titleSample(Skia,faces,{...item,...item.clip,in:0,out:4,speed:1,text:item.text||item.name}))
   return f.uri
 }
 const jobs=new Map<string,Promise<void>>()
@@ -64,12 +70,13 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
         if(proxy.exists&&proxy.size>0)item.file=name
       }
     }
-    if(item.grade){
-      const key=JSON.stringify(item.grade)
+    const cube=item.grade&&cubeGrade(item.grade)
+    if(cube){
+      const key=JSON.stringify(cube)
       let name=prepared.get(key)
       if(!name||!new File(cache,name).exists){
         name=newId('grade-')+'.bin'
-        await new File(cache,name).write(new Uint8Array(gradeValues(item.grade).buffer))
+        await new File(cache,name).write(new Uint8Array(gradeValues(cube).buffer))
         prepared.set(key,name)
       }
       item.cube=name

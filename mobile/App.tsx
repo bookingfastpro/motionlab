@@ -1,6 +1,6 @@
 import React,{useEffect,useState,useMemo,useRef,useCallback} from 'react'
 import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context'
-import {View,Text,ScrollView,TextInput,StatusBar,Pressable,Alert,Platform,StyleSheet,ActivityIndicator,KeyboardAvoidingView,AppState,Keyboard} from 'react-native'
+import {View,Text,ScrollView,TextInput,StatusBar,Pressable,Alert,Platform,StyleSheet,ActivityIndicator,KeyboardAvoidingView,AppState,Keyboard,Animated,Easing,AccessibilityInfo,useWindowDimensions} from 'react-native'
 import {requireNativeViewManager} from 'expo-modules-core'
 import * as Pick from 'expo-image-picker'
 import * as Docs from 'expo-document-picker'
@@ -8,7 +8,8 @@ import {File,Paths} from 'expo-file-system'
 import {shareAsync} from 'expo-sharing'
 import {captions,speechRanges} from './speech'
 import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPermissionsAsync} from 'expo-audio'
-import {Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
+import {Adjust} from './adjust'
+import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
 import {materialize,montage} from './graphics'
 import {projectAction} from './projects'
@@ -18,7 +19,7 @@ import {Timeline,Button,gold,clock} from './timeline'
 import {s,projects,load,save,readArchive,archive,activate,Project,importAsset,root,engine} from './projects'
 import {formats,aspect,buildPlan,transitionOptions,parseCaptions} from './model.mjs'
 import * as edit from '../src/state.js'
-import {MASKS,BLENDS,toggleKey,setKeyed} from '../src/effects.js'
+import {MASKS,BLENDS,toggleKey} from '../src/effects.js'
 import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture,FontBrowser} from './library'
@@ -31,6 +32,24 @@ const fail=(e:any)=>Alert.alert('MotionLab',e?.message||String(e))
 export default function App(){
   return <SafeAreaProvider><StatusBar barStyle="light-content"/><SafeAreaView style={css.screen}><Studio/></SafeAreaView></SafeAreaProvider>
 }
+function Sheet({children}:any){
+  const [offset]=useState(()=>new Animated.Value(1))
+  const {height}=useWindowDimensions()
+  const translateY=useMemo(()=>Animated.multiply(offset,height*.6),[offset,height])
+  useEffect(()=>{
+    let live=true
+    const reveal=(reduce:boolean)=>{
+      if(!live)return
+      if(reduce)offset.setValue(0)
+      else Animated.timing(offset,{toValue:0,duration:320,easing:Easing.bezier(.32,.72,0,1),useNativeDriver:true}).start()
+    }
+    AccessibilityInfo.isReduceMotionEnabled().then(reveal,()=>reveal(false))
+    return ()=>{live=false;offset.stopAnimation()}
+  },[offset])
+  return <Animated.View style={[css.sheet,{transform:[{translateY}]}]}>
+    <KeyboardAvoidingView behavior={ios?'padding':undefined} style={{flex:1}}>{children}</KeyboardAvoidingView>
+  </Animated.View>
+}
 function Studio(){
   const recorder=useAudioRecorder(RecordingPresets.HIGH_QUALITY)
   const [recording,record]=useState(false)
@@ -40,7 +59,9 @@ function Studio(){
   const [list,setList]=useState<any[]>([])
   const [format,setFormat]=useState('9:16')
   const [busy,setBusy]=useState('')
-  const [panel,panelTo]=useState('')
+  const [panel,changePanel]=useState('')
+  const [sample,preview]=useState('')
+  function panelTo(name:string){preview('');changePanel(name)}
   const [model,modelTo]=useState<any>(null)
   const [cancelPick,setCancelPick]=useState<null|(()=>void)>(null)
   const working=useRef(false)
@@ -102,7 +123,9 @@ function Studio(){
     try{await fn()}catch(e){fail(e)}finally{working.current=false;setBusy('')}
   }
   function show(name:string,text=''){
-    transport()
+    const target=edit.selectedClip() as any
+    const reveal=target&&['Ajuster','Qualité','Échelle'].includes(name)&&!edit.isActive(target,s.time)
+    transport(reveal?target.start:s.time)
     setDraft(text)
     panelTo(name)
   }
@@ -276,6 +299,22 @@ function Studio(){
       s.time=c.start
     },true)
   }
+  function zoom(x:number){
+    const value=Math.max(14,Math.min(240,Math.round(x)))
+    if(value!==s.pps){s.pps=value;mark(n=>n+1)}
+  }
+  function applyAdjust(next:any){
+    commit(()=>{
+      if(panel==='Vitesse'&&next.speed!==c.speed){
+        const end=edit.clipEnd(c),sound:any=edit.syncedSound(c)
+        if(sound)sound.speed=next.speed
+        for(const x of s.clips)if(x.track===c.track&&x.start>=end-.001&&x!==c)x.start+=edit.clipEnd(next)-end
+        s.time=c.start
+      }
+      Object.assign(c,next)
+    },true)
+  }
+  const adjusting=!!c&&['Ajuster','Qualité','Voix et bruit','Échelle','Vitesse'].includes(panel)
   const canCut=c&&time>c.start+.05&&time<edit.clipEnd(c)-.05
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
@@ -291,22 +330,32 @@ function Studio(){
         <Tap primary id="export" access="Exporter" run={()=>show('Exporter')}/>
       </View>
       <View style={css.stage} onLayout={e=>size(e.nativeEvent.layout)}>
-        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={plan.raw} command={command}
+        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={sample||plan.raw} command={command}
           onTick={({nativeEvent:e}:any)=>{if(!s.playing)return;if(e.ended)transport(Math.max(0,len-.001));else if(Number.isFinite(e.time)){s.time=e.time;tick(e.time)}}}
           onFailure={({nativeEvent:e}:any)=>{transport();setError(e.message)}}/>:
           <Button primary label="＋  Médias" run={()=>run('Import des médias',()=>pick())}/>}
-        {plan?.raw&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
+        {plan?.raw&&!adjusting&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
       </View>
       {!!warnings&&<Text numberOfLines={2} style={{color:gold,fontSize:12}} onPress={()=>Alert.alert('Aperçu limité',warnings)}>Aperçu limité · {warnings}</Text>}
       <View style={[css.row,{justifyContent:'space-between'}]}>
-        <View><Text style={css.name}>{clock(time)}</Text><Text style={css.muted}>{clock(len)}</Text></View>
-        <Tap id="start" access="Début" run={()=>transport(0)}/>
+        <View style={[css.row,{flex:1,gap:3}]}>
+          <View style={{flex:1}}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[css.name,css.time]}>{clock(time)}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[css.muted,css.time]}>{clock(len)}</Text>
+          </View>
+          <Tap id="start" access="Début" run={()=>transport(0)}/>
+        </View>
         <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':'Lecture'} style={css.play} disabled={!plan?.raw||!!error||waiting} onPress={()=>transport(time>=len-.02?0:time,!playing)}>
           <Icon id={playing?"pause":"play"} color="#17171c"/>
         </Pressable>
-        {[-1,1].map(d=><Button key={d} label={d<0?'−':'＋'} access={d<0?'Dézoomer':'Zoomer'} run={()=>{s.pps=Math.max(14,Math.min(240,s.pps*1.35**d));mark(n=>n+1)}}/>)}
+        <View style={[css.row,{flex:1,gap:2,justifyContent:'flex-end'}]}>
+          <Icon id="zoom-in" size={17}/>
+          <View style={{flex:1,maxWidth:168}}>
+            <ScrubValue title="Zoom de la timeline" compact value={s.pps} min={14} max={240} onChange={zoom}/>
+          </View>
+        </View>
       </View>
-      {!panel&&<><Timeline commit={commit} join={join} sound={sound} zoom={(x:number)=>{s.pps=Math.max(14,Math.min(240,x));mark(n=>n+1)}} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
+      {!panel&&<><Timeline commit={commit} join={join} sound={sound} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
       <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
@@ -345,7 +394,7 @@ function Studio(){
         </>}
       </ScrollView></View></>}
     </>}
-    {!!panel&&<KeyboardAvoidingView behavior={ios?'padding':undefined} style={css.sheet}>
+    {!!panel&&<Sheet>
         <View style={{flex:1,gap:10}}>
           <View style={{alignSelf:'center',height:4,width:38,borderRadius:4,backgroundColor:'#494953'}}/>
           <View style={css.row}>
@@ -359,7 +408,8 @@ function Studio(){
             files={importSound} photos={(items:any[])=>run('Choisis les médias',()=>pick(false,panel==='Médias'?undefined:model,undefined,items))}/>:
           panel==='Son'||panel==='Audio'?<SoundBrowser audio={panel==='Audio'} add={choose} files={importSound} voice={ios?()=>run('Micro',voice):undefined}/>:
           panel==='Polices'?<FontBrowser clip={c} onPick={(font:string)=>commit(()=>{c.style={...c.style,font}},true)}/>:
-          library[panel]?<Gallery key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
+          adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={preview}/>:
+          library[panel]?<Gallery ratio={ratio} key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
             {panel==='Texte'&&<Button label="＋ Ajouter du texte" primary run={()=>show('Modifier le texte')}/>}
             {panel==='Sous-titres'&&<>
               {ios&&<View style={css.row}><Button label="Automatique" active={auto} run={()=>automatic(true)}/><Button label="SRT / WebVTT" active={!auto} run={()=>automatic(false)}/></View>}
@@ -397,41 +447,12 @@ function Studio(){
                 ])
               })}/>)}
             </>}
-            {panel==='Voix et bruit'&&<>
-              <Text style={css.muted}>Réduction du bruit</Text>
-              {choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>{c.denoise=i/4},true),(c.denoise||0)*100+' %')}
-              <Button label="Isoler la voix" active={c.isolate} run={()=>commit(()=>{c.isolate=!c.isolate},true)}/>
-              <Button label="Améliorer la voix" active={c.enhance} run={()=>commit(()=>{c.enhance=!c.enhance},true)}/>
-            </>}
             {panel==='Volume'&&(ios?<SoundLevels clip={c} length={edit.clipEnd(c)-c.start} apply={(volume:number,fadeIn:number,fadeOut:number)=>commit(()=>{
               edit.setClipVolume(c,volume)
               c.fadeIn=fadeIn;c.fadeOut=fadeOut
             },true)}/>:choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>edit.setClipVolume(c,i/4),true),c.volume*100+' %'))}
-            {panel==='Ajuster'&&<>
-              <Button label="Remplir" active={c.fit==='cover'} run={()=>commit(()=>{c.fit=c.fit==='cover'?'contain':'cover'},true)}/>
-              <Button label="Fond flou" active={c.bgFill==='blur'} run={()=>commit(()=>{c.bgFill=c.bgFill==='blur'?null:'blur'},true)}/>
-              <Button label="Miroir" active={c.flip} run={()=>commit(()=>{c.flip=!c.flip},true)}/>
-              <Button label="Rotation 90°" run={()=>commit(()=>setKeyed(c,'rot',((c.rot||0)+90)%360,s.time),true)}/>
-              {Object.entries({brightness:'Luminosité',contrast:'Contraste',saturation:'Saturation',temperature:'Température',sharpen:'Netteté',vignette:'Vignettage',grain:'Grain'}).map(([k,v])=><View key={k} style={{width:'100%',gap:6}}>
-                <Text style={css.name}>{v}</Text><ScrollView horizontal contentContainerStyle={css.row}>{choices((['sharpen','grain','vignette'].includes(k)?[0,10,20,30,40,60,80,100]:[-60,-30,-15,0,15,30,60]).map(String),n=>commit(()=>{c.color={...c.color,[k]:+n}},true),String(c.color?.[k]||0))}</ScrollView>
-              </View>)}
-            </>}
             {panel==='Masque'&&choices(Object.values(MASKS),(_,i)=>commit(()=>{c.mask=Object.keys(MASKS)[i]},true))}
             {panel==='Fusion'&&choices(Object.values(BLENDS),(_,i)=>commit(()=>{c.blend=Object.keys(BLENDS)[i]},true))}
-            {panel==='Qualité'&&<>
-              <Text style={css.name}>Améliorer les détails</Text>
-              {choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>{c.quality={...c.quality,enhance:i*25}},true))}
-              <Text style={css.name}>Réduire le bruit de l’image</Text>
-              {choices(['0','25','50','75','100'],(_,i)=>commit(()=>{c.quality={...c.quality,denoise:i*25}},true))}
-            </>}
-            {panel==='Vitesse'&&choices(['0.25','0.5','0.75','1','1.25','1.5','2','3','4'],v=>commit(()=>{
-              const end=edit.clipEnd(c),sound:any=edit.syncedSound(c)
-              c.speed=Number(v)
-              if(sound)sound.speed=c.speed
-              for(const x of s.clips)if(x.track===c.track&&x.start>=end-.001&&x!==c)x.start+=edit.clipEnd(c)-end
-              s.time=c.start
-            },true),String(c.speed))}
-            {panel==='Échelle'&&choices(['50 %','75 %','100 %','125 %','150 %','200 %'],v=>commit(()=>{setKeyed(c,'scale',parseInt(v)/100,s.time)},true),c.scale*100+' %')}
             {panel==='Transition'&&transitions.map(({type,label,dur})=>
               <Button key={type} label={label} active={(c.trans?.type||'none')===type} run={()=>{
                 commit(()=>{c.trans=type==='none'?null:{type,dur}},true)
@@ -447,7 +468,7 @@ function Studio(){
             </>}
           </ScrollView>}
         </View>
-    </KeyboardAvoidingView>}
+    </Sheet>}
     {recording&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#111119ed',gap:20}]}><Icon id="mic" size={40} color="#ff617a"/><Text style={css.h}>Enregistrement en cours</Text><Button label="Arrêter et ajouter" primary run={()=>run('Ajout de la voix',voice)}/></View>}
     {busy==='Export natif en cours…'||output?<Exporting encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>resultTo('')} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button label="Annuler" run={cancelPick}/>}</View>}
   </>
@@ -457,6 +478,7 @@ const css=StyleSheet.create({
   row:{flexDirection:'row',alignItems:'center',gap:7,paddingVertical:3},
   wrap:{flexDirection:'row',gap:9,flexWrap:'wrap'},
   stage:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#1a1a22',borderRadius:17,overflow:'hidden'},
+  time:{fontVariant:['tabular-nums']},
   play:{backgroundColor:gold,height:52,width:52,alignItems:'center',justifyContent:'center',borderRadius:26},
   brand:{color:'white',fontSize:32,fontWeight:'900',letterSpacing:-1.6},
   h:{color:'white',fontSize:21,fontWeight:'700'},name:{color:'white',fontWeight:'700',fontSize:15},muted:{color:'#aaaabd',fontSize:13},

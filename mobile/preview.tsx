@@ -39,22 +39,28 @@ export function Manipulate({clip,width,height,commit,pause}:any){
   </View>
 }
 
-export function ScrubValue({title,value,min,max,unit,onChange}:any){
+export function ScrubValue({title,value,min,max,unit,onChange,icon,compact=false}:any){
   const size=useRef(1)
-  const change=(x:number)=>onChange(Math.max(min,Math.min(max,Math.round(x))))
+  const change=(x:number)=>{
+    const next=Math.max(min,Math.min(max,Math.round(x)))
+    if(value!==next)onChange(next)
+  }
+  const pos=(n:number)=>Math.max(0,Math.min(100,(n-min)/Math.max(1,max-min)*100))
+  const zero=pos(0)
   const seek=(e:any)=>change(min+e.nativeEvent.locationX/size.current*(max-min))
   return <View style={{width:'100%'}}>
-    <View style={{flexDirection:'row',justifyContent:'space-between'}}>
-      <Text style={styles.label}>{title}</Text>
+    {!compact&&<View style={{flexDirection:'row',alignItems:'center',gap:9}}>
+      {icon&&<Icon id={icon} size={19} color={gold}/>}
+      <Text style={[styles.label,{flex:1}]}>{title}</Text>
       <Text style={{color:gold,fontSize:14,fontWeight:'600',fontVariant:['tabular-nums']}}>{value} {unit}</Text>
-    </View>
+    </View>}
     <View accessible accessibilityLabel={title} accessibilityRole="adjustable" accessibilityValue={{min,max,now:value}}
       accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>change(value+(e.nativeEvent.actionName==='increment'?1:-1))}
       style={{height:44,justifyContent:'center',marginHorizontal:11}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
       onStartShouldSetResponder={()=>true} onResponderGrant={seek} onResponderMove={seek} onResponderTerminationRequest={()=>false}>
       <View pointerEvents="none" style={{height:5,borderRadius:4,backgroundColor:'#444454'}}>
-        <View style={{width:((value-min)/(max-min)*100)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
-          <View style={{position:'absolute',right:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>
+        <View style={{left:Math.min(pos(value),zero)+'%' as any,width:Math.abs(pos(value)-zero)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
+          <View style={{position:'absolute',[value<0?'left':'right']:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>
         </View>
       </View>
     </View>
@@ -122,7 +128,7 @@ export function Exporting({cover,done,close,share,cancel,encoding}:any){
   return <View style={[StyleSheet.absoluteFill,{alignItems:'center',justifyContent:'center',backgroundColor:'#111118',gap:23}]}>
     <Text style={{color:'#fafafa',fontWeight:'800',fontSize:24}}>{done?'Vidéo exportée !':'Création de la vidéo'}</Text>
     <View style={{width:w,height:h,alignItems:'center',justifyContent:'center',borderRadius:18,backgroundColor:'#22222e'}}>
-      {cover&&<Image style={[StyleSheet.absoluteFill,{borderRadius:18}]} source={{uri:cover}}/>}
+      {cover&&<Image resizeMode="contain" style={[StyleSheet.absoluteFill,{borderRadius:18}]} source={{uri:cover}}/>}
       <Svg width={w+8} height={h+8} style={{position:'absolute',top:-4,left:-4}}>
         <Rect x={4} y={4} width={w} height={h} rx={18} stroke={done?'#69e7af':gold} strokeWidth={4} fill="none" strokeDasharray={[length,length]} strokeDashoffset={length*(1-p)}/>
       </Svg>

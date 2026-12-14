@@ -1,13 +1,14 @@
-import React,{memo,useRef,useState,useEffect,useCallback} from 'react'
-import {View,Text,Pressable,ScrollView,StyleSheet,Image} from 'react-native'
-import {clipType,clipLabel,clipEnd,mediaOf,timelineRows} from '../src/state.js'
+import React,{memo,useMemo,useRef,useState,useEffect,useCallback} from 'react'
+import {View,Text,Pressable,ScrollView,StyleSheet,Image,useWindowDimensions} from 'react-native'
+import {clipType,clipLabel,clipEnd,mediaOf} from '../src/state.js'
 import {s} from './projects'
 import {dragPlan,applyDrag} from './edit.mjs'
 import {edgeSpeed} from '../src/reorder.js'
 import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 export const gold='#ffda52'
-export const clock=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+(n%60).toFixed(2).padStart(5,'0')
+import {clock,trackLayout,ruler,gap,soundHeight} from './controls.mjs'
+export {clock}
 
 export function Button({label,run,primary=false,active=false,disabled=false,icon,access}:any){
   return <Pressable accessibilityRole="button" accessibilityLabel={access||label} disabled={disabled} onPress={run}
@@ -17,16 +18,15 @@ export function Button({label,run,primary=false,active=false,disabled=false,icon
   </Pressable>
 }
 
-const Tracks=memo(function Tracks({width,length,version,select,gesture,begin,join,sound}:any){
+const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begin,join,sound}:any){
   const px=s.pps
-  const rows:any[]=timelineRows()
   const step=Math.max(1,Math.ceil(66/px),Math.ceil(length/600))
   return <View style={{width:length*px+width,paddingHorizontal:width/2}}>
-    <Pressable style={{height:26}} onPress={()=>select(null)}>
+    <Pressable style={{height:ruler}} onPress={()=>select(null)}>
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
     </Pressable>
-    {rows.map(({track,clips})=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
-      style={{marginBottom:5,height:track.kind==='video'?59:48,backgroundColor:'#22222e',borderRadius:9}}>
+    {rows.map(({track,clips,height,sound:voices}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
+      style={{marginBottom:gap,height,backgroundColor:'#22222e',borderRadius:9}}>
       {clips.map((c:any)=>{
         const kind=clipType(c),thumb=(mediaOf(c) as any)?.thumb
         const trim=gesture?.id===c.id&&gesture.plan?.trim
@@ -47,19 +47,20 @@ const Tracks=memo(function Tracks({width,length,version,select,gesture,begin,joi
           </View>)}
         </Pressable>
       })}
-      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:14,left:c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
+      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
     </Pressable>
-    {track.kind==='video'&&clips.some((x:any)=>!x.linkId&&clipType(x)==='video'&&(mediaOf(x) as any)?.hasAudio)&&<View style={{height:31,marginBottom:5}}>
-      {clips.filter((x:any)=>!x.linkId&&clipType(x)==='video'&&(mediaOf(x) as any)?.hasAudio).map((x:any)=>
+    {voices.length>0&&<View style={{height:soundHeight,marginBottom:gap}}>
+      {voices.map((x:any)=>
         <Pressable key={x.id} onPress={()=>sound(x.id)} style={[css.block,{left:(gesture?.plan?.positions?.get(x.id)??x.start)*px,width:Math.max(2,(clipEnd(x)-x.start)*px-1),borderColor:s.soundSel===x.id?gold:'transparent',backgroundColor:'#25433f'}]}>
           <Text style={{color:'#7ddec0',fontSize:11}} numberOfLines={1}>{x.volume?'♫   '+Math.round(x.volume*100)+' %':'Muet'}</Text>
         </Pressable>)}
     </View>}
     </React.Fragment>)}
-    {!rows.length&&<Text style={{color:'#aaaabd',height:70,width:width-40,marginLeft:20-width/2,textAlign:'center'}}>Ajoute une vidéo, une photo ou un titre</Text>}
   </View>
 })
 export function Timeline({time,length,version,select,seek,playing,add,join,commit,zoom,sound}:any){
+  const {height}=useWindowDimensions()
+  const {rows,addTop}=useMemo(()=>trackLayout(s),[version])
   const ref=useRef<React.ComponentRef<typeof ScrollView>>(null)
   const drag=useRef(false)
   const [width,setWidth]=useState(0)
@@ -115,18 +116,18 @@ export function Timeline({time,length,version,select,seek,playing,add,join,commi
     if(!drag.current)ref.current?.scrollTo({x:time*s.pps,animated:false})
   },[time,width,version,playing])
   function move(e:any){if(drag.current)seek(Math.min(length,Math.max(0,e.nativeEvent.contentOffset.x/s.pps)))}
-  return <View onTouchStart={touch} onTouchMove={touch} onTouchEnd={()=>finish(true)} onTouchCancel={()=>finish(false)} onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{maxHeight:190,minHeight:84,backgroundColor:'#1a1a24',borderRadius:16,overflow:'hidden'}}>
+  return <View onTouchStart={touch} onTouchMove={touch} onTouchEnd={()=>finish(true)} onTouchCancel={()=>finish(false)} onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{maxHeight:Math.max(108,Math.min(264,height*.275)),minHeight:108,backgroundColor:'#1a1a24',borderRadius:16,overflow:'hidden'}}>
     <ScrollView scrollEnabled={!gesture} nestedScrollEnabled bounces={false} style={{flexGrow:0}}>
       <ScrollView ref={ref} scrollEnabled={!gesture} horizontal nestedScrollEnabled scrollEventThrottle={16} showsHorizontalScrollIndicator={false}
         onScrollBeginDrag={()=>{drag.current=true;seek(time)}} onScroll={move} decelerationRate="fast"
         onScrollEndDrag={e=>{move(e);drag.current=false}} onMomentumScrollBegin={()=>{drag.current=true}}
         onMomentumScrollEnd={e=>{move(e);drag.current=false}}>
-        <Tracks width={width} length={length} version={version} select={stable} begin={begin} gesture={gesture} join={join} sound={sound}/>
+        <Tracks rows={rows} width={width} length={length} version={version} select={stable} begin={begin} gesture={gesture} join={join} sound={sound}/>
       </ScrollView>
+      <Pressable accessibilityLabel="Ajouter un média" accessibilityRole="button" onPress={add} style={{position:'absolute',right:6,top:addTop,alignItems:'center',justifyContent:'center',width:41,height:44,borderRadius:12,backgroundColor:'#313141'}}>
+        <Icon id="plus" color={gold} size={22}/>
+      </Pressable>
     </ScrollView>
-    <Pressable accessibilityLabel="Ajouter un média" accessibilityRole="button" onPress={add} style={{position:'absolute',right:6,top:26,alignItems:'center',justifyContent:'center',width:41,height:44,borderRadius:12,backgroundColor:'#313141'}}>
-      <Text style={{color:gold,fontSize:23}}>＋</Text>
-    </Pressable>
     <View pointerEvents="none" style={{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:gold}}>
       <View style={{backgroundColor:gold,height:15,width:14,left:-6,borderRadius:6}}/>
     </View>

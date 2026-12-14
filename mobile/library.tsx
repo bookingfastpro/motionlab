@@ -53,7 +53,7 @@ export function MediaGrid({model,add,photos,files}:any){
   const columns=Math.max(3,Math.min(7,Math.floor(useWindowDimensions().width/108)))
   return <>
     {model?<View style={st.row}>
-      <Image source={(posters as any)[model.id]} style={{height:64,width:46,borderRadius:8}}/>
+      <Image resizeMode="contain" source={(posters as any)[model.id]} style={{height:64,width:46,borderRadius:8}}/>
       <View style={{flex:1,gap:4}}><Text style={st.title}>{model.name}</Text><Text style={st.small}>Choisis {model.slots} médias dans l’ordre des cadres</Text></View>
     </View>:<Chips values={['Tous',...Object.keys(categories)]} selected={kind} onPick={pick}/>}
     <FlatList key={columns} numColumns={columns} data={[{id:'import'},...data]} keyExtractor={m=>m.id} windowSize={4}
@@ -69,7 +69,7 @@ export function MediaGrid({model,add,photos,files}:any){
         }} style={{width:100/columns+'%' as any,padding:3}}>
           <View style={[st.tile,i>=0&&{borderColor:gold},importing&&{backgroundColor:'#343025',borderColor:'#65562d',borderStyle:'dashed'}]}>
             {importing?<><Icon id={model&&picked.length===model.slots?'check':'upload'} color={gold}/><Text style={[st.small,{color:gold}]}>{model&&picked.length===model.slots?'Créer':'Importer'}</Text></>:<>
-              {uri?<Image source={{uri}} style={StyleSheet.absoluteFill}/>:<Icon id={m.type==='audio'?'audio':'media'}/>}
+              {uri?<Image source={{uri}} resizeMode="contain" style={{width:'100%',height:'100%'}}/>:<Icon id={m.type==='audio'?'audio':'media'}/>}
               <View style={[st.badge,i>=0&&{backgroundColor:gold}]}>{i>=0?<Text style={{color:'#141419',fontWeight:'800'}}>{i+1}</Text>:<Icon id="plus" color="white" size={15}/>}</View>
               <View style={st.tag}><Text numberOfLines={1} style={{color:'white',fontSize:11}}>{m.type==='audio'?m.name:m.duration?time(m.duration):'Photo'}</Text></View>
             </>}
