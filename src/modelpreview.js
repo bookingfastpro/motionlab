@@ -2,7 +2,7 @@ import { propsAt, animFx, frameGeom, colorOf, cssFilter, needsPixels } from './e
 
 // Position et découpe exprimées dans le repère du canvas, une fois par
 // image à la préparation. Les titres au-dessus restent éditables en direct.
-export function modelPose(c, t, W, H, w, h) {
+export function modelPose(c, t, W, H, w, h, exportBlur = false) {
   if (t < c.start || t >= c.start + (c.out - c.in) / c.speed) return [];
   const v = propsAt(c, t), f = animFx(c, t);
   const cx = W * (.5 + v.x), cy = H * (.5 + v.y);
@@ -11,7 +11,7 @@ export function modelPose(c, t, W, H, w, h) {
     x: cx - w*k/2, y: cy - h*k/2, dw: w*k, dh: h*k,
     fx: cx - w*k/2, fy: cy - h*k/2, fw: w*k, fh: h*k, R: 0,
   };
-  if (f.blur > 0) throw Error('Flou dynamique');
+  if (f.blur > 0 && !exportBlur) throw Error('Flou dynamique');
   return [v.opacity * f.alpha, cx + f.dx * W, cy + f.dy * H, (v.rot + f.rot) * Math.PI / 180,
     f.scale * (c.flip ? -1 : 1), f.scale, g.fx-cx, g.fy-cy, g.fw, g.fh, g.R,
     g.x-cx, g.y-cy, g.dw, g.dh].map(n => Math.round(n * 10000) / 10000);

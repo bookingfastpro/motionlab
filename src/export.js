@@ -1,9 +1,9 @@
 // Export iOS : copie directe, montage simple ou composition native avec les originaux.
-// Rendu complet WebCodecs pour les effets restants, puis MediaRecorder en dernier recours.
-import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, deliverVideoWithAudio, encodeNative, saveMovie } from './native.js';
-import { exportPlan } from './exportPlan.js';
+// WebCodecs et MediaRecorder sont réservés au navigateur.
+import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, encodeNative, saveMovie, exportWorkspace } from './native.js';
+import { iosExport } from './iosExport.js';
 import { projectFonts } from './fontLibrary.js';
-import { compositionPlan, compositionPayload, copyCandidate } from './movieComposition.js';
+
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { state, projectDuration } from './state.js';
 import { mixProject, SR } from './audiomix.js';
@@ -37,23 +37,16 @@ async function pickVideoCodec(w, h, fps, bitrate) {
   for (const [lv, maxMbps, maxFs, maxBr] of AVC_LEVELS) {
     if (mbps <= maxMbps && fs <= maxFs && bitrate / 1e6 <= maxBr) { cands.push([`avc1.6400${lv.toString(16)}`, 'avc', 'H.264']); break; }
   }
-  const hevc = ['hvc1.1.6.L186.B0', 'hevc', 'HEVC'];
-  if (hasNativeImport && (Math.max(w,h) >= 3840 || fps > 60)) cands.unshift(hevc);
-  else cands.push(hevc);
-  if (!hasNativeImport) cands.push(['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
+  cands.push(['hvc1.1.6.L186.B0', 'hevc', 'HEVC'], ['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
   const configs = cands.map(([codec, mux, label]) => {
     const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
     if (mux === 'avc') cfg.avc = { format: 'avc' };
     return { cfg, mux, label };
   });
-  // Sur iPhone, essayer les deux codecs accélérés avant les réglages par défaut.
-  for (const hardware of hasNativeImport ? [true, false] : [false]) {
-    for (const { cfg, mux, label } of configs) {
-      const choice = hardware ? { ...cfg, hardwareAcceleration: 'prefer-hardware' } : cfg;
-      try {
-        if ((await VideoEncoder.isConfigSupported(choice)).supported) return { cfg: choice, mux, label };
-      } catch { /* suivant */ }
-    }
+  for (const item of configs) {
+    try {
+      if ((await VideoEncoder.isConfigSupported(item.cfg)).supported) return item;
+    } catch { /* suivant */ }
   }
   return null;
 }
@@ -115,8 +108,7 @@ export function openExport() {
   $('exportModal').hidden = false;
   $('exportProgress').hidden = true;
   $('exportOptions').hidden = false;
-  $('exportStatus').textContent = canEncode() || (hasNativeImport && (exportPlan(state) ||
-    compositionPlan(state, ...player.canvasSize(state.aspect, opt.res), opt.fps))) ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
+  $('exportStatus').textContent = hasNativeImport ? 'Encodage natif iOS · Codec automatique' : canEncode() ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
   $('exportStart').disabled = false;
   renderOptions();
 }
@@ -246,48 +238,60 @@ async function startExport() {
   try {
     await projectFonts(state.clips);
     controller.signal.throwIfAborted();
-    const plan = hasNativeImport && (exportPlan(state) || compositionPlan(state, width, height, fps));
-    let result, mix, size;
-    if (plan) {
-      $('exportEngine').textContent = plan.layers ? 'iOS · Composition native' : 'iOS · Montage simple';
-      if (plan.mix) {
-        mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
-        if (!mix) throw new Error('Impossible de préparer la piste audio.');
-      }
-      controller.signal.throwIfAborted();
-      try {
-        const prep = p => progress(0.05 + p * 0.01, 'Préparation des calques', Math.round(p * 100) + ' %');
-        if (plan.layers) prep(0);
-        const payload = plan.layers ? await compositionPayload(plan, controller.signal, prep) : plan;
-        controller.signal.throwIfAborted();
-        progress(0.06, 'Démarrage de l’encodage iOS');
-        const since = performance.now();
-        let lastCodec;
-        result = await encodeNative({ ...payload, width, height, fps, bitrate, allowCopy: copyCandidate(payload, opt.rateTouched) },
-          mix && audioBufferToWav(mix), controller.signal, (p, copying, codec) => {
-            if (codec && lastCodec !== codec) {
-              if (lastCodec) $('exportStatus').textContent = 'Nouvel essai avec le codec ' + codec + '.';
-              lastCodec = codec;
+    let size;
+    if (hasNativeImport) {
+      $('exportEngine').textContent = 'iOS · AVFoundation';
+      const result = await iosExport(state, {width,height,fps,bitrate,rateTouched:opt.rateTouched}, controller.signal, {
+        workspace: exportWorkspace,
+        status: label => progress(0.06,label),
+        mix: async () => {
+          const mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
+          return mix && audioBufferToWav(mix);
+        },
+        layerProgress: p => progress(0.05 + p * 0.01,'Préparation des calques',Math.round(p*100)+' %'),
+        effects: async (ranges,workspace) => {
+          // Un effet non disponible dans Core Image ne doit pas imposer
+          // le décodage web de toutes les autres séquences.
+          const count = ranges.reduce((n,[a,b])=>n+b-a,0);
+          let done = 0;
+          usingCanvas = true;
+          player.setExporting(true);
+          player.setResolution(opt.res);
+          try {
+            for (const [a,b] of ranges) for (let frame=a;frame<b;frame++) {
+              controller.signal.throwIfAborted();
+              progress(.06,'Préparation des effets spéciaux', (++done)+' / '+count);
+              await player.renderAt(frame/fps,controller.signal);
+              const jpeg=player.canvasEl().toDataURL('image/jpeg',.98).split(',')[1];
+              if (!jpeg) throw Error('Image de l’effet indisponible.');
+              await workspace.frame(frame,jpeg);
             }
+          } finally {
+            player.endPrecise();
+            player.setExporting(false);
+            player.setResolution(720);
+            player.seek(previousTime);
+            usingCanvas=false;
+          }
+        },
+        encode: (payload,wav,signal) => {
+          const since = performance.now();
+          $('exportEngine').textContent = payload.composition ? 'iOS · Composition Metal' : 'iOS · Montage natif';
+          return encodeNative(payload,wav,signal,(p,copying,codec)=>{
             if (codec) $('exportEngine').textContent = (copying ? 'Copie directe · ' : 'iOS natif · ') + codec;
-            rendering(p, since, copying);
+            rendering(p,since,copying);
           });
-      } catch (error) {
-        controller.signal.throwIfAborted();
-        console.warn('Rendu natif indisponible', error);
-        $('exportStatus').textContent = 'Rendu web de secours · ' + error.message;
-        progress(0, 'Préparation du rendu');
-      }
-    }
-    if (result) {
+        },
+      });
+      controller.signal.throwIfAborted();
       size = result.size;
       saving();
       const out = await saveMovie(result.uri, fileName('mp4'));
       afterDelivery(out);
       window.studioLastExport = { size: result.size, type: 'video/mp4', codec: result.codec, w: width, h: height, fps, bitrate: opt.rate,
-        engine: result.copied ? 'ios-copy' : plan.layers ? 'ios-composition' : 'ios', elapsedMs: Math.round(performance.now() - started) };
+        engine: result.engine, elapsedMs: Math.round(performance.now() - started) };
       $('exportEngine').textContent = (result.copied ? 'Copie directe · ' : 'iOS · ') + result.codec;
-    } else if (canEncode()) size = await runEncode(mix);
+    } else if (canEncode()) size = await runEncode();
     else size = await runRealtime();
     controller.signal.throwIfAborted();
     $('exportModal').dataset.phase = 'done';
@@ -314,7 +318,7 @@ async function startExport() {
 }
 
 // ---------- export image par image ----------
-async function runEncode(preparedMix) {
+async function runEncode() {
   const duration = projectDuration();
   if (duration <= 0) return;
   const { res, fps } = opt;
@@ -338,17 +342,16 @@ async function runEncode(preparedMix) {
   }
 
   usingCanvas = true;
-  $('exportEngine').textContent = (hasNativeImport ? 'Rendu web · ' : 'MotionLab · ') + video.label;
+  $('exportEngine').textContent = 'MotionLab · ' + video.label;
   player.setExporting(true);
   player.setResolution(res);
   try {
     status('Préparation du son…');
-    const mix = preparedMix || await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
+    const mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
     controller.signal.throwIfAborted();
     // app iOS : le son est ajouté ensuite par iOS (l'encodeur audio de la vue web y est absent ou peu fiable)
-    const nativeAudio = !!(mix && hasNativeImport);
-    const audio = mix && !nativeAudio ? await pickAudioCodec() : null;
-    if (mix && !audio && !nativeAudio) toast("Ce navigateur ne sait pas encoder le son : la vidéo sera exportée sans son.", 'error', 6000);
+    const audio = mix ? await pickAudioCodec() : null;
+    if (mix && !audio) toast("Ce navigateur ne sait pas encoder le son : la vidéo sera exportée sans son.", 'error', 6000);
 
     const target = writable ? new FileSystemWritableFileStreamTarget(writable) : new ArrayBufferTarget();
     const muxer = new Muxer({
@@ -428,11 +431,8 @@ async function runEncode(preparedMix) {
       const blob = new Blob([target.buffer], { type: 'video/mp4' });
       size = blob.size;
       if (isNative) status('Enregistrement dans Photos…');
-      const out = nativeAudio
-        ? await deliverVideoWithAudio(blob, audioBufferToWav(mix), fileName('mp4'), status)
-        : await deliverFile(blob, fileName('mp4'), { video: true });
+      const out = await deliverFile(blob, fileName('mp4'), { video: true });
       afterDelivery(out);
-      if (nativeAudio) size = null; // le MP4 intermédiaire ne contient pas encore le son
       window.studioLastExport = { size, type: blob.type, url: out.url, codec: video.label, w: W, h: H, fps, bitrate: opt.rate };
     }
     return size;

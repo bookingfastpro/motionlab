@@ -1056,6 +1056,35 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         }
     }
 
+    // Horloge vidéo pour les montages photo et les plages sans rush (ex. musique
+    // plus longue que la vidéo). Une seule image, indépendante de la durée.
+    private func makeClock(_ url: URL, _ length: CMTime) throws -> AVURLAsset {
+        let error = ProxyError(message: "Création du support de montage impossible")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let adapter = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+        guard writer.canAdd(input) else { throw error }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? error }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime: .zero)
+        var pixel: CVPixelBuffer?
+        guard let pool = adapter.pixelBufferPool,
+              CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixel) == kCVReturnSuccess,
+              let frame = pixel else { throw error }
+        CIContext().render(CIImage(color: .black).cropped(to: CGRect(x:0,y:0,width:64,height:64)), to: frame)
+        guard adapter.append(frame, withPresentationTime: .zero) else { throw writer.error ?? error }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: length)
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        guard done.wait(timeout: .now()+15) == .success, writer.status == .completed else { throw error }
+        return AVURLAsset(url: url)
+    }
+
     private func writeMovie(_ call: CAPPluginCall, _ job: String, _ token: Progress, _ dest: URL,
                             copying: inout Bool, retry: Bool, alternate: Bool?) throws -> (codec: String, frames: [String]) {
         let preview = call.getBool("preview") == true
@@ -1070,12 +1099,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         let color = UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                             blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
         let dir = try mediaDir()
+        var workspace: URL?
+        if !preview, let key = call.getString("workspace") {
+            guard key.range(of: #"^ml-render-[0-9a-f]{32}\z"#, options: .regularExpression) != nil else { throw invalid }
+            workspace = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent(key, isDirectory:true)
+        }
         var assets: [String: AVURLAsset] = [:]
         func asset(_ c: JSObject) throws -> AVURLAsset {
             guard let file = c["file"] as? String, file == (file as NSString).lastPathComponent,
                   file != "..", file != "." else { throw invalid }
             if let existing = assets[file] { return existing }
-            let source = AVURLAsset(url: dir.appendingPathComponent(file),
+            let folder = file.hasPrefix("source-") ? (workspace ?? dir) : dir
+            let source = AVURLAsset(url: folder.appendingPathComponent(file),
                                     options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             assets[file] = source
             return source
@@ -1182,11 +1218,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             plan["width"] = width
             plan["height"] = height
             plan["background"] = hex
-            let movie = try LiveComposition(plan, dir, token, exportFPS: Int32(fps))
+            let movie = try LiveComposition(plan, dir, token, exportFPS: Int32(fps), workspace: workspace)
             guard let rendered = movie.video else { throw invalid }
             comp = movie.composition
             video = rendered
             cursor = time(number(plan, "length"))
+            if movie.needsClock, let workspace {
+                let url = workspace.appendingPathComponent(UUID().uuidString+".mp4")
+                let clock = try makeClock(url,cursor)
+                guard let src = clock.tracks(withMediaType:.video).first,
+                      let lane = comp.addMutableTrack(withMediaType:.video,preferredTrackID:kCMPersistentTrackID_Invalid) else { throw invalid }
+                try lane.insertTimeRange(src.timeRange,of:src,at:.zero)
+                lane.scaleTimeRange(CMTimeRange(start:.zero,duration:src.timeRange.duration),toDuration:cursor)
+            }
         } else {
             video.instructions = instructions
         }
@@ -1202,8 +1246,15 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             // Les pistes non superposées partagent un même décodeur.
             var ends: [Double] = []
             for c in sounds {
-                guard !token.isCancelled, let src = try asset(c).tracks(withMediaType: .audio).first else { throw invalid }
+                guard !token.isCancelled else { throw invalid }
+                guard let src = try asset(c).tracks(withMediaType: .audio).first else {
+                    if !preview && c["optional"] as? Bool == true { continue }
+                    throw ProxyError(message:"Piste audio introuvable dans un média du montage.")
+                }
                 let start = number(c, "start"), from = number(c, "from"), length = number(c, "to") - from
+                let begin = max(from, src.timeRange.start.seconds)
+                let end = min(from + length, CMTimeRangeGetEnd(src.timeRange).seconds)
+                if end <= begin && !preview { continue }
                 let index = ends.firstIndex(where: { $0 <= start + 0.00001 }) ?? ends.count
                 if index == ends.count {
                     guard let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw invalid }
@@ -1211,11 +1262,9 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                     params.append(AVMutableAudioMixInputParameters(track: dst))
                     ends.append(0)
                 }
-                let begin = max(from, src.timeRange.start.seconds)
-                let end = min(from + length, CMTimeRangeGetEnd(src.timeRange).seconds)
                 guard end > begin else { throw invalid }
                 let range = CMTimeRange(start: time(begin), duration: time(end - begin))
-                let speed = tiled ? number(c, "speed", 1) : 1
+                let speed = tiled || !preview ? number(c, "speed", 1) : 1
                 guard speed > 0 else { throw invalid }
                 let offset = speed == 1 ? CMTimeSubtract(range.start, time(from)) : time((begin - from) / speed)
                 let at = CMTimeAdd(time(start), offset)
@@ -1226,11 +1275,11 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 }
                 let volume = Float(number(c, "volume", 1))
                 let fadeIn = number(c, "fadeIn"), fadeOut = number(c, "fadeOut")
-                if composition != nil && fadeIn > 0 {
+                if !preview && fadeIn > 0 {
                     params[index].setVolumeRamp(fromStartVolume: 0, toEndVolume: volume,
                         timeRange: CMTimeRange(start: time(start), duration: time(fadeIn)))
                 } else { params[index].setVolume(volume, at: at) }
-                if composition != nil && fadeOut > 0 {
+                if !preview && fadeOut > 0 {
                     params[index].setVolumeRamp(fromStartVolume: volume, toEndVolume: 0,
                         timeRange: CMTimeRange(start: time(start + length / speed - fadeOut), duration: time(fadeOut)))
                 }

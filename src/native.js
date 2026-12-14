@@ -209,14 +209,47 @@ export const soundBankBridge = {
 async function writeCacheFile(blob, name, onProgress) {
   const { Filesystem, Directory } = await fs();
   const CHUNK = 3 * 1024 * 1024; // multiple de 3 : chaque morceau donne un base64 complet
-  await Filesystem.writeFile({ path: name, directory: Directory.Cache, data: '' });
+  if (!blob.size) throw new Error('Fichier temporaire vide.');
   for (let o = 0; o < blob.size; o += CHUNK) {
     const data = await blobToBase64(blob.slice(o, o + CHUNK));
-    await Filesystem.appendFile({ path: name, directory: Directory.Cache, data });
+    const chunk = { path: name, directory: Directory.Cache, data };
+    if (o === 0) await Filesystem.writeFile(chunk);
+    else await Filesystem.appendFile(chunk);
     onProgress?.(Math.min(1, (o + CHUNK) / blob.size));
   }
   const { uri } = await Filesystem.getUri({ path: name, directory: Directory.Cache });
   return uri;
+}
+
+// Dossier privé pour un seul export. Les rushs déjà natifs restent à leur emplacement.
+export async function exportWorkspace(signal) {
+  const { Filesystem, Directory } = await fs();
+  const path = 'ml-render-' + Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const directory = Directory.Cache;
+  await Filesystem.mkdir({path,directory});
+  let serial = 0;
+  async function write(name,data) {
+    signal.throwIfAborted();
+    await Filesystem.writeFile({path:path+'/'+name,directory,data});
+    return name;
+  }
+  return {
+    path,
+    texture: data => write('overlay-'+(serial++)+'.png',data),
+    cube: async blob => write('grade-'+(serial++)+'.lut',await blobToBase64(blob)),
+    frame: (index,data) => write('frame-'+index+'.jpg',data),
+    async original(media) {
+      const ext = media.name?.match(/\.(mov|mp4|m4v|webm|mkv|avi|mp3|wav|m4a|aac|aif|aiff|caf)$/i)?.[1] || 'mp4';
+      const file = 'source-'+(serial++)+'.'+ext;
+      const response = await fetch(media.url,{signal});
+      if (!response.ok) throw Error('Rush inaccessible : '+media.name);
+      await writeCacheFile(await response.blob(),path+'/'+file,()=>signal.throwIfAborted());
+      return file;
+    },
+    async release() {
+      await Filesystem.rmdir({path,directory,recursive:true}).catch(e=>console.warn('Nettoyage export',e));
+    },
+  };
 }
 
 /**

@@ -1,7 +1,7 @@
 // Export iOS seulement. Les vidéos restent sur disque. Le pont reçoit les
 // paramètres des calques et les images fixes, jamais les images des rushs.
 import { modelPose } from './modelpreview.js';
-import { animFx, lookOf, needsPixels, propsAt } from './effects.js';
+import { animFx, lookOf, needsPixels, propsAt, processPixels, BLENDS, MASKS } from './effects.js';
 import { drawText } from './text.js';
 import { motionUnit, introLength } from './kinetic.js';
 import { elementOf, elementIntro } from './elements.js';
@@ -11,7 +11,8 @@ import { widgetOf, widgetIntro } from './widgets.js';
 import { transitionSource, modelCuts, modelTiming } from './cut.js';
 
 const transitions = new Set(['fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown',
-  'white', 'black', 'wipe', 'zoom', 'blur', 'circle']);
+  'white', 'black', 'wipe', 'zoom', 'blur', 'circle', 'zoomOut','coverLeft','coverUp',
+  'reveal','bounce','split','luma','desat','wipeSoft','wipeDiag','barn','pixelate','spin']);
 const animated = c => c.motion || c.frame || c.keys?.length ||
   [c.animIn, c.animOut, c.animLoop].some(a => a && a.type !== 'none');
 
@@ -55,12 +56,12 @@ export function titleLayer(c, z, fps, cut) {
     count:animated(c) ? Math.ceil(duration * fps) : 1 };
 }
 
-export function compositionPlan({ clips, tracks, media, background }, width, height, fps) {
+export function compositionPlan({ clips, tracks, media, background }, width, height, fps, extended = false) {
   if (!/^#[a-f0-9]{6}$/i.test(background)) return null;
   const sources = new Map(media.map(m => [m.id, m]));
   const { incoming } = modelCuts({ clips, tracks });
   const order = new Map(tracks.map((t, i) => [t.id, -i]));
-  const layers = [], audio = [];
+  const layers = [], audio = [], patches = [];
   let length = 0, mix = false, videos = 0, samples = 0;
   for (const c of [...clips].sort((a, b) => a.start - b.start)) {
     const m = sources.get(c.mediaId);
@@ -72,21 +73,26 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
     length = Math.max(length, end);
     const timing = { start: c.start, end, from: c.in, to: c.out, speed: c.speed };
     if (!text && m.type !== 'image' && c.volume > 0 && m.hasAudio !== false) {
-      if (!m.native || !m.file || c.speed !== 1 || c.denoise || c.enhance || c.isolate ||
+      if (!m.native || !m.file || (!extended && c.speed !== 1) || c.denoise || c.enhance || c.isolate ||
           c.volume > 1 || (c.fadeIn || 0) + (c.fadeOut || 0) > duration) mix = true;
-      audio.push({ ...timing, file: m.file, volume: c.volume, fadeIn: c.fadeIn || 0, fadeOut: c.fadeOut || 0 });
+      audio.push({ ...timing, file: m.file, volume: c.volume, fadeIn: c.fadeIn || 0, fadeOut: c.fadeOut || 0,
+        ...(extended && m.type==='video' && m.hasAudio == null && !c.audioOnly ? {optional:true} : {}) });
     }
     if (c.audioOnly || m?.type === 'audio') continue;
-    if (!order.has(c.track) || c.stab || c.removeBg || needsPixels(c) || c.bgFill === 'blur' ||
-        (c.mask && c.mask !== 'none') || (c.blend && c.blend !== 'source-over') ||
-        c.animIn?.type === 'blur' || c.animOut?.type === 'blur') return null;
+    if (!order.has(c.track)) return null;
+    const look = lookOf(c);
+    let patch = (c.stab && !(extended && c.stab.samples?.length)) || c.removeBg || (!extended && (needsPixels(c) || c.bgFill === 'blur')) ||
+        (c.mask && c.mask !== 'none' && (!extended || !MASKS[c.mask])) ||
+        (c.blend && c.blend !== 'source-over' && (!extended || !BLENDS[c.blend])) ||
+        (!extended && (c.animIn?.type === 'blur' || c.animOut?.type === 'blur'));
     const item = { ...timing, z: order.get(c.track) };
+    if (extended && c.blend) item.blend = c.blend;
     if (c.linkId) item.group = c.linkId;
     let intro = 0;
     if (text) {
       const title = titleLayer(c,item.z,fps);
-      if (!title) return null;
-      intro = title.intro;
+      if (!title && !extended) return null;
+      intro = title ? title.intro : duration;
     } else {
       if (!(m.width > 0 && m.height > 0)) return null;
       if (m.type === 'video' && m.native && m.file) {
@@ -95,7 +101,11 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
       } else if (m.type === 'image' && m.native && m.file) {
         item.imageFile = m.file;
       } else if (m.type !== 'image' || !m.url) return null;
-      const { brightness, contrast, saturation, hue, sepia, blur } = lookOf(c);
+      const { brightness, contrast, saturation, hue, sepia, blur } = look;
+      if (extended) {
+        if (needsPixels(c)) item.grade = { ...look, chroma:c.chroma?.on ? c.chroma : undefined };
+        if (c.bgFill === 'blur') item.blurFill = true;
+      }
       Object.assign(item, { brightness, contrast, saturation, hue, sepia, blur,
         line: (c.frame?.bw || 0) * Math.min(width, height) / 1000, stroke: c.frame?.bc || '#ffffff',
         shadow: c.frame?.sh || 0, glow: c.frame?.gc || '' });
@@ -103,19 +113,46 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
     const prev = transitionSource(clips, c);
     const cut = incoming.get(c);
     if (cut) {
-      if (!transitions.has(cut.type)) return null;
+      if (!transitions.has(cut.type)) {
+        if (!extended) return null;
+        patches.push([cut.at-cut.d,cut.at]);
+      }
     } else if (prev) {
-      if (text || prev.text != null || (c.animIn?.type && c.animIn.type !== 'none') ||
-          !transitions.has(c.trans.type) || !(c.trans.dur > 0)) return null;
+      if (!(c.trans.dur > 0)) return null;
       item.transition = c.trans.type;
       item.overlap = Math.min(c.start - prev.start, duration, (prev.out - prev.in) / prev.speed, c.trans.dur);
+      if (text || prev.text != null || (c.animIn?.type && c.animIn.type !== 'none') ||
+          !transitions.has(c.trans.type)) {
+        if (!extended) return null;
+        patches.push([c.start-item.overlap,c.start]);
+      }
     }
-    const count = animated(c) ? Math.ceil(duration * fps) : 1;
-    if ((samples += count) > 24000) return null;
+    if (patch) {
+      if (!extended) return null;
+      patches.push([cut ? cut.at-cut.d : c.start-(item.overlap || 0),end]);
+      continue;
+    }
+    const count = animated(c) || c.stab ? Math.ceil(duration * fps) : 1;
+    if ((samples += count) > 24000 && !extended) return null;
     layers.push({ c, m, item, count, intro, cut });
   }
-  if (!videos) return null;
-  return { width, height, fps, background, length, layers, mix, audio: mix ? [] : audio };
+  if (!videos && !extended) return null;
+  return { width, height, fps, background, length, layers, mix, audio: mix ? [] : audio,
+    patches: mergeFrames(patches,fps,length) };
+}
+
+// Intervalles semi-ouverts. Deux effets simultanés ne produisent qu'une image.
+export function mergeFrames(patches, fps, length) {
+  const merged = [];
+  for (const [a,b] of patches.sort((x,y)=>x[0]-y[0])) {
+    const start = Math.max(0,Math.ceil(a*fps-1e-7));
+    const end = Math.ceil(Math.min(length,b)*fps-1e-7);
+    if (end <= start) continue;
+    const last = merged.at(-1);
+    if (last && last[1] >= start) last[1] = Math.max(last[1],end);
+    else merged.push([start,end]);
+  }
+  return merged;
 }
 
 function png(canvas) {
@@ -163,12 +200,41 @@ function titlePose(c, t, width, height, { w, h }) {
     -w/2, -h/2, w, h, 0, -w/2, -h/2, w, h];
 }
 
-export async function compositionPayload(plan, signal, report = () => {}) {
+// Table RVB fixe en ordre rouge, vert, bleu. Les valeurs sont prémultipliées
+// pour CIColorCubeWithColorSpace, y compris les transparences du fond vert.
+export function gradeCube(grade) {
+  const n=32, data=new Uint8ClampedArray(n*n*n*4);
+  for (let i=0;i<n*n*n;i++) {
+    data[i*4]=(i%32)*255/31;
+    data[i*4+1]=((i>>5)%32)*255/31;
+    data[i*4+2]=(i>>10)*255/31;
+    data[i*4+3]=255;
+  }
+  processPixels({data,width:1024,height:32},{chroma:grade.chroma},{
+    ...grade,grain:0,vignette:0,scanlines:0,sharpen:0,rgbShift:0,posterize:0,
+  });
+  const floats=new Float32Array(data.length);
+  for (let i=0;i<data.length;i+=4) {
+    const alpha=data[i+3]/255;
+    for(let k=0;k<3;k++) floats[i+k]=alpha*data[i+k]/255;
+    floats[i+3]=alpha;
+  }
+  return new Blob([floats]);
+}
+
+export async function compositionPayload(plan, signal, report = () => {}, stage) {
   const { layers, width, height, fps, length, background, audio, mix } = plan;
   const visual = [];
+  const cubes = new Map();
   let bytes = 0, lastYield = performance.now();
   for (const [index, { c, m, item, count, intro, cut }] of layers.entries()) {
     signal.throwIfAborted();
+    const g = item.grade;
+    if (stage && g && (g.shadowAmt || g.highlightAmt || g.duoAmt || g.chroma)) {
+      const key = JSON.stringify(g);
+      if (!cubes.has(key)) cubes.set(key,await stage.cube(gradeCube(g)));
+      item.cube = cubes.get(key);
+    }
     const cuts = [item.start];
     if (intro) {
       for (let frame = Math.ceil(item.start * fps) + 1; frame / fps < item.end; frame++) {
@@ -192,13 +258,35 @@ export async function compositionPayload(plan, signal, report = () => {}) {
       if (c.text != null && !title) continue;
       const data = title?.data ?? (m?.type === 'image' && !item.imageFile ? await still(m) : undefined);
       // Borner les copies temporaires de la passerelle iOS.
-      if ((bytes += data?.length || 0) > 16 * 1024 * 1024 || visual.length >= 1000) throw Error('Composition trop volumineuse');
-      const poses = [];
+      if (!stage && ((bytes += data?.length || 0) > 16 * 1024 * 1024 || visual.length >= 1000)) throw Error('Composition trop volumineuse');
+      const poses = [], adjustments = [];
+      const dynamicBlur = c.animIn?.type === 'blur' || c.animOut?.type === 'blur';
+      const samples = c.stab?.samples;
+      let stabIndex = 0;
       const frames = count === 1 ? 1 : Math.max(1, Math.ceil(end * fps - 1e-7) - first);
       for (let i = 0; i < frames; i++) {
         const t = Math.max(start, Math.min(end - 1e-8, (first + i) / fps));
         const pose = title ? titlePose(c, t, width, height, title)
-          : modelPose(c, t, width, height, m.width, m.height);
+          : modelPose(c, t, width, height, m.width, m.height, !!stage);
+        if (stage && (dynamicBlur || samples?.length)) {
+          const blur = dynamicBlur ? animFx(c,t).blur : 0;
+          if (samples?.length) {
+            const at = c.in + (t-c.start)*c.speed;
+            while (stabIndex+1 < samples.length && samples[stabIndex+1].t <= at) stabIndex++;
+            const a = samples[stabIndex], b = samples[stabIndex+1] || a;
+            const k = Math.max(0, Math.min(1,(at-a.t)/(b.t-a.t || 1)));
+            const value = key => a[key]+(b[key]-a[key])*k;
+            adjustments.push([blur,value('dx'),value('dy'),value('da'),c.stab.zoom || 1.08]);
+          } else adjustments.push([blur]);
+        }
+        if (!title && c.mask && c.mask !== 'none') {
+          const side = Math.min(pose[8],pose[9]);
+          if (c.mask !== 'rounded') {
+            pose[6]+=(pose[8]-side)/2; pose[7]+=(pose[9]-side)/2;
+            pose[8]=pose[9]=side;
+          }
+          pose[10]=c.mask==='circle' ? side/2 : c.mask==='rounded' ? side*.12 : 0;
+        }
         if (pose.length !== 15 || !pose.every(Number.isFinite)) throw Error('Position de calque invalide');
         poses.push(pose);
         if (i % 120 === 0 && performance.now() - lastYield > 16) {
@@ -209,6 +297,11 @@ export async function compositionPayload(plan, signal, report = () => {}) {
         }
       }
       const layer = { ...item, start, end, data, poses };
+      if (adjustments.length) layer.adjustments = adjustments;
+      if (stage && data) {
+        layer.texture = await stage.texture(data);
+        delete layer.data;
+      }
       if (cut) modelTiming(layer,cut);
       visual.push(layer);
     }
