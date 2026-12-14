@@ -6,9 +6,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableString
-import android.text.style.AbsoluteSizeSpan
-import android.text.style.ForegroundColorSpan
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.media3.common.util.Size
 import android.view.SurfaceView
 import androidx.media3.common.*
 import androidx.media3.common.audio.*
@@ -27,12 +27,53 @@ import kotlin.math.roundToLong
 private fun JSONObject.us(key:String) = (getDouble(key)*1000000).roundToLong()
 private fun JSONObject.list(key:String) = getJSONArray(key).let { array -> List(array.length()){ array.getJSONObject(it) } }
 
+private fun JSONObject.begin()=us("start")-(optDouble("overlap",0.0)*1e6).roundToLong()
+private val hidden = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+
+private fun pose(c:JSONObject,time:Long,w:Int,h:Int,fps:Int):OverlaySettings {
+    val poses=c.getJSONArray("poses")
+    val local=(time-c.us("start")).coerceAtLeast(0)
+    val p=poses.getJSONArray((local*fps/1000000).toInt().coerceAtMost(poses.length()-1))
+    val q=if(time>=c.us("start"))0.0 else (c.us("start")-time).toDouble()/(c.us("start")-c.begin()).coerceAtLeast(1L)
+    val transition=c.optString("transition")
+    val r=if(transition=="zoom")1-.38*q else 1.0
+    var x=2*p.getDouble(1)/w-1
+    var y=1-2*p.getDouble(2)/h
+    when(transition){
+        "slideLeft"->x+=q*2
+        "slideRight"->x-=q*2
+        "slideUp"->y-=q*2
+        "slideDown"->y+=q*2
+    }
+    val sx=p.getDouble(4)*r
+    val sy=p.getDouble(5)*r
+    val bx=x.coerceIn(-1.0,1.0)
+    val by=y.coerceIn(-1.0,1.0)
+    if(sx<=.001||sy<=.001||kotlin.math.abs(bx-x)>sx||kotlin.math.abs(by-y)>sy)return hidden
+    val alpha=p.getDouble(0)*(if(transition=="fade"||transition=="zoom")1-q else 1.0)
+    return StaticOverlaySettings.Builder().setAlphaScale(alpha.toFloat().coerceIn(0f,1f))
+        .setBackgroundFrameAnchor(bx.toFloat(),by.toFloat())
+        .setOverlayFrameAnchor(((bx-x)/sx).toFloat(),((by-y)/sy).toFloat())
+        .setRotationDegrees(-Math.toDegrees(p.getDouble(3)).toFloat())
+        .setScale(sx.toFloat(),sy.toFloat()).build()
+}
+
+private fun lut(file:File):SingleColorLut {
+    val values=java.nio.ByteBuffer.wrap(file.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+    return SingleColorLut.createFromCube(Array(32){r->Array(32){g->IntArray(32){b->
+        val i=(r+g*32+b*1024)*4
+        Color.rgb((values[i]*255).toInt(),(values[i+1]*255).toInt(),(values[i+2]*255).toInt())
+    }}})
+}
+
 private fun composition(raw:String): Composition {
     val plan = JSONObject(raw)
     val root = File(requireNotNull(Uri.parse(plan.getString("root")).path))
     val width = plan.getInt("width")
     val height = plan.getInt("height")
     val length = plan.us("length")
+    val cache=File(requireNotNull(Uri.parse(plan.getString("workspace")).path))
+    val fps=plan.getInt("fps")
     val sequences = mutableListOf<EditedMediaItemSequence>()
     val visual = plan.list("visual")
     val titles = visual.filter { it.has("title") }
@@ -42,7 +83,7 @@ private fun composition(raw:String): Composition {
         val seq = EditedMediaItemSequence.Builder(setOf(track))
         var cursor = 0L
         for(c in clips){
-            val start = c.us("start")
+            val start = c.begin()
             require(start >= cursor-1000) { "Superposition sur une même piste non prise en charge" }
             if(start > cursor+1000) seq.addGap(start-cursor)
             val file = File(root,c.getString("file"))
@@ -54,7 +95,7 @@ private fun composition(raw:String): Composition {
                 .setStartPositionMs(c.us("from")/1000).setEndPositionMs(c.us("to")/1000).build())
             val item = EditedMediaItem.Builder(source.build()).setRemoveAudio(video).setRemoveVideo(!video)
             if(!image) item.setDurationUs(c.us("sourceDuration"))
-            val speed = c.getDouble("speed").toFloat()
+            val speed = (c.getDouble("speed")*(c.us("end")-c.us("start"))/(c.us("end")-start)).toFloat()
             if(!image && speed!=1f) item.setSpeed(object:SpeedProvider {
                 override fun getSpeed(timeUs:Long)=speed
                 override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
@@ -62,15 +103,18 @@ private fun composition(raw:String): Composition {
             if(video){
                 if(image) item.setFrameRate(plan.getInt("fps"))
                 val fit = if(c.optBoolean("cover")) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT
-                val scale = c.optDouble("scale",1.0).toFloat()
-                val fx = mutableListOf<Effect>(Presentation.createForWidthAndHeight(width,height,fit))
+                val first=c.getJSONArray("poses").getJSONArray(0)
+                val frameWidth=first.getDouble(8).toInt().coerceIn(2,width*2)
+                val frameHeight=first.getDouble(9).toInt().coerceIn(2,height*2)
+                val fx = mutableListOf<Effect>(Presentation.createForWidthAndHeight(frameWidth,frameHeight,if(c.optBoolean("frame"))Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else fit))
                 val brightness = c.optDouble("brightness",0.0).toFloat()
                 val contrast = c.optDouble("contrast",0.0).toFloat()
                 val saturation = c.optDouble("saturation",0.0).toFloat()
                 if(brightness!=0f) fx.add(Brightness((brightness/100).coerceIn(-1f,1f)))
                 if(contrast!=0f) fx.add(Contrast((contrast/100).coerceIn(-1f,1f)))
                 if(saturation!=0f) fx.add(HslAdjustment.Builder().adjustSaturation(saturation.coerceIn(-100f,100f)).build())
-                if(scale!=1f) fx.add(ScaleAndRotateTransformation.Builder().setScale(scale,scale).build())
+                if(c.has("cube"))fx.add(lut(File(cache,c.getString("cube"))))
+                if(c.optDouble("blur",0.0)>0)fx.add(GaussianBlur(c.getDouble("blur").toFloat()))
                 item.setEffects(Effects(emptyList(),fx))
             } else {
                 val gain = c.getDouble("volume").toFloat()
@@ -89,29 +133,48 @@ private fun composition(raw:String): Composition {
         if(length>cursor+1000) seq.addGap(length-cursor)
         sequences.add(seq.build())
     }
-    lane(videos,true)
+    // La première séquence de Media3 est au premier plan. Les intervalles
+    // disjoints partagent un décodeur, les raccords passent sur un autre.
+    val lanes=mutableListOf<MutableList<JSONObject>>()
+    for(c in videos.sortedWith(compareByDescending<JSONObject>{it.getInt("z")}.thenByDescending{it.us("start")})){
+        var min=0
+        for((i,items) in lanes.withIndex())if(items.any{it.begin()<c.us("end") && it.us("end")>c.begin()})min=i+1
+        if(min==lanes.size)lanes.add(mutableListOf())
+        lanes[min].add(c)
+    }
+    if(lanes.isEmpty()) lanes.add(mutableListOf())
+    lanes.forEach{it.sortBy{c->c.begin()};lane(it,true)}
+    val compositor=object:VideoCompositorSettings{
+        override fun getOutputSize(inputSizes:List<Size>)=Size(width,height)
+        override fun getOverlaySettings(inputId:Int,presentationTimeUs:Long):OverlaySettings{
+            val c=lanes.getOrNull(inputId)?.firstOrNull{ presentationTimeUs in it.begin() until it.us("end") } ?: return hidden
+            return pose(c,presentationTimeUs,width,height,fps)
+        }
+    }
     plan.list("audio").groupBy { it.getString("track") }.values.forEach { lane(it,false) }
     val effects = mutableListOf<Effect>(Presentation.createForWidthAndHeight(width,height,Presentation.LAYOUT_SCALE_TO_FIT))
-    if(titles.isNotEmpty()){
-        val overlays = titles.sortedBy { it.getInt("z") }.map { c ->
-            val start = c.us("start")
-            val end = c.us("end")
-            val empty = SpannableString(" ")
-            val line = SpannableString(c.getString("title"))
-            line.setSpan(AbsoluteSizeSpan(c.getDouble("size").toInt()),0,line.length,0)
-            line.setSpan(ForegroundColorSpan(Color.parseColor(c.getString("color"))),0,line.length,0)
-            val scale = c.getDouble("scale").toFloat()
-            val settings = StaticOverlaySettings.Builder().setScale(scale,scale)
-                .setBackgroundFrameAnchor((2*c.getDouble("x")).toFloat().coerceIn(-1f,1f),
-                    (-2*c.getDouble("y")).toFloat().coerceIn(-1f,1f)).build()
-            object:TextOverlay(){
-                override fun getOverlaySettings(presentationTimeUs:Long):OverlaySettings = settings
-                override fun getText(presentationTimeUs:Long) = if(presentationTimeUs in start until end) line else empty
+    for(group in titles.groupBy{it.getInt("z")}.toSortedMap().values){
+        val overlay=object:BitmapOverlay(){
+            private val empty=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
+            private var last=""
+            private var bitmap=empty
+            fun active(t:Long)=group.firstOrNull{t in it.us("start") until it.us("end")}
+            override fun getOverlaySettings(presentationTimeUs:Long):OverlaySettings =
+                active(presentationTimeUs)?.let{pose(it,presentationTimeUs,width,height,fps)} ?: hidden
+            override fun getBitmap(presentationTimeUs:Long):Bitmap{
+                val c=active(presentationTimeUs) ?: return empty
+                val i=((presentationTimeUs-c.us("start"))*c.getInt("textureRate")/1000000).toInt().coerceAtMost(c.getInt("textureCount")-1)
+                val name=c.getString("texture").removeSuffix(".png")+(if(i>0)".$i" else "")+".png"
+                if(name!=last){
+                    bitmap=requireNotNull(BitmapFactory.decodeFile(File(cache,name).path))
+                    last=name
+                }
+                return bitmap
             }
         }
-        effects.add(OverlayEffect(overlays))
+        effects.add(OverlayEffect(listOf(overlay)))
     }
-    return Composition.Builder(sequences).setEffects(Effects(emptyList(),effects)).build()
+    return Composition.Builder(sequences).setVideoCompositorSettings(compositor).setEffects(Effects(emptyList(),effects)).build()
 }
 
 class MotionEngineModule:Module(){
@@ -193,7 +256,7 @@ class Monitor(context:Context,appContext:AppContext):ExpoView(context,appContext
     fun load(raw:String){
         close()
         try{
-            val p=CompositionPlayer.Builder(context).build()
+            val p=CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
             player=p
             p.addListener(object:Player.Listener{
                 override fun onPlayerError(error:PlaybackException){onFailure(mapOf("message" to error.errorCodeName))}

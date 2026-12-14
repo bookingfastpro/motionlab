@@ -1,5 +1,5 @@
 import {modelPose} from '../src/modelpreview.js'
-import {lookOf} from '../src/effects.js'
+import {lookOf,animFx,BLENDS,MASKS} from '../src/effects.js'
 import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
 import {state,checkpoint,montageStart,createTrack,newId,mainVideoTrackId} from '../src/state.js'
@@ -67,11 +67,11 @@ export function buildPlan(s,platform,short=720){
     const m=sources.get(c.mediaId),title=c.text!=null
     if(!title&&!m) throw Error('Média manquant')
     const duration=(c.out-c.in)/c.speed
-    const part={file:m?.file,sourceDuration:Math.max(c.out,m?.duration||0),start:c.start,end:c.start+duration,from:c.in,to:c.out,speed:c.speed,track:c.track}
+    const part={clipId:c.id,file:m?.file,sourceDuration:Math.max(c.out,m?.duration||0),start:c.start,end:c.start+duration,from:c.in,to:c.out,speed:c.speed,track:c.track}
     length=Math.max(part.end,length)
     if(!title&&m.type!=='image'&&c.volume>0&&m.hasAudio!==false){
       audio.push({...part,volume:c.volume,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0})
-      if(c.enhance||c.denoise||c.isolate)warnings.add('traitement de voix')
+      if(platform!=='ios'&&(c.enhance||c.denoise||c.isolate))warnings.add('traitement de voix')
       if(platform==='android'&&(c.fadeIn||c.fadeOut))warnings.add('fondus audio')
     }
     if(c.audioOnly||m?.type==='audio')continue
@@ -80,7 +80,7 @@ export function buildPlan(s,platform,short=720){
       item.title=c.style?.upper?c.text.toUpperCase():c.text
       item.color=c.style?.color||'#ffffff'
       item.size=Math.min(300,Math.max(10,c.style?.size||70))*short/1000
-      if(c.style?.font||c.words||c.style?.element)warnings.add('typographie simplifiée')
+      if(c.style?.avatar)warnings.add('portrait personnalisé')
     }else if(m.type==='image') item.imageFile=m.file
     const cut=incoming.get(c),prev=transitionSource(s.clips,c)
     if(cut)modelTiming(item,cut)
@@ -88,23 +88,72 @@ export function buildPlan(s,platform,short=720){
       item.transition=c.trans.type
       item.overlap=Math.min(c.start-prev.start,duration,c.trans.dur)
     }
-    if(item.transition&&(!transitions.includes(item.transition)||platform==='android'))warnings.add('transition')
+    if(item.transition&&(!transitions.includes(item.transition)||platform==='android'&&!['fade','slideLeft','slideRight','slideUp','slideDown','zoom'].includes(item.transition)))warnings.add('transition')
     const look=lookOf(c)
     for(const k of ['brightness','contrast','saturation','hue','sepia','blur'])item[k]=look[k]
-    if(c.removeBg||c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on||c.filter?.id||
-      Object.keys(c.color||{}).some(k=>!['brightness','contrast','saturation'].includes(k)&&c.color[k]))warnings.add('effets avancés')
-    const animated=c.motion||c.frame||c.keys?.length||[c.animIn,c.animOut,c.animLoop].some(a=>a&&a.type!=='none')
-    const count=animated&&platform==='ios'?Math.ceil(duration*fps):1
+    const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on
+    if(c.removeBg||platform!=='ios'&&complex||c.mask&&!Object.hasOwn(MASKS,c.mask)||c.blend&&!Object.hasOwn(BLENDS,c.blend))warnings.add('effets avancés')
+    item.blend=c.blend
+    item.stroke=c.frame?.bc||'#ffffff'
+    item.line=(c.frame?.bw||0)*short/1000
+    item.shadow=c.frame?.sh||0
+    item.glow=c.frame?.gc||''
+    if(c.filter?.id||c.color||c.chroma?.on||c.quality){
+      item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
+      if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
+    }
+    const animated=c.stab?.samples?.length||c.motion||c.frame||c.keys?.length||[c.animIn,c.animOut,c.animLoop].some(a=>a&&a.type!=='none')
+    const count=animated?Math.max(1,Math.ceil(duration*fps-1e-7)):1
     if((frames+=count)>36000)throw Error('Montage animé trop long pour cette version')
     item.poses=Array.from({length:count},(_,i)=>modelPose(c,c.start+i/fps,width,height,title?width:m.width||width,title?height:m.height||height,true))
+    if(c.mask&&c.mask!=='none')for(const p of item.poses){
+      const size=Math.min(p[8],p[9])
+      if(c.mask!=='rounded'){
+        p[6]+=(p[8]-size)/2
+        p[7]+=(p[9]-size)/2
+        p[8]=p[9]=size
+      }
+      p[10]=c.mask==='circle'?size/2:c.mask==='rounded'?size*.12:0
+    }
+    const samples=c.stab?.samples
+    if(samples?.length||[c.animIn,c.animOut].some(x=>x?.type==='blur')){
+      let j=0
+      item.adjustments=item.poses.map((_,i)=>{
+        const blur=animFx(c,c.start+i/fps).blur||0
+        if(!samples?.length)return [blur]
+        const at=c.in+i*c.speed/fps
+        while(j+1<samples.length&&samples[j+1].t<=at)j++
+        const a=samples[j],b=samples[j+1]||a
+        const k=Math.max(0,Math.min(1,(at-a.t)/(b.t-a.t||1)))
+        return [blur,...['dx','dy','da'].map(key=>a[key]+(b[key]-a[key])*k),c.stab.zoom||1.08]
+      })
+    }
     if(item.poses.some(p=>p.length!==15||!p.every(Number.isFinite)))throw Error('Position de calque invalide')
-    if(platform==='android'&&(animated||!title&&(c.x||c.y)||c.rot||c.opacity!==1||c.flip||c.bgFill==='blur'))warnings.add('transformations')
+    if(platform==='android'&&(c.flip||c.bgFill==='blur'))warnings.add('transformations')
     if(title){item.x=c.x||0;item.y=c.y||0}
     item.scale=c.scale||1
+    item.frame=!!c.frame
     item.cover=c.fit==='cover'
     visual.push(item)
   }
   if(platform==='android'&&s.background.toLowerCase()!=='#000000')warnings.add('couleur du fond')
-  if(platform==='android'&&visual.some((a,i)=>a.title==null&&visual.slice(i+1).some(b=>b.title==null&&b.start<a.end-.001)))warnings.add('superposition vidéo')
   return {width,height,fps,visual,audio,length,background:s.background,warnings:[...warnings]}
+}
+export function parseCaptions(raw){
+  const seconds=s=>s.replace(',','.').split(':').reduce((n,x)=>n*60+Number(x),0)
+  const segments=[]
+  for(const block of raw.replaceAll('\r','').split(/\n\s*\n/)){
+    const lines=block.trim().split('\n')
+    const i=lines.findIndex(x=>x.includes('-->'))
+    if(i<0)continue
+    const m=lines[i].match(/^([\d:]+[,.]\d+)\s*-->\s*([\d:]+[,.]\d+)/)
+    if(!m)continue
+    const start=seconds(m[1]),end=seconds(m[2])
+    const parts=lines.slice(i+1).join(' ').replace(/<[^>]*>/g,'').trim().split(/\s+/)
+    if(!(end>start&&end<=86400)||!parts[0])continue
+    const dt=(end-start)/parts.length
+    segments.push({start,end,words:parts.map((text,j)=>({text,start:j*dt,end:(j+1)*dt}))})
+  }
+  if(!segments.length)throw Error('Aucun sous-titre lisible')
+  return segments
 }

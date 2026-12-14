@@ -11,7 +11,7 @@ case "$1" in
     (cd ios && pod install)
     workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
     scheme=$(basename "$workspace" .xcworkspace)
-    xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug \
+    xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
       -destination 'generic/platform=iOS Simulator' -derivedDataPath dist/xcode \
       CODE_SIGNING_ALLOWED=NO build
     ;;

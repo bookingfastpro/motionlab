@@ -9,7 +9,15 @@ const part = (source,from,to) => {
 }
 const core=part(swift('LiveMonitor'),'import AVFoundation','final class LiveMonitor')
   .replace('import Capacitor','').replace('import WebKit','typealias JSObject = [String:Any]')
+  .replace('if let file = l.texture {',`if let first = l.texture {
+                        let count = Int(num(l.style,"textureCount"))
+                        let i = min(max(0,count-1),max(0,Int((t-l.start)*num(l.style,"textureRate"))))
+                        let file = i == 0 ? first : first.deletingPathExtension().appendingPathExtension(String(i)+".png")`)
+if(!core.includes('textureCount'))throw Error("Vérifier la lecture des calques animés")
 const clock=part(swift('MediaImportPlugin'),'private func makeClock','private func writeMovie')
   .replace('private func','func').replace(/ProxyError\(message:.*\)/,'badPreview')
-if(/WKWebView|Capacitor|ProxyError/.test(core+clock)) throw Error('Dépendance inattendue')
-writeFileSync('modules/engine/ios/Composition.generated.swift',core+clock.trim()+'\n')
+const proxy=part(swift('MediaImportPlugin'),'private struct ProxyError','    /// Son seul')
+  .replace('private func fastProxy','func fastProxy')
+  .replace(/self\.notifyListeners\("proxyProgress".*\)/,'_ = total')
+if(/WKWebView|Capacitor|notifyListeners/.test(core+clock+proxy)) throw Error('Dépendance inattendue')
+writeFileSync('modules/engine/ios/Composition.generated.swift',core+clock.trim()+'\n'+proxy.trim()+'\n')

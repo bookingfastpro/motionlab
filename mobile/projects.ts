@@ -29,20 +29,28 @@ export async function projects(){
     if(found.has(id)) continue
     try{
       const {name,data}=JSON.parse(await f.text())
-      found.set(id,{id,name,aspect:data.aspect,count:data.clips.length,cover:data.media.find((m:any)=>m.thumb)?.thumb})
+      const len=Math.ceil(data.clips.reduce((v:number,c:any)=>Math.max(v,c.start+(c.out-c.in)/c.speed),0))
+      if(data.archived){found.set(id,{archived:true});continue}
+      found.set(id,{id,name,duration:Math.floor(len/60)+':'+String(len%60).padStart(2,'0'),aspect:data.aspect,count:data.clips.length,cover:data.media.find((m:any)=>m.thumb)?.thumb})
     }catch{ /* la révision précédente reste lisible */ }
   }
-  return [...found.values()]
+  return [...found.values()].filter(x=>!x.archived)
 }
-export async function load(id:string){
+export async function readProject(id:string){
   for(const f of rows().filter(f=>f.name.split('.')[1]===id)){
     try{
       const {data}=JSON.parse(await f.text())
-      activate(data)
-      return
+      return data
     }catch{}
   }
   throw Error('Aucune révision lisible')
+}
+export async function load(id:string){activate(await readProject(id))}
+export async function projectAction(p:Project,op:string,name=''){
+  const data=await readProject(p.id)
+  if(op==='duplicate')return save({id:newId('p'),name:p.name+' · copie'},data)
+  if(op==='archive')data.archived=true
+  await save({id:p.id,name:name||p.name},data)
 }
 let tail=Promise.resolve()
 export function save(p:Project,data=snapshot()){

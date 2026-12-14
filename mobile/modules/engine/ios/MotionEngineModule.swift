@@ -23,7 +23,7 @@ private final class Movie {
         format.scale = 1
         for i in layers.indices {
             if token.isCancelled { throw invalid }
-            if let text = layers[i]["title"] as? String {
+            if layers[i]["texture"] == nil, let text = layers[i]["title"] as? String {
                 let rgb = UInt32((layers[i]["color"] as? String ?? "#ffffff").dropFirst(),radix:16) ?? 0xffffff
                 let color = UIColor(red:CGFloat(rgb>>16)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
                 let style = NSMutableParagraphStyle()
@@ -38,7 +38,8 @@ private final class Movie {
             }
         }
         plan["visual"] = layers
-        source = try LiveComposition(plan,dir,token,exportFPS:Int32(fps),workspace:dir)
+        guard let path = plan["workspace"] as? String, let workspace = URL(string:path), workspace.isFileURL else { throw invalid }
+        source = try LiveComposition(plan,dir,token,exportFPS:Int32(fps),workspace:workspace)
         if source.needsClock {
             let comp = source.composition
             let length = comp.duration
@@ -52,8 +53,54 @@ private final class Movie {
 }
 
 public final class MotionEngineModule: Module {
+    private weak var exporting: AVAssetExportSession?
     public func definition() -> ModuleDefinition {
         Name("MotionEngine")
+        AsyncFunction("proxy") { (uri:String, cacheUri:String, name:String, fps:Int) throws in
+            guard let url = URL(string:uri), url.isFileURL, let folder = URL(string:cacheUri), folder.isFileURL,
+                  name.hasPrefix("source-preview-"), (name as NSString).lastPathComponent == name,
+                  fps == 30 || fps == 60 else { throw invalid }
+            let asset = AVURLAsset(url:url)
+            guard let track = asset.tracks(withMediaType:.video).first else { throw invalid }
+            try fastProxy(asset:asset,track:track,dest:folder.appendingPathComponent(name),
+                          maxSide:1280,srcPath:uri,fps:fps)
+        }
+        Function("progress") { [weak self] () -> Float in self?.exporting?.progress ?? 0 }
+        Function("cancel") { [weak self] in self?.exporting?.cancelExport() }
+        AsyncFunction("pcm") { (uri:String,from:Double,to:Double,rate:Int) throws -> String in
+            guard let url = URL(string:uri), url.isFileURL, [16000,48000].contains(rate), to > from else { throw invalid }
+            let asset = AVURLAsset(url:url)
+            guard let track = asset.tracks(withMediaType:.audio).first else { throw invalid }
+            let reader = try AVAssetReader(asset:asset)
+            reader.timeRange = CMTimeRange(start:CMTime(seconds:from,preferredTimescale:60000),end:CMTime(seconds:to,preferredTimescale:60000))
+            let stream = AVAssetReaderTrackOutput(track:track,outputSettings:[
+                AVFormatIDKey:kAudioFormatLinearPCM, AVSampleRateKey:rate, AVNumberOfChannelsKey:1,
+                AVLinearPCMBitDepthKey:16,AVLinearPCMIsFloatKey:false,AVLinearPCMIsBigEndianKey:false,
+                AVLinearPCMIsNonInterleaved:false])
+            guard reader.canAdd(stream) else { throw invalid }
+            reader.add(stream)
+            guard reader.startReading() else { throw reader.error ?? invalid }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pcm")
+            guard FileManager.default.createFile(atPath:file.path,contents:nil) else { throw invalid }
+            var complete = false
+            defer { if !complete { try? FileManager.default.removeItem(at:file) } }
+            let output = try FileHandle(forWritingTo:file)
+            defer { try? output.close() }
+            while let sample = stream.copyNextSampleBuffer() {
+                guard let block = CMSampleBufferGetDataBuffer(sample) else { throw invalid }
+                let size = CMBlockBufferGetDataLength(block)
+                if size == 0 { continue }
+                var bytes = Data(count:size)
+                let status = bytes.withUnsafeMutableBytes { raw in
+                    CMBlockBufferCopyDataBytes(block,atOffset:0,dataLength:size,destination:raw.baseAddress!)
+                }
+                guard status == noErr else { throw invalid }
+                try output.write(contentsOf:bytes)
+            }
+            guard reader.status == .completed else { throw reader.error ?? invalid }
+            complete = true
+            return file.absoluteString
+        }
         AsyncFunction("probe") { (uri:String) throws -> [String:Any] in
             guard let url = URL(string:uri), url.isFileURL else { throw invalid }
             let asset = AVURLAsset(url:url)
@@ -73,7 +120,7 @@ public final class MotionEngineModule: Module {
             }
             return result
         }
-        AsyncFunction("render") { (plan:String,promise:Promise) in
+        AsyncFunction("render") { [weak self] (plan:String,promise:Promise) in
             DispatchQueue.global(qos:.userInitiated).async {
                 do {
                     let movie = try Movie(plan,Progress(totalUnitCount:1))
@@ -83,6 +130,7 @@ public final class MotionEngineModule: Module {
                     session.outputFileType = .mp4
                     session.videoComposition = movie.source.video
                     session.audioMix = movie.source.audio
+                    self?.exporting = session
                     session.exportAsynchronously { [movie] in
                         withExtendedLifetime(movie) {
                             if session.status == .completed { promise.resolve(file.absoluteString) }
@@ -112,6 +160,8 @@ private final class Monitor: ExpoView {
     private var end:NSObjectProtocol?
     private var status:NSKeyValueObservation?
     private var position = 0.0
+    private var seeking = false
+    private var request = 0
     private var playing = false
 
     required init(appContext:AppContext? = nil) {
@@ -145,11 +195,20 @@ private final class Monitor: ExpoView {
         apply()
     }
     private func apply(){
+        request += 1
+        guard !seeking else { return }
         guard av.currentItem != nil else { return }
+        let current = request
+        seeking = true
         av.pause()
         let t = CMTime(seconds:position,preferredTimescale:60000)
         av.seek(to:t,toleranceBefore:.zero,toleranceAfter:.zero) { [weak self] done in
-            if done && self?.playing == true { self?.av.play() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.seeking = false
+                if current != self.request { self.apply(); return }
+                if done && self.playing { self.av.play() }
+            }
         }
     }
     func load(_ plan:String){

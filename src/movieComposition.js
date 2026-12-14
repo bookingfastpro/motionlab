@@ -203,6 +203,9 @@ function titlePose(c, t, width, height, { w, h }) {
 // Table RVB fixe en ordre rouge, vert, bleu. Les valeurs sont prémultipliées
 // pour CIColorCubeWithColorSpace, y compris les transparences du fond vert.
 export function gradeCube(grade) {
+  return new Blob([gradeValues(grade)]);
+}
+export function gradeValues(grade) {
   const n=32, data=new Uint8ClampedArray(n*n*n*4);
   for (let i=0;i<n*n*n;i++) {
     data[i*4]=(i%32)*255/31;
@@ -219,7 +222,7 @@ export function gradeCube(grade) {
     for(let k=0;k<3;k++) floats[i+k]=alpha*data[i+k]/255;
     floats[i+3]=alpha;
   }
-  return new Blob([floats]);
+  return floats;
 }
 
 export async function compositionPayload(plan, signal, report = () => {}, stage) {

@@ -55,7 +55,7 @@ test('Un raccord modifié remplace le précédent et ne double pas le son',()=>{
     assert.equal(plan.visual[1].transition,type)
     assert.equal(plan.visual[1].overlap,.4)
     assert.equal(plan.audio.filter(a=>a.file==='b.mp4')[0].start,5)
-    assert.deepEqual(buildPlan(state,'android').warnings,['transition'])
+    assert.deepEqual(buildPlan(state,'android').warnings,['fade','slideLeft','slideRight','slideUp','slideDown','zoom'].includes(type)?[]:['transition'])
   }
 })
 for (const [name,cells] of Object.entries(layouts))test('Modèle lié et muet · '+name,()=>{
@@ -65,7 +65,7 @@ for (const [name,cells] of Object.entries(layouts))test('Modèle lié et muet ·
   assert.equal(plan.visual[2].start,10)
   assert.equal(plan.visual[2].poses.length,300)
   assert.equal(timelineRows().flatMap(r=>r.clips).length,4)
-  assert.ok(buildPlan(state,'android').warnings.includes('superposition vidéo'))
+  assert.equal(buildPlan(state,'android').visual[2].poses.length,300)
   deleteSelected()
   assert.equal(state.clips.length,3)
   assert.equal(timelineRows().length,2)
@@ -79,4 +79,36 @@ test('Les archives tronquées, dupliquées et incohérentes sont refusées',()=>
   state.clips[0].speed=1
   archive.files[1].id='a'
   assert.throws(()=>validate(archive,27))
+})
+
+import {dragPlan,applyDrag} from './edit.mjs'
+import {parseCaptions} from './model.mjs'
+import {MONTAGES,layersOf,clipOf} from '../src/montages.js'
+test('Poignées puis insertion de la deuxième vidéo au début',()=>{
+  const [a,b,music]=state.clips
+  applyDrag(a.id,dragPlan(a.id,'left',3,3))
+  assert.deepEqual([a.in,a.start,b.start,music.start],[3,0,2,0])
+  applyDrag(b.id,dragPlan(b.id,'move',-2,0))
+  assert.deepEqual([b.start,a.start,music.start],[0,5,0])
+})
+test('Les calques liés se déplacent ensemble',()=>{
+  assemble('Duo vertical',[media('a2'),media('b2')])
+  const id=state.selectedId
+  applyDrag(id,dragPlan(id,'move',-10,0))
+  assert.deepEqual(state.clips.filter(c=>c.linkId).map(c=>c.start),[0,0])
+  assert.equal(state.clips[0].start,5)
+})
+test('Les sous-titres importés conservent leurs temps relatifs',()=>{
+  const [a,b]=parseCaptions('WEBVTT\n\n00:01.200 --> 00:02.200\nA B\n\n2\n00:00:03,000 --> 00:00:04,000\nC')
+  assert.deepEqual([a.start,a.words[1].start,b.start],[1.2,.5000000000000001,3])
+  assert.throws(()=>parseCaptions('fichier vide'))
+})
+test('Les 60 montages produisent des poses finies pour le compositeur iOS',()=>{
+  for(const model of MONTAGES){
+    const layers=layersOf(model)
+    const clips=layers.map((l,i)=>({...clipOf(l,0),track:'v'+i,mediaId:'a',frame:l.frame,...(l.kind==='text'?{text:l.text,style:l.style}:{})}))
+    const tracks=clips.map(c=>({id:c.track,kind:'video'}))
+    const plan=buildPlan({...state,tracks,clips},'ios')
+    assert.equal(plan.visual.length,layers.length,model.name)
+  }
 })

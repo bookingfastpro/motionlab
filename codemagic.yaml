@@ -16,18 +16,13 @@ workflows:
       - name: Compiler la cible iOS sans signature
         script: bash mobile/check-native.sh ios
     artifacts:
-      - mobile/dist/xcode/Build/Products/Debug-iphonesimulator/*.app
+      - mobile/dist/xcode/Build/Products/Release-iphonesimulator/*.app
   native-android-debug:
     name: MotionLab Native · Android Debug
     instance_type: mac_mini_m2
     environment:
       node: 24
       java: 17
-    triggering:
-      events: [push]
-      branch_patterns:
-        - pattern: codex/native-mobile
-          include: true
     scripts:
       - name: Compiler la cible Android de test
         script: bash mobile/check-native.sh android
