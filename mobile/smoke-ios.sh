@@ -22,6 +22,7 @@ xcrun simctl boot "$device"
 trap 'xcrun simctl shutdown "$device" || true' EXIT
 xcrun simctl bootstatus "$device"
 xcrun simctl install "$device" "$app"
+data=$(xcrun simctl get_app_container "$device" "$bundle" data)
 launch=$(xcrun simctl launch "$device" "$bundle")
 pid=${launch##*: }
 [[ "$pid" =~ ^[0-9]+$ ]]
@@ -35,3 +36,16 @@ for i in {1..12}; do
 done
 xcrun simctl io "$device" screenshot dist/accueil-ios.png
 echo "MotionLab Native est resté ouvert pendant 12 secondes."
+result="$data/Documents/motion-verify.txt"
+for i in {1..120}; do
+  if [[ -s "$result" ]]; then
+    cat "$result"
+    echo
+    grep -q '^OK ' "$result"
+    exit
+  fi
+  kill -0 "$pid"
+  sleep 1
+done
+echo 'Délai dépassé lors du contrôle modèle + MP3 + export.'
+exit 1

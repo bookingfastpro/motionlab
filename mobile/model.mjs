@@ -63,10 +63,23 @@ export function validate({data,files},remaining){
   }
 }
 export function aspect(a){ const [x,y]=a.split(':');return x/y }
-export function buildPlan(s,platform,short=720){
-  const ratio=aspect(s.aspect), width=Math.round(short*Math.max(1,ratio)/2)*2,height=Math.round(short*Math.max(1,1/ratio)/2)*2
+export function outputSize(format,short){
+  const ratio=aspect(format)
+  const scale=Math.min(short,3840/Math.max(ratio,1/ratio))
+  return {width:Math.round(scale*Math.max(1,ratio)/2)*2,height:Math.round(scale*Math.max(1,1/ratio)/2)*2}
+}
+export function exportSettings(format,short,fps,mbps=0){
+  if(![720,1080,1440,2160].includes(short)||![24,25,30,50,60,120].includes(fps)||
+     !Number.isInteger(mbps)||mbps<0||mbps>120)throw Error('Réglages d’export invalides')
+  const {width,height}=outputSize(format,short)
+  const recommended=Math.round(Math.max(5,Math.min(100,12*(width*height/2073600)*(fps/30)**.75)))
+  return {width,height,short,fps,recommended,bitrate:(mbps||recommended)*1000000}
+}
+/** @param {{fps?: number,bitrate?: number}|null} [settings] */
+export function buildPlan(s,platform,short=720,settings=null){
+  const {width,height}=outputSize(s.aspect,short)
   const sources=new Map(s.media.map(m=>[m.id,m]))
-  const fps=previewRate(s.clips,sources)
+  const fps=settings?.fps??previewRate(s.clips,sources)
   const {incoming}=modelCuts(s)
   const visual=[],audio=[],warnings=new Set()
   let length=0,frames=0
@@ -144,7 +157,7 @@ export function buildPlan(s,platform,short=720){
     visual.push(item)
   }
   if(platform==='android'&&s.background.toLowerCase()!=='#000000')warnings.add('couleur du fond')
-  return {width,height,fps,visual,audio,length,background:s.background,warnings:[...warnings]}
+  return {width,height,fps,bitrate:settings?.bitrate,visual,audio,length,background:s.background,warnings:[...warnings]}
 }
 export function parseCaptions(raw){
   const seconds=s=>s.replace(',','.').split(':').reduce((n,x)=>n*60+Number(x),0)

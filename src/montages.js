@@ -95,10 +95,15 @@ const phCache = new Map();
 export function placeholder(i, w = 320, h = 320) {
   const key = `${i % PH.length}`;
   if (phCache.has(key)) return phCache.get(key);
-  const [a, b, c, d] = PH[i % PH.length];
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
+  drawPlaceholder(g, i, w, h);
+  phCache.set(key, cv);
+  return cv;
+}
+export function drawPlaceholder(g, i, w, h) {
+  const [a, b, c, d] = PH[i % PH.length];
   const sky = g.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, b); sky.addColorStop(0.65, a);
   g.fillStyle = sky; g.fillRect(0, 0, w, h);
@@ -110,8 +115,6 @@ export function placeholder(i, w = 320, h = 320) {
     g.lineTo(w, h); g.fill();
   };
   hill(c, 0.7, 0.06, i); hill(d, 0.84, 0.05, i * 2 + 1);
-  phCache.set(key, cv);
-  return cv;
 }
 
 // ---------- aperçu ----------
@@ -137,7 +140,7 @@ function decoCanvas(l, W, H) {
 }
 
 /** Dessine le modèle à l'instant t (secondes) dans un contexte W × H, avec des images d'exemple. */
-export function drawMontage(g, layers, t, W, H) {
+export function drawMontage(g, layers, t, W, H, slotImage = placeholder, decor = decoCanvas) {
   g.clearRect(0, 0, W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const S = Math.min(W, H);
@@ -159,7 +162,7 @@ export function drawMontage(g, layers, t, W, H) {
     if (l.kind === 'text') {
       drawText(g, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, t - l.t0, W, H);
     } else if (l.kind === 'slot') {
-      const img = placeholder(l.slot);
+      const img = slotImage(l.slot);
       const fg = frameGeom(c, t, W, H, v, img.width, img.height);
       frameShadow(g, c, fg, S);
       g.save(); framePath(g, fg); g.clip();
@@ -168,7 +171,7 @@ export function drawMontage(g, layers, t, W, H) {
       g.restore();
       frameBorder(g, c, fg, S);
     } else {
-      const img = decoCanvas(l, W, H);
+      const img = decor(l, W, H);
       const k = (l.wide > 1 ? Math.max(W / img.width, H / img.height) : Math.min(W / img.width, H / img.height)) * v.scale;
       const dw = img.width * k, dh = img.height * k;
       g.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);

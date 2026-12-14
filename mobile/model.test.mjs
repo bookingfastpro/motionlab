@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {state,appendClips,undo,splitSelected,resetHistory,deleteSelected,clipEnd,
   addText,extractAudio,timelineRows,closeFirstTrim} from '../src/state.js'
 import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from './model.mjs'
+import {exportSettings} from './model.mjs'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -22,6 +23,21 @@ test('Les deux moteurs gardent les originaux, la piste longue et le cadrage',()=
     assert.equal(plan.length,60)
     assert.equal(plan.audio.length,3)
   }
+})
+test('Export 4K à débit réglable, sans changer l’horloge de prévisualisation',()=>{
+  state.clips[0].motion={id:'push'}
+  for(const fps of [24,25,30,50,60,120]){
+    const opt=exportSettings('9:16',2160,fps,43)
+    const p=buildPlan(state,'ios',opt.short,opt)
+    assert.deepEqual([p.width,p.height,p.fps,p.bitrate],[2160,3840,fps,43000000])
+    assert.equal(p.visual[0].poses.length,5*fps)
+    assert.equal(p.audio.find(a=>a.file==='b.mp4').start,5)
+    assert.equal(p.audio.find(a=>a.file==='song.mp4').start,0)
+  }
+  assert.equal(buildPlan(state,'ios').fps,60)
+  assert.equal(exportSettings('16:9',1080,30).bitrate,12000000)
+  assert.equal(exportSettings('21:9',2160,60).width,3840)
+  assert.throws(()=>exportSettings('1:1',2160,60,121))
 })
 test('Coupe magnétique et annulation',()=>{
   const first=state.clips[0]

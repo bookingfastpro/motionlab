@@ -76,7 +76,9 @@ export async function importAsset(a:any,type:string){
   const file=target(name,type)
   await new File(a.uri).copy(file)
   try{
-    const info=type==='image'?{width:a.width,height:a.height,duration:null,hasAudio:false}:await engine.probe(file.uri)
+    const info=type==='image'?{...(engine.photo?await engine.photo(file.uri):{}),duration:null,hasAudio:false}:await engine.probe(file.uri)
+    if(type==='image'&&a.width&&a.height){info.width=a.width;info.height=a.height}
+    if(type==='audio'&&info.hasAudio===false)throw Error('Ce fichier ne contient pas de piste audio lisible.')
     if(type!=='image'&&!(info.duration>0))throw Error('Durée inconnue')
     return {id:newId('m'),name,type,...info,file:file.name,mime:a.mimeType||file.type}
   }catch(e){file.delete();throw e}

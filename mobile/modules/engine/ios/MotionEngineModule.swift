@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import AVFoundation
 import UIKit
+import ImageIO
 
 private let invalid = NSError(domain:"MotionLab",code:1,userInfo:[NSLocalizedDescriptionKey:"Montage ou média illisible"])
 private func decode(_ text:String) throws -> JSObject {
@@ -10,11 +11,13 @@ private func decode(_ text:String) throws -> JSObject {
 
 private final class Movie {
     let source: LiveComposition
+    let bitrate: Int
     let clock = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
     deinit { try? FileManager.default.removeItem(at:clock) }
 
     init(_ json:String,_ token:Progress) throws {
         var plan = try decode(json)
+        bitrate = plan["bitrate"] as? Int ?? 12_000_000
         guard let path = plan["root"] as? String, let dir = URL(string:path), dir.isFileURL,
               let w = plan["width"] as? Int, let h = plan["height"] as? Int,
               let fps = plan["fps"] as? Int, var layers = plan["visual"] as? [JSObject] else { throw invalid }
@@ -53,7 +56,12 @@ private final class Movie {
 }
 
 public final class MotionEngineModule: Module {
-    private weak var exporting: AVAssetExportSession?
+    private let exportLock = NSLock()
+    private var running: Progress?
+    private var exporting: Progress? {
+        get { exportLock.lock(); defer { exportLock.unlock() }; return running }
+        set { exportLock.lock(); running = newValue; exportLock.unlock() }
+    }
     public func definition() -> ModuleDefinition {
         Name("MotionEngine")
         AsyncFunction("proxy") { (uri:String, cacheUri:String, name:String, fps:Int) throws in
@@ -65,8 +73,18 @@ public final class MotionEngineModule: Module {
             try fastProxy(asset:asset,track:track,dest:folder.appendingPathComponent(name),
                           maxSide:1280,srcPath:uri,fps:fps)
         }
-        Function("progress") { [weak self] () -> Float in self?.exporting?.progress ?? 0 }
-        Function("cancel") { [weak self] in self?.exporting?.cancelExport() }
+        Function("progress") { [weak self] () -> Float in Float(self?.exporting?.fractionCompleted ?? 0) }
+        Function("cancel") { [weak self] in self?.exporting?.cancel() }
+        AsyncFunction("photo") { (uri:String) throws -> [String:Any] in
+            guard let url = URL(string:uri), url.isFileURL,
+                  let image = CGImageSourceCreateWithURL(url as CFURL,nil),
+                  let pic = CGImageSourceCreateThumbnailAtIndex(image,0,[
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceThumbnailMaxPixelSize:420,
+                    kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary),
+                  let data = UIImage(cgImage:pic).jpegData(compressionQuality:0.8) else { throw invalid }
+            return ["thumb":"data:image/jpeg;base64,"+data.base64EncodedString(),"width":pic.width,"height":pic.height]
+        }
         AsyncFunction("pcm") { (uri:String,from:Double,to:Double,rate:Int) throws -> String in
             guard let url = URL(string:uri), url.isFileURL, [16000,48000].contains(rate), to > from else { throw invalid }
             let asset = AVURLAsset(url:url)
@@ -113,7 +131,8 @@ public final class MotionEngineModule: Module {
                 let generator = AVAssetImageGenerator(asset:asset)
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width:320,height:320)
-                if let pic = try? generator.copyCGImage(at:.zero,actualTime:nil),
+                let at = CMTime(seconds:min(0.35,asset.duration.seconds/3),preferredTimescale:600)
+                if let pic = (try? generator.copyCGImage(at:at,actualTime:nil)) ?? (try? generator.copyCGImage(at:.zero,actualTime:nil)),
                    let data = UIImage(cgImage:pic).jpegData(compressionQuality:0.72) {
                     result["thumb"] = "data:image/jpeg;base64,"+data.base64EncodedString()
                 }
@@ -121,23 +140,20 @@ public final class MotionEngineModule: Module {
             return result
         }
         AsyncFunction("render") { [weak self] (plan:String,promise:Promise) in
+            let token = Progress(totalUnitCount:1000)
+            self?.exporting = token
             DispatchQueue.global(qos:.userInitiated).async {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
                 do {
-                    let movie = try Movie(plan,Progress(totalUnitCount:1))
-                    guard let session = AVAssetExportSession(asset:movie.source.composition,presetName:AVAssetExportPresetHighestQuality) else { throw invalid }
-                    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
-                    session.outputURL = file
-                    session.outputFileType = .mp4
-                    session.videoComposition = movie.source.video
-                    session.audioMix = movie.source.audio
-                    self?.exporting = session
-                    session.exportAsynchronously { [movie] in
-                        withExtendedLifetime(movie) {
-                            if session.status == .completed { promise.resolve(file.absoluteString) }
-                            else { promise.reject("EXPORT",session.error?.localizedDescription ?? "Export impossible") }
-                        }
+                    let movie = try Movie(plan,token)
+                    try withExtendedLifetime(movie) {
+                        try encodeMP4(movie.source,file,token,movie.bitrate)
                     }
-                } catch { promise.reject("EXPORT",error.localizedDescription) }
+                    promise.resolve(file.absoluteString)
+                } catch {
+                    try? FileManager.default.removeItem(at:file)
+                    promise.reject("EXPORT",error.localizedDescription)
+                }
             }
         }
         View(Monitor.self) {

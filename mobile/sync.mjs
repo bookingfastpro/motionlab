@@ -1,6 +1,7 @@
 // Reprendre uniquement le compositeur, sans embarquer le pont Capacitor.
 import {readFileSync,writeFileSync} from 'node:fs'
 import './assets.mjs'
+import './samples.mjs'
 const swift = name => readFileSync('../ios/App/App/'+name+'.swift','utf8').replaceAll('\r','')
 const part = (source,from,to) => {
   const start=source.indexOf(from), end=source.indexOf(to,start)
@@ -22,4 +23,11 @@ const proxy=part(swift('MediaImportPlugin'),'private struct ProxyError','    ///
   .replace('private func fastProxy','func fastProxy')
   .replace(/self\.notifyListeners\("proxyProgress".*\)/,'_ = total')
 if(/WKWebView|Capacitor|notifyListeners/.test(core+clock+proxy)) throw Error('Dépendance inattendue')
-writeFileSync('modules/engine/ios/Composition.generated.swift',core+clock.trim()+'\n'+proxy.trim()+'\n')
+// Même contrôle matériel et mêmes files indépendantes audio/vidéo que l'éditeur existant.
+const encoder=part(swift('MediaImportPlugin'),'private struct EncoderRefused','// Horloge vidéo')
+  .replace('private func hardwareEncoder','func hardwareEncoder')
+  .replace('private func pumpMovie','func pumpMovie')
+  .replace(/let event: JSObject = \["job": job,[\s\S]*?notifyListeners\("exportProgress", data: event\)/,
+    'token.completedUnitCount = Int64(max(0, min(990, videoTime / duration * 990)))')
+if(encoder.includes('notifyListeners')||!encoder.includes('token.completedUnitCount'))throw Error('Vérifier la progression de l’encodeur')
+writeFileSync('modules/engine/ios/Composition.generated.swift','import VideoToolbox\n'+core+clock.trim()+'\n'+proxy.trim()+'\n'+encoder)

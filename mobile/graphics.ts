@@ -119,7 +119,7 @@ export async function montage(model:any,media:any[]){
   }
   checkpoint()
   const tracks=tracksFor(start,start+model.dur,Math.max(...levels)+1)
-  s.media.push(...media,...decos.filter(Boolean))
+  s.media.push(...media.filter(m=>!s.media.some((old:any)=>old.id===m.id)),...decos.filter(Boolean))
   for(const [i,l] of layers.entries()){
     const m=decos[i]||media[l.slot]
     const speed=m?.type==='video'?Math.min(1,m.duration/(l.t1-l.t0)):1

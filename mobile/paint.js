@@ -70,6 +70,14 @@ export function painter(K,canvas,faces) {
   }
   const defaults={globalAlpha:1,globalCompositeOperation:'source-over',fillStyle:'#000',strokeStyle:'#000',font:'18px Montserrat',letterSpacing:'0px',textAlign:'left',textBaseline:'alphabetic',lineWidth:1,lineCap:'butt',lineJoin:'miter',shadowColor:'transparent',shadowOffsetY:0,shadowBlur:0,filter:'none'}
   const g={...defaults,
+    clearRect:()=>canvas.clear(K.Color('transparent')),
+    drawImage:({img,width,height},x,y,w,h)=>{
+      const p=K.Paint()
+      try{
+        p.setAlphaf(g.globalAlpha)
+        canvas.drawImageRect(img,rect(0,0,width,height),rect(x,y,w,h),p)
+      }finally{p.dispose()}
+    },
     save(){canvas.save();stack.push(Object.fromEntries(Object.keys(defaults).map(k=>[k,g[k]])))},
     restore(){if(stack.length){canvas.restore();Object.assign(g,stack.pop())}},
     translate:(x,y)=>canvas.translate(x,y),rotate:a=>canvas.rotate(a*radians,0,0),scale:(x,y)=>canvas.scale(x,y),

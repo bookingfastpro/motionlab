@@ -7,6 +7,11 @@ npm run typecheck
 npm test
 case "$1" in
   ios|testflight)
+    if [[ "$1" == ios && "${MOTIONLAB_SMOKE:-}" == 1 ]]; then
+      export EXPO_PUBLIC_IOS_SMOKE=1
+    else
+      unset EXPO_PUBLIC_IOS_SMOKE
+    fi
     npx expo prebuild --platform ios --no-install
     (cd ios && pod install)
     if ! grep -q 'MotionEngineModule' ios/Pods/Target\ Support\ Files/Pods-*/ExpoModulesProvider.swift; then

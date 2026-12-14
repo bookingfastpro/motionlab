@@ -5,7 +5,7 @@ import {setKeyed,propsAt} from '../src/effects.js'
 import {s,engine} from './projects'
 import {gold,Button} from './timeline'
 import {Icon} from './ui'
-import {aspect} from './model.mjs'
+import {exportSettings,aspect} from './model.mjs'
 
 export function Manipulate({clip,width,height,commit,pause}:any){
   const [pose,set]=useState<any>(null)
@@ -39,13 +39,63 @@ export function Manipulate({clip,width,height,commit,pause}:any){
   </View>
 }
 
-export function Exporting({cover,done,close,share,cancel}:any){
+export function ExportOptions({start,duration,sourceFps}:any){
+  const [short,resize]=useState(1080)
+  const [fps,rate]=useState(sourceFps||30)
+  const [mbps,adjust]=useState(0)
+  const size=useRef(1)
+  const opt=exportSettings(s.aspect,short,fps,mbps)
+  const speed=opt.bitrate/1000000
+  const estimate=(speed+.192)*duration/8
+  const seek=(e:any)=>adjust(Math.max(1,Math.min(120,Math.round(e.nativeEvent.locationX/size.current*119)+1)))
+  const options=(title:string,items:number[],value:number,update:any,suffix:string)=><View style={{gap:9}}>
+    <Text style={styles.label}>{title}</Text>
+    <View style={{flexDirection:'row',gap:5}}>
+      {items.map(n=><Pressable key={n} accessibilityRole="button" accessibilityState={{selected:n===value}} style={[styles.choice,n===value&&{backgroundColor:'#52452a',borderColor:'#b89b39'}]} onPress={()=>update(n)}>
+        <Text style={{fontWeight:'700',fontSize:13,color:n===value?gold:'#d2d2df'}}>{n===2160?'4K':n+suffix}</Text>
+      </Pressable>)}
+    </View>
+  </View>
+  return <View style={{width:'100%',gap:17,paddingBottom:16}}>
+    <View style={{gap:5}}>
+      <Text style={styles.label}>MP4   ·   {opt.width} × {opt.height}   ·   {fps} i/s</Text>
+      <Text style={styles.hint}>Codec automatique   ·   Environ {estimate>=1000?(estimate/1000).toFixed(2)+' Go':Math.ceil(estimate)+' Mo'}</Text>
+    </View>
+    {options('Résolution',[720,1080,1440,2160],short,resize,'p')}
+    {options('Images par seconde',[24,25,30,50,60,120],fps,rate,'')}
+    {fps>sourceFps&&<Text style={styles.hint}>Les sources de cadence inférieure peuvent répéter des images.</Text>}
+    <View>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
+        <Text style={styles.label}>Débit vidéo · {speed} Mb/s</Text>
+        <Pressable hitSlop={9} onPress={()=>adjust(0)}><Text style={{color:mbps?'#bdbdcc':gold,fontSize:13}}>Auto · {opt.recommended}</Text></Pressable>
+      </View>
+      <View accessible accessibilityLabel="Débit vidéo" accessibilityRole="adjustable" accessibilityValue={{min:1,max:120,now:speed}}
+        accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>adjust(Math.max(1,Math.min(120,speed+(e.nativeEvent.actionName==='increment'?1:-1))))}
+        style={{height:44,justifyContent:'center',marginHorizontal:10}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
+        onStartShouldSetResponder={()=>true} onResponderGrant={seek} onResponderMove={seek} onResponderTerminationRequest={()=>false}>
+        <View pointerEvents="none" style={{height:5,borderRadius:4,backgroundColor:'#444454'}}>
+          <View style={{width:((speed-1)/119*100)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
+            <View style={{position:'absolute',right:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>
+          </View>
+        </View>
+      </View>
+      <Text style={styles.hint}>{mbps?'Débit personnalisé':'Débit conseillé pour ce format'} · 1 à 120 Mb/s</Text>
+    </View>
+    <Button primary label="Exporter la vidéo" run={()=>start(opt)}/>
+  </View>
+}
+const styles=StyleSheet.create({
+  choice:{flex:1,borderRadius:12,borderWidth:1,borderColor:'#363642',backgroundColor:'#292934',minHeight:40,alignItems:'center',justifyContent:'center'},
+  label:{fontSize:15,fontWeight:'700',color:'#f8f8fe'},hint:{color:'#b2b2c4',fontSize:13}
+})
+
+export function Exporting({cover,done,close,share,cancel,encoding}:any){
   const [progress,set]=useState(0)
   useEffect(()=>{
-    if(done||Platform.OS!=='ios')return
+    if(!encoding||done||Platform.OS!=='ios')return
     const interval=setInterval(()=>set(engine.progress()),150)
     return ()=>clearInterval(interval)
-  },[done])
+  },[done,encoding])
   const ratio=aspect(s.aspect),w=Math.min(278,244*ratio),h=w/ratio
   const p=done?1:progress
   const length=2*(w+h)-8*18+2*Math.PI*18

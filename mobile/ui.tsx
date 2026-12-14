@@ -1,13 +1,17 @@
 import React,{useEffect,useState} from 'react'
-import {View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
+import {Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
 import {SvgXml} from 'react-native-svg'
 import {LinearGradient} from 'expo-linear-gradient'
-import {icons} from './generated/library'
+import {icons,posters} from './generated/library'
 import {collection} from './art.mjs'
 import {thumbnail} from './graphics'
 import {MONTAGES} from '../src/montages.js'
 import {FILTERS} from '../src/filters.js'
-import {movements} from '../src/movements.js'
+import {movements,motionPose} from '../src/movements.js'
+import {Skia} from '@shopify/react-native-skia'
+import {File} from 'expo-file-system'
+import {samplePixels,swatch} from './swatches.mjs'
+import {picture,Chips} from './library'
 import {formats,aspect} from './model.mjs'
 
 const gold='#ffd54a'
@@ -18,8 +22,8 @@ export function Icon({id,size=23,color='#dddde8'}:any){
 export function Tap({id,run,label,primary=false,disabled=false,access}:any){
   return <Pressable disabled={disabled} accessibilityLabel={access||label||id} accessibilityRole="button" onPress={run}
     style={({pressed})=>[u.tap,primary&&{backgroundColor:gold},label&&{minWidth:61,gap:5}, {opacity:disabled?.28:pressed?.52:1}]}>
-    <Icon id={id} size={label?24:21} color={primary?'#17161d':'#c3c2d0'}/>
-    {label&&<Text style={{fontSize:11,color:'#c3c2d0'}}>{label}</Text>}
+    <Icon id={id} size={label?24:21} color={primary?'#17161d':id==='trash'?'#ff8490':'#dedeea'}/>
+    {label&&<Text numberOfLines={1} style={{fontSize:11,color:id==='trash'?'#ff8490':'#d2d2df'}}>{label}</Text>}
   </Pressable>
 }
 export function Home({list,start,resume,load,menu,archive,format,setFormat}:any){
@@ -64,8 +68,7 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
       </Pressable>)}</View>
   </ScrollView>
 }
-const soundList=require('../src/soundCatalog.json').filter((x:any)=>x.id.startsWith('fx-'))
-export const library:Record<string,any[]>={...collection,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements,'Bruitages':soundList}
+export const library:Record<string,any[]>={...collection,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements}
 const thumbs=new Map()
 function Sample({item}:any){
   const [uri,set]=useState(thumbs.get(item))
@@ -76,25 +79,79 @@ function Sample({item}:any){
   },[item])
   return uri?<Image style={{width:'100%',aspectRatio:320/202}} source={{uri}}/>:<View style={{height:54}}/>
 }
-export function Gallery({title,choose,children}:any){
+function FilterSample({source,id}:any){
+  const [uri,set]=useState('')
+  useEffect(()=>{
+    if(!source)return
+    let live=true
+    const handle=requestAnimationFrame(()=>{
+      if(!live)return
+      try{
+        if(!source.results.has(id))source.results.set(id,swatch(Skia,source.pixels,id))
+        set(source.results.get(id))
+      }catch{set('')}
+    })
+    return ()=>{live=false;cancelAnimationFrame(handle)}
+  },[source,id])
+  return uri?<Image style={StyleSheet.absoluteFill} source={{uri}}/>:<Icon id="filter"/>
+}
+
+function Movement({id,uri,active}:any){
+  const [progress]=useState(()=>new Animated.Value(0))
+  const [side,size]=useState(0)
+  useEffect(()=>{
+    progress.setValue(0)
+    if(!active)return
+    const loop=Animated.loop(Animated.timing(progress,{toValue:1,duration:2600,easing:Easing.linear,useNativeDriver:true}))
+    loop.start()
+    return ()=>loop.stop()
+  },[active])
+  const poses=React.useMemo(()=>Array.from({length:53},(_,i)=>motionPose({id},i/20,2.6)),[id])
+  const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/52),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
+  return <View style={StyleSheet.absoluteFill} onLayout={e=>size(e.nativeEvent.layout.width)}>
+    <Animated.Image source={uri?{uri}:(posters as any).split} style={[StyleSheet.absoluteFill,active&&{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}]}/>
+    <View style={{position:'absolute',bottom:6,left:6,padding:5,borderRadius:18,backgroundColor:'#10101ccc'}}><Icon id={active?'anim':'play'} color={active?gold:'#fff'} size={12}/></View>
+  </View>
+}
+export function Gallery({title,choose,children,media,current}:any){
   const [category,categoryTo]=useState('Tous')
+  const [preview,focus]=useState<any>(null)
+  const [source,pixels]=useState<any>(null)
   const data=library[title]
-  const groups=['Tous',...new Set(data.map(a=>a.cat||a.group))]
+  const groups=['Tous',...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
+  const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/108)))
+  const uri=picture(media)
+  useEffect(()=>{
+    if(!filters)return
+    let live=true
+    async function prepare(){
+      const bytes=uri?.startsWith('data:')?new Uint8Array(require('buffer').Buffer.from(uri.split(',')[1],'base64')):
+        uri?await new File(uri).bytes():undefined
+      if(live)pixels({pixels:samplePixels(Skia,bytes),results:new Map()})
+    }
+    prepare().catch(()=>{if(live)pixels({pixels:samplePixels(Skia,null),results:new Map()})})
+    return ()=>{live=false}
+  },[uri])
   return <>
     {children}
-    <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>
-      {groups.map(key=><Pressable key={key} style={[u.chip,key===category&&u.selected]} onPress={()=>categoryTo(key)}><Text style={{color:key===category?gold:'#cccbd9'}}>{key}</Text></Pressable>)}
-    </ScrollView></View>
-    <FlatList key={columns} numColumns={columns} initialNumToRender={12} windowSize={3} data={category==='Tous'?data:data.filter(x=>(x.cat||x.group)===category)}
-      keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>
-        <Pressable style={{width:100/columns+'%' as any,padding:3}} onPress={()=>choose(a)}>
-          <View style={[u.card,{alignItems:'center',padding:7,flex:1}]}>
-            {a.style?<Sample item={a}/>:<Icon color={gold} id={title==='Bruitages'?'audio':title==='Filtres'?'filter':title==='Modèles'?'tpl':'fx'}/>}
-            <Text numberOfLines={2} style={[u.name,{textAlign:'center',fontSize:12}]}>{a.name||a.title}</Text>
-            {!!a.slots&&<Text style={u.sub}>{a.slots} médias · {a.dur} s</Text>}
+    <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
+    {preview&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
+      <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
+    </Pressable>}
+    <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>(x.cat||x.group)===category)}
+      keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
+        const active=preview===a
+        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onPress={()=>motion?focus(a):choose(a)}>
+          <View style={{backgroundColor:'#2b2b38',borderRadius:13,overflow:'hidden',alignItems:'center',justifyContent:'center',borderWidth:2,borderColor:active||current===a.id&&a.id?gold:'transparent',aspectRatio:model?216/320:filters||motion?1:1.55}}>
+            {model?<><Image style={StyleSheet.absoluteFill} source={(posters as any)[a.id]}/>
+              <LinearGradient style={[StyleSheet.absoluteFill,{justifyContent:'flex-end',padding:7}]} colors={['transparent','transparent','#070711da']}>
+                <Text style={{fontSize:11,color:'#fff',fontWeight:'700'}}>{a.slots} médias · {a.dur} s</Text></LinearGradient></>:
+              filters?<FilterSample source={source} id={a.id}/>:motion?<Movement active={active} id={a.id} uri={uri}/>:<Sample item={a}/>}
           </View>
-        </Pressable>}/>
+          <Text numberOfLines={1} style={[u.name,{color:active?gold:'#efeff6',textAlign:'center',fontSize:12}]}>{a.name||a.title}</Text>
+        </Pressable>
+      }}/>
   </>
 }
 const u=StyleSheet.create({
