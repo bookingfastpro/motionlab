@@ -1,5 +1,6 @@
 node_modules
 mobile/.expo/
+mobile/generated/
 mobile/ios/
 mobile/android/
 mobile/modules/engine/ios/Composition.generated.swift

@@ -96,8 +96,12 @@ export function drawElement(g,c,local,W,H) {
   function star(n,r,inner,fill){g.beginPath();for(let j=0;j<n*2;j++){const v=j%2?inner:r,angle=tau*j/(2*n)-tau/4;g.lineTo(v*Math.cos(angle),v*Math.sin(angle));}g.closePath();g.fillStyle=fill;g.fill();}
   function icon(key,a,b,s,fill,r=0){layer(a,b,r,s,()=>{
     if(paths[key]){
-      if(!icons.has(key))icons.set(key,new Path2D(paths[key]));
-      g.fillStyle=fill;g.fill(icons.get(key));
+      g.fillStyle=fill;
+      if(g.svgPath)g.svgPath(paths[key]);
+      else {
+        if(!icons.has(key))icons.set(key,new Path2D(paths[key]));
+        g.fill(icons.get(key));
+      }
       if(key==='pin'||key==='views')dot(0,key==='pin'?-6:0,6,ink);
       if(key==='fans')dot(0,-11,9,fill);
       if(key==='track'){dot(-11,13,7,fill);dot(9,8,7,fill);}

@@ -34,6 +34,7 @@ function blobs(base, cols) {
 /** Grain photographique léger. */
 function grain(amount = 0.06) {
   return (g, W, H) => {
+    if (g.grain) return g.grain(amount,W,H);
     const n = document.createElement('canvas');
     n.width = n.height = 256;
     const ng = n.getContext('2d'), img = ng.createImageData(256, 256);

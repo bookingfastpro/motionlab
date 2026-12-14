@@ -17,7 +17,7 @@ case "$1" in
     ;;
   android)
     npx expo prebuild --platform android --no-install
-    (cd android && ./gradlew :app:assembleDebug)
+    (cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a)
     ;;
   *) exit 2 ;;
 esac

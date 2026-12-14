@@ -1,6 +1,38 @@
 # Codemagic : compile l'app iOS MotionLab et l'envoie sur TestFlight.
 # Avant le premier lancement, voir IOS.md (clé App Store Connect, identifiant de l'app).
 workflows:
+  native-ios-simulator:
+    name: MotionLab Native · iOS Simulator
+    instance_type: mac_mini_m2
+    environment:
+      node: 24
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: codex/native-mobile
+          include: true
+    scripts:
+      - name: Compiler la cible iOS sans signature
+        script: bash mobile/check-native.sh ios
+    artifacts:
+      - mobile/dist/xcode/Build/Products/Debug-iphonesimulator/*.app
+  native-android-debug:
+    name: MotionLab Native · Android Debug
+    instance_type: mac_mini_m2
+    environment:
+      node: 24
+      java: 17
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: codex/native-mobile
+          include: true
+    scripts:
+      - name: Compiler la cible Android de test
+        script: bash mobile/check-native.sh android
+    artifacts:
+      - mobile/android/app/build/outputs/apk/debug/*.apk
   ios-testflight:
     name: MotionLab iOS vers TestFlight
     instance_type: mac_mini_m2

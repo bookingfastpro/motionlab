@@ -73,7 +73,7 @@ export function layersOf(m, A = aspectRatio()) {
 }
 
 /** Calque → clip (sans média), timings relatifs au début du modèle. */
-function clipOf(l, at, speed = 1) {
+export function clipOf(l, at, speed = 1) {
   const len = l.t1 - l.t0;
   const c = {
     id: newId('c'), start: at + l.t0, in: 0, out: len * speed, speed, volume: 0, ...l.base,
@@ -204,7 +204,7 @@ function slotPlaceholder(i, W, H) {
 }
 
 /** Pistes vidéo libres sur [a, b], du bas vers le haut, en créant celles qui manquent. */
-function tracksFor(a, b, count) {
+export function tracksFor(a, b, count) {
   const video = state.tracks.filter((t) => t.kind === 'video').reverse(); // du bas vers le haut
   const busy = (id) => state.clips.some((c) => c.track === id && c.start < b && clipEnd(c) > a);
   let from = video.length;
