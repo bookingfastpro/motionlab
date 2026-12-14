@@ -1,4 +1,8 @@
 node_modules
+mobile/.expo/
+mobile/ios/
+mobile/android/
+mobile/modules/engine/ios/Composition.generated.swift
 dist
 .DS_Store
 *.log

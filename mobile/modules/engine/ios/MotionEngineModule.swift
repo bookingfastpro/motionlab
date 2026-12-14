@@ -1,0 +1,188 @@
+import ExpoModulesCore
+import AVFoundation
+import UIKit
+
+private let invalid = NSError(domain:"MotionLab",code:1,userInfo:[NSLocalizedDescriptionKey:"Montage ou média illisible"])
+private func decode(_ text:String) throws -> JSObject {
+    guard let dict = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? JSObject else { throw invalid }
+    return dict
+}
+
+private final class Movie {
+    let source: LiveComposition
+    let clock = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
+    deinit { try? FileManager.default.removeItem(at:clock) }
+
+    init(_ json:String,_ token:Progress) throws {
+        var plan = try decode(json)
+        guard let path = plan["root"] as? String, let dir = URL(string:path), dir.isFileURL,
+              let w = plan["width"] as? Int, let h = plan["height"] as? Int,
+              let fps = plan["fps"] as? Int, var layers = plan["visual"] as? [JSObject] else { throw invalid }
+        let size = CGSize(width:w,height:h)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        for i in layers.indices {
+            if token.isCancelled { throw invalid }
+            if let text = layers[i]["title"] as? String {
+                let rgb = UInt32((layers[i]["color"] as? String ?? "#ffffff").dropFirst(),radix:16) ?? 0xffffff
+                let color = UIColor(red:CGFloat(rgb>>16)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
+                let style = NSMutableParagraphStyle()
+                style.alignment = .center
+                let font = UIFont.boldSystemFont(ofSize:CGFloat(layers[i]["size"] as? Double ?? 40))
+                let line = NSAttributedString(string:text,attributes:[.foregroundColor:color,.font:font,.paragraphStyle:style])
+                let bounds = line.boundingRect(with:size,options:[.usesLineFragmentOrigin],context:nil)
+                layers[i]["data"] = UIGraphicsImageRenderer(size:size,format:format).pngData { _ in
+                    line.draw(with:CGRect(x:0,y:(size.height-bounds.height)/2,width:size.width,height:size.height),
+                              options:[.usesLineFragmentOrigin],context:nil)
+                }.base64EncodedString()
+            }
+        }
+        plan["visual"] = layers
+        source = try LiveComposition(plan,dir,token,exportFPS:Int32(fps),workspace:dir)
+        if source.needsClock {
+            let comp = source.composition
+            let length = comp.duration
+            let asset = try makeClock(clock,length)
+            guard let src = asset.tracks(withMediaType:.video).first,
+                  let lane = comp.addMutableTrack(withMediaType:.video,preferredTrackID:kCMPersistentTrackID_Invalid) else { throw invalid }
+            try lane.insertTimeRange(src.timeRange,of:src,at:.zero)
+            lane.scaleTimeRange(CMTimeRange(start:.zero,duration:src.timeRange.duration),toDuration:length)
+        }
+    }
+}
+
+public final class MotionEngineModule: Module {
+    public func definition() -> ModuleDefinition {
+        Name("MotionEngine")
+        AsyncFunction("probe") { (uri:String) throws -> [String:Any] in
+            guard let url = URL(string:uri), url.isFileURL else { throw invalid }
+            let asset = AVURLAsset(url:url)
+            let video = asset.tracks(withMediaType:.video).first
+            let size = video.map { $0.naturalSize.applying($0.preferredTransform) } ?? .zero
+            guard asset.duration.seconds.isFinite else { throw invalid }
+            var result: [String:Any] = ["duration":asset.duration.seconds,"hasAudio":!asset.tracks(withMediaType:.audio).isEmpty,
+                    "fps":video?.nominalFrameRate ?? 0,"width":abs(size.width),"height":abs(size.height)]
+            if video != nil {
+                let generator = AVAssetImageGenerator(asset:asset)
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width:320,height:320)
+                if let pic = try? generator.copyCGImage(at:.zero,actualTime:nil),
+                   let data = UIImage(cgImage:pic).jpegData(compressionQuality:0.72) {
+                    result["thumb"] = "data:image/jpeg;base64,"+data.base64EncodedString()
+                }
+            }
+            return result
+        }
+        AsyncFunction("render") { (plan:String,promise:Promise) in
+            DispatchQueue.global(qos:.userInitiated).async {
+                do {
+                    let movie = try Movie(plan,Progress(totalUnitCount:1))
+                    guard let session = AVAssetExportSession(asset:movie.source.composition,presetName:AVAssetExportPresetHighestQuality) else { throw invalid }
+                    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
+                    session.outputURL = file
+                    session.outputFileType = .mp4
+                    session.videoComposition = movie.source.video
+                    session.audioMix = movie.source.audio
+                    session.exportAsynchronously { [movie] in
+                        withExtendedLifetime(movie) {
+                            if session.status == .completed { promise.resolve(file.absoluteString) }
+                            else { promise.reject("EXPORT",session.error?.localizedDescription ?? "Export impossible") }
+                        }
+                    }
+                } catch { promise.reject("EXPORT",error.localizedDescription) }
+            }
+        }
+        View(Monitor.self) {
+            Events("onTick","onFailure")
+            Prop("plan") { (view:Monitor,value:String) in view.load(value) }
+            Prop("command") { (view:Monitor,value:String) in view.control(value) }
+        }
+    }
+}
+
+private final class Monitor: ExpoView {
+    let onTick = EventDispatcher()
+    let onFailure = EventDispatcher()
+    private let av = AVPlayer()
+    private let screen = AVPlayerLayer()
+    private let queue = DispatchQueue(label:"motion.native.prepare",qos:.userInitiated)
+    private var movie:Movie?
+    private var job:Progress?
+    private var tick:Any?
+    private var end:NSObjectProtocol?
+    private var status:NSKeyValueObservation?
+    private var position = 0.0
+    private var playing = false
+
+    required init(appContext:AppContext? = nil) {
+        super.init(appContext:appContext)
+        screen.player = av
+        screen.videoGravity = .resize
+        layer.addSublayer(screen)
+        tick = av.addPeriodicTimeObserver(forInterval:CMTime(value:1,timescale:30),queue:.main) { [weak self] time in
+            guard let self, self.playing, self.av.rate>0, time.seconds.isFinite else { return }
+            self.position = time.seconds
+            self.onTick(["time":time.seconds])
+        }
+    }
+    override func layoutSubviews(){
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        screen.frame = bounds
+        CATransaction.commit()
+    }
+    deinit {
+        job?.cancel()
+        if let tick { av.removeTimeObserver(tick) }
+        if let end { NotificationCenter.default.removeObserver(end) }
+        av.pause()
+    }
+    func control(_ raw:String){
+        guard let cmd = try? decode(raw) else { return }
+        playing = cmd["play"] as? Bool ?? false
+        position = cmd["time"] as? Double ?? 0
+        apply()
+    }
+    private func apply(){
+        guard av.currentItem != nil else { return }
+        av.pause()
+        let t = CMTime(seconds:position,preferredTimescale:60000)
+        av.seek(to:t,toleranceBefore:.zero,toleranceAfter:.zero) { [weak self] done in
+            if done && self?.playing == true { self?.av.play() }
+        }
+    }
+    func load(_ plan:String){
+        job?.cancel()
+        status = nil
+        if let end { NotificationCenter.default.removeObserver(end) }
+        av.pause()
+        av.replaceCurrentItem(with:nil)
+        movie = nil
+        let token = Progress(totalUnitCount:1)
+        job = token
+        queue.async { [weak self] in
+            guard !token.isCancelled else { return }
+            let result = Result { try Movie(plan,token) }
+            DispatchQueue.main.async {
+                guard let self, !token.isCancelled else { return }
+                do {
+                    let movie = try result.get()
+                    self.movie = movie
+                    let item = AVPlayerItem(asset:movie.source.composition)
+                    item.audioMix = movie.source.audio
+                    item.videoComposition = movie.source.video
+                    self.status = item.observe(\.status,options:[.new]) { [weak self] item,_ in
+                        if item.status == .failed { self?.onFailure(["message":item.error?.localizedDescription ?? "Lecture impossible"]) }
+                    }
+                    self.end = NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main) { [weak self] _ in
+                        self?.playing = false
+                        self?.onTick(["ended":true,"time":item.duration.seconds])
+                    }
+                    self.av.replaceCurrentItem(with:item)
+                    self.apply()
+                } catch { self.onFailure(["message":error.localizedDescription]) }
+            }
+        }
+    }
+}

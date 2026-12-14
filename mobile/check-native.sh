@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Lancer sur macOS avec Xcode, CocoaPods, JDK et SDK Android. Aucun envoi.
+set -euo pipefail
+cd "$(dirname "$0")"
+npm ci
+npm run typecheck
+npm test
+case "$1" in
+  ios)
+    npx expo prebuild --platform ios --no-install
+    (cd ios && pod install)
+    workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+    scheme=$(basename "$workspace" .xcworkspace)
+    xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug \
+      -destination 'generic/platform=iOS Simulator' -derivedDataPath dist/xcode \
+      CODE_SIGNING_ALLOWED=NO build
+    ;;
+  android)
+    npx expo prebuild --platform android --no-install
+    (cd android && ./gradlew :app:assembleDebug)
+    ;;
+  *) exit 2 ;;
+esac
