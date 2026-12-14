@@ -21,7 +21,24 @@ const clock=part(swift('MediaImportPlugin'),'private func makeClock','private fu
   .replace('private func','func').replace(/ProxyError\(message:.*\)/,'badPreview')
 const proxy=part(swift('MediaImportPlugin'),'private struct ProxyError','    /// Son seul')
   .replace('private func fastProxy','func fastProxy')
-  .replace(/self\.notifyListeners\("proxyProgress".*\)/,'_ = total')
+  .replace('let total = max(0.1, CMTimeGetSeconds(asset.duration))','let heartbeat = Progress(totalUnitCount: Int64.max)')
+  .replace(/self\.notifyListeners\("proxyProgress".*\)/,'heartbeat.completedUnitCount += 1')
+  .replace('group.wait()',`var previous = heartbeat.completedUnitCount
+        while group.wait(timeout: .now()+30) == .timedOut {
+            let current = heartbeat.completedUnitCount
+            if previous == current || writer.status == .failed {
+                reader.cancelReading()
+                writer.cancelWriting()
+                throw ProxyError(message: "Préparation de la copie interrompue")
+            }
+            previous = current
+        }`)
+  .replace('finished.wait()',`guard finished.wait(timeout: .now()+30) == .success else {
+            writer.cancelWriting()
+            throw ProxyError(message: "Finalisation de la copie interrompue")
+        }`)
+if(!proxy.includes('let heartbeat')||!proxy.includes('heartbeat.completedUnitCount += 1')||
+   proxy.includes('group.wait()')||proxy.includes('finished.wait()'))throw Error('Vérifier la surveillance des copies vidéo')
 if(/WKWebView|Capacitor|notifyListeners/.test(core+clock+proxy)) throw Error('Dépendance inattendue')
 // Même contrôle matériel et mêmes files indépendantes audio/vidéo que l'éditeur existant.
 const encoder=part(swift('MediaImportPlugin'),'private struct EncoderRefused','// Horloge vidéo')

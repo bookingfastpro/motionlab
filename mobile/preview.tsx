@@ -39,15 +39,48 @@ export function Manipulate({clip,width,height,commit,pause}:any){
   </View>
 }
 
+export function ScrubValue({title,value,min,max,unit,onChange}:any){
+  const size=useRef(1)
+  const change=(x:number)=>onChange(Math.max(min,Math.min(max,Math.round(x))))
+  const seek=(e:any)=>change(min+e.nativeEvent.locationX/size.current*(max-min))
+  return <View style={{width:'100%'}}>
+    <View style={{flexDirection:'row',justifyContent:'space-between'}}>
+      <Text style={styles.label}>{title}</Text>
+      <Text style={{color:gold,fontSize:14,fontWeight:'600',fontVariant:['tabular-nums']}}>{value} {unit}</Text>
+    </View>
+    <View accessible accessibilityLabel={title} accessibilityRole="adjustable" accessibilityValue={{min,max,now:value}}
+      accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>change(value+(e.nativeEvent.actionName==='increment'?1:-1))}
+      style={{height:44,justifyContent:'center',marginHorizontal:11}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
+      onStartShouldSetResponder={()=>true} onResponderGrant={seek} onResponderMove={seek} onResponderTerminationRequest={()=>false}>
+      <View pointerEvents="none" style={{height:5,borderRadius:4,backgroundColor:'#444454'}}>
+        <View style={{width:((value-min)/(max-min)*100)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
+          <View style={{position:'absolute',right:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>
+        </View>
+      </View>
+    </View>
+  </View>
+}
+
+export function SoundLevels({clip,length,apply}:any){
+  const [volume,set]=useState(Math.round(clip.volume*100))
+  const [start,fadeIn]=useState(Math.round((clip.fadeIn||0)*1000))
+  const [end,fadeOut]=useState(Math.round((clip.fadeOut||0)*1000))
+  const max=Math.min(5000,Math.floor(length*1000))
+  return <View style={{width:'100%',gap:8}}>
+    <ScrubValue title="Volume" value={volume} min={0} max={100} unit="%" onChange={set}/>
+    <ScrubValue title="Fondu d’entrée" value={start} min={0} max={max} unit="ms" onChange={(v:number)=>{fadeIn(v);fadeOut(Math.min(end,Math.floor(length*1000)-v))}}/>
+    <ScrubValue title="Fondu de sortie" value={end} min={0} max={max} unit="ms" onChange={(v:number)=>{fadeOut(v);fadeIn(Math.min(start,Math.floor(length*1000)-v))}}/>
+    <Button label="Appliquer" primary run={()=>apply(volume/100,start/1000,end/1000)}/>
+  </View>
+}
+
 export function ExportOptions({start,duration,sourceFps}:any){
   const [short,resize]=useState(1080)
   const [fps,rate]=useState(sourceFps||30)
   const [mbps,adjust]=useState(0)
-  const size=useRef(1)
   const opt=exportSettings(s.aspect,short,fps,mbps)
   const speed=opt.bitrate/1000000
   const estimate=(speed+.192)*duration/8
-  const seek=(e:any)=>adjust(Math.max(1,Math.min(120,Math.round(e.nativeEvent.locationX/size.current*119)+1)))
   const options=(title:string,items:number[],value:number,update:any,suffix:string)=><View style={{gap:9}}>
     <Text style={styles.label}>{title}</Text>
     <View style={{flexDirection:'row',gap:5}}>
@@ -65,21 +98,8 @@ export function ExportOptions({start,duration,sourceFps}:any){
     {options('Images par seconde',[24,25,30,50,60,120],fps,rate,'')}
     {fps>sourceFps&&<Text style={styles.hint}>Les sources de cadence inférieure peuvent répéter des images.</Text>}
     <View>
-      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
-        <Text style={styles.label}>Débit vidéo · {speed} Mb/s</Text>
-        <Pressable hitSlop={9} onPress={()=>adjust(0)}><Text style={{color:mbps?'#bdbdcc':gold,fontSize:13}}>Auto · {opt.recommended}</Text></Pressable>
-      </View>
-      <View accessible accessibilityLabel="Débit vidéo" accessibilityRole="adjustable" accessibilityValue={{min:1,max:120,now:speed}}
-        accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>adjust(Math.max(1,Math.min(120,speed+(e.nativeEvent.actionName==='increment'?1:-1))))}
-        style={{height:44,justifyContent:'center',marginHorizontal:10}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
-        onStartShouldSetResponder={()=>true} onResponderGrant={seek} onResponderMove={seek} onResponderTerminationRequest={()=>false}>
-        <View pointerEvents="none" style={{height:5,borderRadius:4,backgroundColor:'#444454'}}>
-          <View style={{width:((speed-1)/119*100)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
-            <View style={{position:'absolute',right:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>
-          </View>
-        </View>
-      </View>
-      <Text style={styles.hint}>{mbps?'Débit personnalisé':'Débit conseillé pour ce format'} · 1 à 120 Mb/s</Text>
+      <ScrubValue title="Débit vidéo" value={speed} min={1} max={120} unit="Mb/s" onChange={adjust}/>
+      <Pressable hitSlop={8} onPress={()=>adjust(0)}><Text style={{color:mbps?'#c3c3cf':gold,fontSize:13}}>Auto · {opt.recommended} Mb/s{mbps?'   ↺  Rétablir le débit conseillé':''}</Text></Pressable>
     </View>
     <Button primary label="Exporter la vidéo" run={()=>start(opt)}/>
   </View>

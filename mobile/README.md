@@ -29,7 +29,11 @@ Le portage reste en validation. Les 60 modèles utilisent les calques du projet 
 
 Sur iPhone, le lecteur prépare des copies vidéo au-delà de 1 280 pixels et conserve les originaux pour l’export. Le mode de travail utilise AVFoundation et le compositeur Core Image extrait au moment de l’installation. La transcription télécharge Whisper Tiny multilingue et le dérush utilise Silero via whisper.rn. L’analyse se fait localement. Le traitement vocal utilise du PCM mono. Mesurer la mémoire sur les longs fichiers avant la diffusion.
 
-L’export MP4 720p et 1080p doit être testé sur iPhone. Les variantes 4K, les transitions hors de la liste de compatibilité, le détourage IA, la création de stabilisations, certains effets audio, les portraits des éléments et le rendu complet des styles restent à valider ou à porter. Les avertissements ne garantissent pas la fidélité de tous les anciens montages. Android reste une seconde étape, notamment pour l’audio et la composition multicouche.
+L’export iOS utilise AVAssetReader et AVAssetWriter pour les sorties 720p, 1080p, 1440p et 4K (grand côté plafonné à 3840 px). Les cadences proposées sont 24, 25, 30, 50, 60 et 120 i/s. Le débit cible est automatique ou réglable entre 1 et 120 Mb/s. La compatibilité et le temps de rendu dépendent de l’appareil, en particulier en 4K et à 120 i/s. Le simulateur contrôle une sortie 720p à 24 i/s à partir de deux images dans un modèle avec un MP3, si un appareil virtuel est disponible.
+
+Pour valider les panneaux sur iPhone, ouvrir Médias, sélectionner deux vignettes dans l’ordre inverse, puis annuler et recommencer. Vérifier également l’annulation de Photos et Fichiers. Dans Modèles, mélanger un média du projet et une photo importée. Dans Son, démarrer une écoute, changer de titre et ajouter un bruitage. Contrôler que la préécoute s’arrête. Appliquer un filtre puis une animation, rouvrir le projet et comparer le résultat exporté.
+
+Les transitions hors de la liste de compatibilité, le détourage IA, la création de stabilisations, certains effets audio, les portraits des éléments et le rendu complet des styles restent à valider ou à porter. Les avertissements ne garantissent pas la fidélité de tous les anciens montages. Android reste une seconde étape, notamment pour l’audio et la composition multicouche.
 
 Les trois workflows natifs sont manuels. Les tests simulateur et Android ne publient aucun binaire. Le simulateur tente aussi de lancer l’app et de capturer son accueil si un iPhone virtuel est disponible. La cible native propose 24 transitions sur iOS.
 

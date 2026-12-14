@@ -8,12 +8,12 @@ import {File,Paths} from 'expo-file-system'
 import {shareAsync} from 'expo-sharing'
 import {captions,speechRanges} from './speech'
 import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPermissionsAsync} from 'expo-audio'
-import {Manipulate,Exporting,ExportOptions} from './preview'
+import {Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
 import {materialize,montage} from './graphics'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
-import {sounds,fonts} from './generated/library'
+import {sounds} from './generated/library'
 import {Timeline,Button,gold,clock} from './timeline'
 import {s,projects,load,save,readArchive,archive,activate,Project,importAsset,root,engine} from './projects'
 import {formats,aspect,buildPlan,transitionOptions,parseCaptions} from './model.mjs'
@@ -21,7 +21,7 @@ import * as edit from '../src/state.js'
 import {MASKS,BLENDS,toggleKey,setKeyed} from '../src/effects.js'
 import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
-import {SoundBrowser,MediaGrid,picture} from './library'
+import {SoundBrowser,MediaGrid,picture,FontBrowser} from './library'
 
 const Monitor=requireNativeViewManager<any>('MotionEngine')
 const ios=Platform.OS==='ios'
@@ -353,11 +353,12 @@ function Studio(){
             <Text style={[css.h,{flex:1}]}>{panel}</Text>
             <Tap id="close" access="Fermer" run={()=>panelTo('')}/>
           </View>
-          {['Modifier le texte','Nouveau projet','Nom du projet','Musique'].includes(panel)&&<TextInput value={draft} style={css.input} onChangeText={setDraft} placeholder={panel==='Musique'?'Titre ou genre…':'Écrire ici…'} placeholderTextColor="#a1a1b3" autoFocus={panel!=='Musique'}/>}
+          {['Modifier le texte','Nouveau projet','Nom du projet'].includes(panel)&&<TextInput value={draft} style={css.input} onChangeText={setDraft} placeholder="Écrire ici…" placeholderTextColor="#a1a1b3" autoFocus/>}
           {panel==='Médias'||panel==='Remplir le modèle'?<MediaGrid key={panel} model={panel==='Médias'?null:model}
             add={(items:any[])=>panel==='Médias'?addExisting(items):run('Assemblage des calques…',async()=>{await montage(model,items);commit(()=>{})})}
             files={importSound} photos={(items:any[])=>run('Choisis les médias',()=>pick(false,panel==='Médias'?undefined:model,undefined,items))}/>:
           panel==='Son'||panel==='Audio'?<SoundBrowser audio={panel==='Audio'} add={choose} files={importSound} voice={ios?()=>run('Micro',voice):undefined}/>:
+          panel==='Polices'?<FontBrowser clip={c} onPick={(font:string)=>commit(()=>{c.style={...c.style,font}},true)}/>:
           library[panel]?<Gallery key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
             {panel==='Texte'&&<Button label="＋ Ajouter du texte" primary run={()=>show('Modifier le texte')}/>}
             {panel==='Sous-titres'&&<>
@@ -374,7 +375,6 @@ function Studio(){
             {panel==='Modifier le texte'&&<Button primary label="Valider" disabled={!draft.trim()} run={()=>kind==='text'?commit(()=>edit.setClipText(c,draft),true):commit(()=>edit.addText(draft,{size:70,color:'#ffffff',bold:true}))}/>}
             {panel==='Format'&&choices(formats,v=>commit(()=>{s.aspect=v},true),s.aspect)}
             {panel==='Réglages'&&<><Button label="Format du projet" run={()=>show('Format')}/><Button label="Piste vidéo ＋" run={()=>commit(()=>edit.addTrack('video'))}/><Button label="Piste audio ＋" run={()=>commit(()=>edit.addTrack('audio'))}/></>}
-            {panel==='Polices'&&choices(Object.keys(fonts),v=>commit(()=>{c.style={...c.style,font:v}},true),c?.style?.font)}
             {panel==='Style'&&<>
               <Button label="Polices" run={()=>show('Polices')}/>
               {['#ffffff','#ffda52','#ff496e','#75eaca','#000000'].map(color=><Pressable accessibilityLabel={color} key={color} style={{width:44,height:44,borderRadius:22,backgroundColor:color}} onPress={()=>commit(()=>{c.style={...c.style,color}},true)}/>)}
@@ -403,7 +403,10 @@ function Studio(){
               <Button label="Isoler la voix" active={c.isolate} run={()=>commit(()=>{c.isolate=!c.isolate},true)}/>
               <Button label="Améliorer la voix" active={c.enhance} run={()=>commit(()=>{c.enhance=!c.enhance},true)}/>
             </>}
-            {panel==='Volume'&&choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>edit.setClipVolume(c,i/4),true),c.volume*100+' %')}
+            {panel==='Volume'&&(ios?<SoundLevels clip={c} length={edit.clipEnd(c)-c.start} apply={(volume:number,fadeIn:number,fadeOut:number)=>commit(()=>{
+              edit.setClipVolume(c,volume)
+              c.fadeIn=fadeIn;c.fadeOut=fadeOut
+            },true)}/>:choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>edit.setClipVolume(c,i/4),true),c.volume*100+' %'))}
             {panel==='Ajuster'&&<>
               <Button label="Remplir" active={c.fit==='cover'} run={()=>commit(()=>{c.fit=c.fit==='cover'?'contain':'cover'},true)}/>
               <Button label="Fond flou" active={c.bgFill==='blur'} run={()=>commit(()=>{c.bgFill=c.bgFill==='blur'?null:'blur'},true)}/>

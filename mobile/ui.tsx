@@ -106,10 +106,11 @@ function Movement({id,uri,active}:any){
     loop.start()
     return ()=>loop.stop()
   },[active])
-  const poses=React.useMemo(()=>Array.from({length:53},(_,i)=>motionPose({id},i/20,2.6)),[id])
+  const poses=React.useMemo(()=>Array.from({length:53},(_,i)=>motionPose({id},i/20,2.6)!),[id])
+  const still=poses[8]
   const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/52),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
   return <View style={StyleSheet.absoluteFill} onLayout={e=>size(e.nativeEvent.layout.width)}>
-    <Animated.Image source={uri?{uri}:(posters as any).split} style={[StyleSheet.absoluteFill,active&&{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}]}/>
+    <Animated.Image source={uri?{uri}:(posters as any).split} style={[StyleSheet.absoluteFill,active?{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}:{transform:[{translateX:still.dx*side},{translateY:still.dy*side},{rotate:still.rot+'deg'},{scale:still.scale}]}]}/>
     <View style={{position:'absolute',bottom:6,left:6,padding:5,borderRadius:18,backgroundColor:'#10101ccc'}}><Icon id={active?'anim':'play'} color={active?gold:'#fff'} size={12}/></View>
   </View>
 }

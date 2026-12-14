@@ -72,7 +72,7 @@ public final class MotionEngineModule: Module {
             guard let track = asset.tracks(withMediaType:.video).first else { throw invalid }
             try fastProxy(asset:asset,track:track,dest:folder.appendingPathComponent(name),
                           maxSide:1280,srcPath:uri,fps:fps)
-        }
+        }.runOnQueue(DispatchQueue(label:"motion.native.proxies",qos:.utility))
         Function("progress") { [weak self] () -> Float in Float(self?.exporting?.fractionCompleted ?? 0) }
         Function("cancel") { [weak self] in self?.exporting?.cancel() }
         AsyncFunction("photo") { (uri:String) throws -> [String:Any] in
@@ -118,7 +118,7 @@ public final class MotionEngineModule: Module {
             guard reader.status == .completed else { throw reader.error ?? invalid }
             complete = true
             return file.absoluteString
-        }
+        }.runOnQueue(DispatchQueue(label:"motion.native.pcm",qos:.utility))
         AsyncFunction("probe") { (uri:String) throws -> [String:Any] in
             guard let url = URL(string:uri), url.isFileURL else { throw invalid }
             let asset = AVURLAsset(url:url)
@@ -138,7 +138,7 @@ public final class MotionEngineModule: Module {
                 }
             }
             return result
-        }
+        }.runOnQueue(DispatchQueue(label:"motion.native.probe",qos:.userInitiated))
         AsyncFunction("render") { [weak self] (plan:String,promise:Promise) in
             let token = Progress(totalUnitCount:1000)
             self?.exporting = token

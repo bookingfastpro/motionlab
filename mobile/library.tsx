@@ -2,7 +2,8 @@ import React,{useEffect,useState} from 'react'
 import {View,Text,Image,Pressable,StyleSheet,FlatList,ScrollView,TextInput,useWindowDimensions,ActivityIndicator,Alert} from 'react-native'
 import {useAudioPlayer,useAudioPlayerStatus} from 'expo-audio'
 import {File} from 'expo-file-system'
-import {posters,sounds} from './generated/library'
+import {posters,sounds,fonts} from './generated/library'
+import {useFonts} from 'expo-font'
 import {Icon} from './ui'
 import {s,root} from './projects'
 import {musicIndex} from '../src/music.js'
@@ -12,6 +13,27 @@ const music=musicIndex(require('../src/freepd.json'))
 const fx=require('../src/soundCatalog.json').filter((x:any)=>x.id.startsWith('fx-'))
 const time=(d:number)=>Math.floor(d/60)+':'+String(Math.floor(d%60)).padStart(2,'0')
 export const picture=(m:any)=>m?.thumb||(m?.type==='image'&&m.file?new File(root,m.file).uri:undefined)
+
+function Typeface({name,selected,example,onPick}:any){
+  const alias='ML-'+name
+  const [ready]=useFonts({[alias]:(fonts as any)[name]})
+  return <Pressable onPress={()=>onPick(name)} accessibilityRole="button" accessibilityState={{selected}} style={[st.row,{padding:11,backgroundColor:selected?'#393326':'#262631',borderRadius:13,marginBottom:6}]}>
+    <View style={{flex:1,gap:5}}>
+      <Text style={{color:selected?gold:'#a9a9bb',fontSize:12}}>{name}</Text>
+      <Text numberOfLines={1} style={{color:'white',fontSize:21,fontFamily:ready?alias:undefined}}>{example||'MotionLab'}</Text>
+    </View>
+    {selected&&<Icon id="check" color={gold}/>}
+  </Pressable>
+}
+export function FontBrowser({clip,onPick}:any){
+  const [query,search]=useState('')
+  const list=Object.keys(fonts).filter(name=>name.toLowerCase().includes(query.trim().toLowerCase()))
+  return <>
+    <TextInput value={query} onChangeText={search} style={st.input} placeholder={'Rechercher parmi '+Object.keys(fonts).length+' polices'} placeholderTextColor="#a1a1b3" clearButtonMode="while-editing"/>
+    <FlatList keyboardShouldPersistTaps="handled" data={list} windowSize={3} initialNumToRender={5} maxToRenderPerBatch={4}
+      keyExtractor={name=>name} renderItem={({item})=><Typeface name={item} example={clip.text} selected={item===clip.style?.font} onPick={onPick}/>}/>
+  </>
+}
 
 export function Chips({values,selected,onPick}:any){
   return <View style={{flexShrink:0}}><ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:6}}>
@@ -38,12 +60,15 @@ export function MediaGrid({model,add,photos,files}:any){
       renderItem={({item:m})=>{
         const i=picked.indexOf(m),importing=m.id==='import',uri=picture(m)
         return <Pressable accessibilityRole="button" accessibilityLabel={importing?'Importer':m.name} onPress={()=>{
-          if(importing)return kind==='Audio'?files():photos(model?picked:[])
+          if(importing){
+            if(model&&picked.length===model.slots)return add(picked)
+            return kind==='Audio'?files():photos(model?picked:[])
+          }
           if(i>=0)set(picked.filter(x=>x!==m))
           else if(!model||picked.length<model.slots)set([...picked,m])
         }} style={{width:100/columns+'%' as any,padding:3}}>
           <View style={[st.tile,i>=0&&{borderColor:gold},importing&&{backgroundColor:'#343025',borderColor:'#65562d',borderStyle:'dashed'}]}>
-            {importing?<><Icon id="upload" color={gold}/><Text style={[st.small,{color:gold}]}>Importer</Text></>:<>
+            {importing?<><Icon id={model&&picked.length===model.slots?'check':'upload'} color={gold}/><Text style={[st.small,{color:gold}]}>{model&&picked.length===model.slots?'Créer':'Importer'}</Text></>:<>
               {uri?<Image source={{uri}} style={StyleSheet.absoluteFill}/>:<Icon id={m.type==='audio'?'audio':'media'}/>}
               <View style={[st.badge,i>=0&&{backgroundColor:gold}]}>{i>=0?<Text style={{color:'#141419',fontWeight:'800'}}>{i+1}</Text>:<Icon id="plus" color="white" size={15}/>}</View>
               <View style={st.tag}><Text numberOfLines={1} style={{color:'white',fontSize:11}}>{m.type==='audio'?m.name:m.duration?time(m.duration):'Photo'}</Text></View>
