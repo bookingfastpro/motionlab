@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {View,Text,Image,Pressable,Animated,Platform,ScrollView,ActivityIndicator,Alert} from 'react-native'
+import {View,Text,Image,Pressable,Platform,ScrollView,ActivityIndicator,Alert} from 'react-native'
 import * as Pick from 'expo-image-picker'
 import {File} from 'expo-file-system'
 import {Skia,SkiaPictureView} from '@shopify/react-native-skia'
-import {cutShapes,paintCut,designKeys} from '../src/motionCuts.js'
-import {painter} from './paint.js'
+import {designKeys} from '../src/motionCuts.js'
+import {cutDemo} from './cutDemo.mjs'
 import {BLENDS,MASKS} from '../src/effects.js'
 import {clipEnd,linkedClips,mediaOf} from '../src/state.js'
 import {blockRows,adjacentBlock} from '../src/cut.js'
@@ -13,10 +13,10 @@ import {replaceSlot,soundInSlot,previewSpan} from './styling.mjs'
 import {materialize} from './graphics'
 import {s,root,importAsset} from './projects'
 import {pickColor} from './swatches.mjs'
-import {Gallery,Icon,Tap,usePixels} from './ui'
+import {Gallery,Icon,Tap,usePixels,scene,AutoDemo} from './ui'
 import {ScrubValue} from './preview'
 import {gold} from './timeline'
-import {Actions,Strip,Toggle,Colors,Position,Motions,kit} from './editorKit'
+import {Pager,Actions,Strip,Toggle,Colors,Position,Motions,kit} from './editorKit'
 import {picture} from './library'
 import {AIControls,RetimeControls} from './intelligence'
 import {retimeEdits} from './smart.mjs'
@@ -27,88 +27,67 @@ export const visualPanels=['IA','Ralenti','Masque','Fusion','Fond vert','Animer'
 const rowWrap={flexDirection:'row' as const,flexWrap:'wrap' as const,gap:6}
 // La vignette illustre la direction du raccord. Le toucher court fait jouer
 // le vrai compositeur sur les deux rushs, à la coupe de la timeline.
-function DesignCut({type,left,right,held}:any){
+const CutSample=React.memo(function CutSample({type,left,right,running}:any){
   const [pic,set]=useState<any>()
-  const [second,switchSide]=useState(false)
+  const view=useRef<SkiaPictureView>(null)
   useEffect(()=>{
-    let raf=0
+    const images=[left,right].map(uri=>{
+      const data=Skia.Data.fromBase64(uri.split(',')[1])
+      try{return Skia.Image.MakeImageFromEncoded(data)}finally{data.dispose()}
+    })
+    let raf=0,last=-1
     const start=performance.now()
     const draw=()=>{
-      const p=held?((performance.now()-start)/1150)%1:.24
+      const phase=((performance.now()-start)%1750-280)/1150
+      const p=running?Math.max(0,Math.min(1,phase)):.24
+      if(last===p){raf=requestAnimationFrame(draw);return}
+      last=p
       const recorder=Skia.PictureRecorder()
       const canvas=recorder.beginRecording(Skia.XYWHRect(0,0,82,51))
-      const brush=painter(Skia,canvas,new Map())
       try{
-        paintCut(brush,cutShapes(type,p,82,51),82,51)
-        set(recorder.finishRecordingAsPicture())
-        switchSide(p>=.5)
-      }finally{brush.dispose();recorder.dispose()}
-      if(held)raf=requestAnimationFrame(draw)
+        cutDemo(Skia,canvas,images,type,p)
+        const frame=recorder.finishRecordingAsPicture()
+        const api=(globalThis as any).SkiaViewApi
+        if(view.current&&api?.setJsiProperty){
+          api.setJsiProperty(view.current.nativeId,'picture',frame)
+          view.current.redraw()
+          frame.dispose()
+        }else set(frame)
+      }finally{recorder.dispose()}
+      if(running)raf=requestAnimationFrame(draw)
     }
     draw()
-    return ()=>cancelAnimationFrame(raf)
-  },[held,type])
+    return ()=>{cancelAnimationFrame(raf);images.forEach(img=>img?.dispose())}
+  },[running,type,left,right])
   useEffect(()=>()=>pic?.dispose(),[pic])
-  const uri=second?right:left
-  return <View style={{width:82,height:51,borderRadius:10,overflow:'hidden',backgroundColor:second?'#41a698':'#6962c4'}}>
-    {!!uri&&<Image source={{uri}} style={{width:82,height:51,position:'absolute'}}/>}
-    <SkiaPictureView style={{width:82,height:51}} picture={pic}/>
+  return <SkiaPictureView ref={view} style={{width:82,height:51}} picture={pic}/>
+})
+function Frame({children}:any){
+  const [scale,resize]=useState(1)
+  return <View onLayout={e=>resize(e.nativeEvent.layout.width/82)}
+    style={{width:'100%',aspectRatio:82/51,alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
+    <View style={{width:82,height:51,transform:[{scale}]}}>{children}</View>
   </View>
 }
-const CutSample=React.memo(function CutSample({type,left,right,icon,held}:any){
-  const [p]=useState(()=>new Animated.Value(.48))
-  useEffect(()=>{
-    if(!held){p.setValue(.48);return}
-    p.setValue(0)
-    const anim=Animated.loop(Animated.timing(p,{toValue:1,duration:1100,useNativeDriver:true,isInteraction:false}))
-    anim.start()
-    return ()=>anim.stop()
-  },[held,p])
-  const mix=(from:number,to:number)=>p.interpolate({inputRange:[0,1],outputRange:[from,to]})
-  const peak=p.interpolate({inputRange:[0,.5,1],outputRange:[0,1,0]})
-  const vertical=/Up|Down/.test(type)
-  const angle=type.endsWith('Up')?'-90deg':type.endsWith('Down')?'90deg':'0deg'
-  const dist=(vertical?51:82)*(/Right|Down/.test(type)?-1:1)
-  const shift=(from:number,to:number)=>vertical?{translateY:mix(from,to)}:{translateX:mix(from,to)}
-  const push=type.startsWith('slide'),reveal=type==='reveal',cover=type.startsWith('cover')
-  const zoom=type==='zoom'||type==='zoomOut'
-  const a=push||reveal?[shift(0,-dist)]:zoom?[{scale:mix(1,type==='zoom'?1.9:.4)}]:[]
-  const b=push||cover?[shift(dist,0)]:zoom?[{scale:mix(type==='zoom'?.4:1.9,1)}]:
-    type==='spin'?[{rotate:p.interpolate({inputRange:[0,1],outputRange:['-150deg','0deg']})}]:
-    type==='bounce'?[{translateY:p.interpolate({inputRange:[0,.55,.72,1],outputRange:[-51,0,-12,0]})}]:
-    type==='circle'?[{scale:mix(.02,1.3)}]:type==='barn'||type==='split'?[{scaleX:mix(.01,1)}]:
-    type.startsWith('wipe')?[shift(dist,0)]:[]
-  const card=(uri:string,color:string,transform:any[],opacity:any=1,circle=false)=>
-    <Animated.View style={{position:'absolute',width:82,height:51,opacity,transform,backgroundColor:color,overflow:'hidden',borderRadius:circle?32:0}}>
-      {!!uri&&<Image source={{uri}} style={{width:82,height:51}}/>}
-    </Animated.View>
-  return <View style={{width:82,height:51,overflow:'hidden',borderRadius:9,alignItems:'center',justifyContent:'center',backgroundColor:'#14141a'}}>
-    {reveal&&card(right,'#41a698',[])}
-    {card(left,'#6962c4',a)}
-    {!reveal&&type!=='none'&&card(right,'#41a698',b,!b.length||zoom||type==='spin'?p:1,type==='circle')}
-    {['black','white'].includes(type)&&card('',type,[],peak)}
-    {!held&&<View style={{backgroundColor:'#10101cbb',padding:5,borderRadius:17,transform:[{rotate:angle}]}}>
-      <Icon id={icon} size={16} color={gold}/>
-    </View>}
-  </View>
-})
 function TransitionIcons({clip,change,all,toggle}:any){
-  const [held,hold]=useState('')
-  const pair=React.useMemo(()=>adjacentBlock(s,clip),[clip.id])
-  const left=pair&&picture(mediaOf(pair.prev)),right=pair&&picture(mediaOf(pair.block))
+  const running=React.useContext(AutoDemo)
+  const left=scene(),right=scene(1)
   const current=clip.trans?.type||'none'
   const [tab,switchTab]=useState(designKeys.includes(current)?'design':'usual')
-  const symbols:Record<string,string>={none:'close',fade:'blend',circle:'mask',spin:'rotate',zoom:'zoom-in',zoomOut:'zoom-out',black:'shade',white:'sun',pixelate:'tpl',blur:'drop',desat:'contrast',bounce:'anim',split:'cut',luma:'sun',wipeDiag:'move',wipe:'earlier',wipeSoft:'drop',barn:'mask',reveal:'earlier'}
+  const items=transitions.filter(t=>t.type==='none'||designKeys.includes(t.type)===(tab==='design'))
+  const [page,show]=useState(()=>Math.max(0,Math.floor(items.findIndex(t=>t.type===current)/9)))
   return <>
-    {Platform.OS==='ios'&&<Strip options={[['usual','Classiques','trans'],['design','Motion design','spark']]} value={tab} choose={switchTab}/>}
+    {Platform.OS==='ios'&&<Strip options={[['usual','Classiques','trans'],['design','Motion design','spark']]} value={tab} choose={(value:string)=>{switchTab(value);show(0)}}/>}
     {current!=='none'&&<ScrubValue title="Durée" icon="speed" min={100} max={2000} value={Math.round(clip.trans.dur*1000)} unit="ms" onChange={(v:number)=>change({...clip.trans,dur:Math.round(v/50)*.05})}/>}
     <View style={rowWrap}>
-      {transitions.filter(t=>t.type==='none'||designKeys.includes(t.type)===(tab==='design')).map(({type,label,dur})=><Pressable accessibilityRole="button" accessibilityState={{selected:current===type}} key={type}
-        delayLongPress={220} onLongPress={()=>hold(type)} onPressOut={()=>hold('')} onPress={()=>change(type==='none'?null:{type,dur})} style={[kit.card,{width:'31%',paddingHorizontal:3,overflow:'hidden',alignItems:'center',borderWidth:1,borderColor:current===type?gold:'#393947'}]}>
-        {designKeys.includes(type)?<DesignCut type={type} left={left} right={right} held={held===type}/>:<CutSample type={type} left={left} right={right} icon={symbols[type]||(type.endsWith('Left')?'earlier':'later')} held={held===type}/>}
+      {items.slice(9*page,9*page+9).map(({type,label,dur})=><Pressable accessibilityRole="button" accessibilityState={{selected:current===type}} key={type}
+        onPress={()=>change(type==='none'?null:{type,dur})} style={[kit.card,{width:'32%',padding:0,paddingBottom:6,overflow:'hidden',alignItems:'center',borderWidth:1,borderColor:current===type?gold:'#393947'}]}>
+        <Frame>{type==='none'?<Image source={{uri:left}} style={{width:82,height:51}}/>:
+          <CutSample type={type} left={left} right={right} running={running}/>}</Frame>
         <Text style={{fontSize:12,textAlign:'center',color:current===type?gold:'#e4e3ec'}}>{label}</Text>
       </Pressable>)}
     </View>
+    <Pager page={page} total={Math.ceil(items.length/9)} show={show}/>
     <Toggle label="Appliquer à toutes les coupes vidéo" icon="trans" value={all} change={toggle}/>
   </>
 }
@@ -160,7 +139,7 @@ function ModelOptions({parts,media,replace,update,browse,busy}:any){
     </>}
     {(tab==='frame'||tab==='position')&&<Strip options={[['0','Début','start'],['1','Fin','later']]} value={end} choose={(v:string)=>{key(v);update(parts,v==='1'?clipEnd(slot)-margin:slot.start+margin)}}/>}
     {tab==='position'&&<Position clip={slot} time={at} onChange={editSlot}/>}
-    {tab==='anim'&&<Motions clip={slot} onChange={editSlot}/>}
+    {tab==='anim'&&<Motions video clip={slot} onChange={editSlot}/>}
     {tab==='frame'&&<>
     {scrub('w','Largeur du cadre',5,200,100,1,'scale')}
     {scrub('h','Hauteur du cadre',5,200,100,1,'layer-video')}
@@ -272,7 +251,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
     patch({trans},Math.max(0,at-(trans?.dur||0)-.25),true,at+.55)
   }
   return <View style={{flex:1,gap:8}}>
-    {gallery?<Gallery title={panel} clip={clip} time={time} media={mediaOf(clip)} current={fx?.id} audition
+    {gallery?<Gallery title={panel} current={fx?.id} audition
       choose={(a:any)=>patch({[field]:a.id?motion?{id:a.id,amount:1,rate:1}:{id:a.id,amount:100}:null},motion?clip.start:time,motion,Math.min(clipEnd(clip),clip.start+3))}>
       <View style={kit.row}>
         <Tap id="reset" access="Aucun effet" run={()=>patch({[field]:null})}/>
@@ -285,7 +264,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
       {panel==='Ralenti'&&<RetimeControls key={generation} clip={target} update={update} pending={pending} status={status} dirty={mark}
         cancel={()=>{change(null);warn('');preview('',time,false,null)}}/>}
       {model&&<ModelOptions parts={parts} media={media} update={update} replace={replace} browse={browse} busy={busy}/>}
-      {panel==='Animer'&&<Motions clip={target} onChange={(c:any,key:string)=>{const [a,b]=previewSpan(c,key);update([c],a,true,b)}}/>}
+      {panel==='Animer'&&<Motions video clip={target} onChange={(c:any,key:string)=>{const [a,b]=previewSpan(c,key);update([c],a,true,b)}}/>}
       {panel==='Position'&&<Position clip={target} time={time} onChange={(c:any)=>update([c])}/>}
       {transition&&<TransitionIcons clip={target} change={join} all={all} toggle={toggle}/>}
       {(mask||panel==='Fusion')&&<View style={rowWrap}>{Object.entries(mask?MASKS:BLENDS).map(([id,label])=>{

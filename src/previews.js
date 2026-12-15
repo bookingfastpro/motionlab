@@ -1,3 +1,5 @@
+import {drawDemo} from './demoArt.js';
+import {autoPreview} from './galleryLoop.js';
 // Petits aperçus animés du panneau Réglages : animations, transitions, masques, animations de texte, modèles.
 import { animShape, animFx, maskPath } from './effects.js';
 import { renderTransition } from './transitions.js';
@@ -59,7 +61,7 @@ export const animPreview = (kind) => (ctx, type, t, w, h) => {
     }
   }
   const f = type === 'none' ? {} : animShape(type, q);
-  withFx(ctx, f, w, h, () => clipCard(ctx, w * 0.22, h * 0.22, w * 0.56, h * 0.56));
+  withFx(ctx, f, w, h, () => ctx.drawImage(abFrames(w,h).A,0,0,w,h));
 };
 
 /** Aperçu d'un effet en continu. */
@@ -67,7 +69,7 @@ export function loopPreview(ctx, type, t, w, h) {
   clear(ctx, w, h);
   const fake = { start: 0, in: 0, out: 3, speed: 1, animLoop: { type, speed: 1.2 } };
   const f = type === 'none' ? {} : animFx(fake, t == null ? 0.9 : (t % 3));
-  withFx(ctx, f, w, h, () => clipCard(ctx, w * 0.22, h * 0.22, w * 0.56, h * 0.56));
+  withFx(ctx, f, w, h, () => ctx.drawImage(abFrames(w,h).A,0,0,w,h));
 }
 
 // images A et B des aperçus de transition (mises en cache par taille)
@@ -76,32 +78,20 @@ function abFrames(w, h) {
   const key = `${w}x${h}`;
   if (frames.has(key)) return frames.get(key);
   const mk = (draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); return c; };
-  const A = mk((g) => {
-    const grd = g.createLinearGradient(0, 0, w, h); grd.addColorStop(0, '#4f5bd5'); grd.addColorStop(1, '#8a3ab9');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(w * 0.28, h * 0.32, h * 0.11, 0, 7); g.fill();
-    g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.moveTo(0, h); g.lineTo(w * 0.4, h * 0.55); g.lineTo(w * 0.7, h * 0.8); g.lineTo(w, h * 0.5); g.lineTo(w, h); g.fill();
-    g.fillStyle = '#fff'; g.font = `800 ${h * 0.4}px Onest`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('A', w * 0.62, h * 0.45);
-  });
-  const B = mk((g) => {
-    const grd = g.createLinearGradient(0, 0, w, h); grd.addColorStop(0, '#ffd54a'); grd.addColorStop(1, '#ff8a3d');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(36,29,5,.25)'; g.fillRect(0, h * 0.7, w, h * 0.3);
-    g.fillStyle = '#241d05'; g.font = `800 ${h * 0.4}px Onest`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B', w * 0.5, h * 0.45);
-  });
+  const A = mk(g=>drawDemo(g,w,h));
+  const B = mk(g=>drawDemo(g,w,h,true));
   frames.set(key, { A, B });
   return { A, B };
 }
 
-/** Image fixe du raccord. Seul le lecteur principal joue la transition. */
-function drawTransitionStill(cv) {
+function drawTransition(cv,t) {
   const { width: w, height: h } = cv;
   const type = cv.closest('[data-tr]').dataset.tr;
   const ctx = cv.getContext('2d');
   const { A, B } = abFrames(w, h);
   ctx.save();
   ctx.fillStyle = BG; ctx.fillRect(0, 0, w, h);
-  const p = type === 'none' ? 0 : TRANS_STILL[type] ?? 0.5;
+  const p = type === 'none' ? 0 : t==null ? TRANS_STILL[type] ?? 0.5 : clamp01((t%1.85-.32)/1.15);
   renderTransition(type, ctx, A, B, p, w, h, 0);
   ctx.restore();
 }
@@ -150,43 +140,15 @@ export function templateThumb(name, w = 168, h = 94) {
   return url;
 }
 
-/** Lance une animation sur un canvas tant qu'il est survolé. */
-export function hoverAnimate(cv, draw) {
+export function animateTile(cv, draw) {
   const ctx = cv.getContext('2d');
-  draw(ctx, null);
-  let raf = 0;
-  const start = () => {
-    const t0 = performance.now();
-    const loop = () => { draw(ctx, (performance.now() - t0) / 1000); raf = requestAnimationFrame(loop); };
-    cancelAnimationFrame(raf);
-    loop();
-  };
-  const stop = () => { cancelAnimationFrame(raf); draw(ctx, null); };
-  const host = cv.closest('button') || cv;
-  // souris seulement : au doigt, « survoler » = toucher, et l'animation tournait en boucle sur la vignette touchée
-  host.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') start(); });
-  host.addEventListener('pointerleave', stop);
-  host.addEventListener('focus', () => { if (host.matches(':focus-visible')) start(); }); // clavier
-  host.addEventListener('blur', stop);
+  autoPreview(cv,t=>draw(ctx,t));
 }
 
-// Dessiner chaque vignette une seule fois, quand elle entre dans le panneau.
-let stillObserver;
-export function showTransitionStills(body) {
-  const tiles = body.querySelectorAll('[data-tr] canvas');
-  if (!tiles.length) return;
-  stillObserver = new IntersectionObserver((entries, observer) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting || !target.isConnected) continue;
-      observer.unobserve(target);
-      drawTransitionStill(target);
-    }
-  });
-  tiles.forEach(cv => stillObserver.observe(cv));
+export function showTransitions(body) {
+  body.querySelectorAll('[data-tr] canvas').forEach(cv=>autoPreview(cv,t=>drawTransition(cv,t)));
 }
 
-export function clearTransitionStills(body) {
-  stillObserver?.disconnect();
-  stillObserver = null;
+export function clearTransitions(body) {
   if (isIOS) body.querySelectorAll('[data-tr] canvas').forEach(cv => { cv.width = cv.height = 0; });
 }

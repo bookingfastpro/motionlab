@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {View,Text,ScrollView,TextInput,Pressable,Switch,Keyboard,StyleSheet} from 'react-native'
 import {Skia,SkiaPictureView} from '@shopify/react-native-skia'
 import {LinearGradient} from 'expo-linear-gradient'
-import {Icon,Tap} from './ui'
+import {Icon,Tap,AnimatedSample,scene,AutoDemo} from './ui'
 import {gold} from './timeline'
 import {ScrubValue} from './preview'
 import {loadStyle} from './graphics'
@@ -146,28 +146,35 @@ export const Demo=React.memo(function Demo({kind,value,running}:any){
   useEffect(()=>()=>picture?.dispose(),[picture])
   return <View style={{width:90,height:54,overflow:'hidden'}}><SkiaPictureView ref={view} style={{width:90,height:54}} picture={picture}/></View>
 })
-export function Tiles({kind,values,current,pick}:any){
-  const [held,hold]=useState('')
-  const [page,show]=useState(12)
+export function Pager({page,total,show}:any){
+  if(total<2)return null
+  return <View style={{flexDirection:'row',justifyContent:'center',alignItems:'center',gap:12}}>
+    <Tap id="earlier" access="Page précédente" disabled={!page} run={()=>show(page-1)}/>
+    <Text style={kit.label}>{page+1} / {total}</Text>
+    <Tap id="later" access="Page suivante" disabled={page+1>=total} run={()=>show(page+1)}/>
+  </View>
+}
+export function Tiles({kind,values,current,pick,video=false}:any){
   const list=Object.entries(values)
+  const [page,show]=useState(()=>Math.max(0,Math.floor(list.findIndex(([id])=>id===current)/9)))
+  const animate=React.useContext(AutoDemo)&&kind!=='bgShape'
   return <View style={{gap:8}}>
     <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:8}}>
-      {list.slice(0,page).map(([id,label]:any)=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:current===id}}
-        accessibilityLabel={label} delayLongPress={220} onLongPress={()=>hold(id)} onPressOut={()=>hold('')} onPress={()=>pick(id)}
+      {list.slice(page*9,page*9+9).map(([id,label]:any)=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:current===id}}
+        accessibilityLabel={label} onPress={()=>pick(id)}
         style={{width:'32%',overflow:'hidden',borderRadius:14,borderWidth:1.5,borderColor:current===id?gold:'#393947'}}>
-        <LinearGradient style={{alignItems:'center',paddingBottom:6,paddingHorizontal:2}} colors={current===id?['#554833','#332e2a']:['#333345','#21212f']}>
-          <Demo kind={kind} value={id} running={held===id}/>
+        <LinearGradient style={{alignItems:'center',paddingBottom:6}} colors={current===id?['#554833','#332e2a']:['#333345','#21212f']}>
+          {video?<View style={{width:'100%',aspectRatio:1.36,overflow:'hidden'}}><AnimatedSample id={id} kind={kind} uri={scene()}/></View>:
+            <Demo kind={kind} value={id} running={animate}/>}
           <Text style={{fontSize:11,color:current===id?gold:'#eeeef6',textAlign:'center',minHeight:27}} numberOfLines={2}>{label}</Text>
         </LinearGradient>
       </Pressable>)}
     </View>
-    {list.length>page&&<Pressable accessibilityRole="button" style={[kit.row,kit.chip,{justifyContent:'center'}]} onPress={()=>show(page+12)}>
-      <Icon id="plus" color={gold} size={16}/><Text style={kit.label}>Voir plus · {page}/{list.length}</Text>
-    </Pressable>}
+    <Pager page={page} total={Math.ceil(list.length/9)} show={show}/>
   </View>
 }
 
-export function Motions({clip,onChange,text=false}:any){
+export function Motions({clip,onChange,text=false,video=false}:any){
   const [scope,select]=useState(text?'textAnim':'animIn')
   const type=scope==='textAnim'?clip.style?.textAnim||'none':clip[scope]?.type||'none'
   const loop=scope==='animLoop',letters=scope==='textAnim'
@@ -177,7 +184,7 @@ export function Motions({clip,onChange,text=false}:any){
     {type!=='none'&&(loop||letters?
       <ScrubValue title="Vitesse" icon="speed" min={letters?30:25} max={300} unit="%" value={Math.round((letters?clip.style.animSpeed||1:clip.animLoop.speed||1)*100)} onChange={(v:number)=>update(type,{[letters?'animSpeed':'speed']:v/100})}/>:
       <ScrubValue title="Durée" icon="speed" min={100} max={3000} unit="ms" value={Math.round((clip[scope].dur||.5)*1000)} onChange={(v:number)=>update(type,{dur:Math.round(v/50)*.05})}/>)}
-    <Text style={{fontSize:12,color:'#bcbccd'}}>Maintiens une vignette pour l’animer. Touche-la pour essayer sur le montage.</Text>
-    <Tiles key={scope} kind={scope} values={(motionLists as any)[scope]} current={type} pick={update}/>
+    <Text style={{fontSize:12,color:'#bcbccd'}}>Touche une vignette pour essayer sur le montage.</Text>
+    <Tiles video={video} key={scope} kind={scope} values={(motionLists as any)[scope]} current={type} pick={update}/>
   </View>
 }

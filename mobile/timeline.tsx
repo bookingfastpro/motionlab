@@ -1,3 +1,4 @@
+import {keyTimes} from '../src/effects.js'
 import React,{memo,useMemo,useRef,useState,useEffect,useCallback} from 'react'
 import {View,Text,Pressable,ScrollView,StyleSheet,Image,useWindowDimensions} from 'react-native'
 import {clipType,clipLabel,clipEnd,mediaOf} from '../src/state.js'
@@ -50,6 +51,10 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
           {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44}]} resizeMode="repeat" source={{uri:thumb}}/>}
           <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700',paddingHorizontal:selected&&compact?13:0}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
           {!compact&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
+          {!c.linkId&&c.keys?.length>0&&keyTimes(c).map((t:number,i:number)=>
+            <View key={i} pointerEvents="none" style={{position:'absolute',bottom:3,
+              left:Math.max(0,Math.min(duration*px-13,(t-c.start)*px-6)),width:10,height:10,
+              transform:[{rotate:'45deg'}],backgroundColor:gold,borderWidth:1.5,borderColor:'#15151a',zIndex:4}}/>)}
           {selected&&!c.linkId&&(['left','right'] as const).map(side=><View key={side}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>begin(c.id,side,e)}
             onResponderTerminationRequest={()=>false}

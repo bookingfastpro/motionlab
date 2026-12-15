@@ -1,3 +1,5 @@
+import {drawDemo} from './demoArt.js';
+import {autoPreview} from './galleryLoop.js';
 import {movements,motionPose} from './movements.js';
 import {accents,drawAccent} from './accents.js';
 import {state,selectedClip,clipType,clipEnd,mediaOf,checkpoint,emit,onChange,addText,placePhotos,importNative,importFiles} from './state.js';
@@ -11,26 +13,7 @@ function landscape(){
   const cv=document.createElement('canvas');
   cv.width=W;cv.height=H;
   const g=cv.getContext('2d');
-  const sky=g.createLinearGradient(0,0,0,H);
-  ['#50378b','#e47777','#ffd291','#774789','#261f48'].forEach((col,i)=>sky.addColorStop(i/4,col));
-  g.fillStyle=sky;g.fillRect(0,0,W,H);
-  g.fillStyle='#ffecb7';g.beginPath();g.arc(178,81,35,0,2*Math.PI);g.fill();
-  for(const [color,points] of [
-    ['#a05079',[[0,62],[44,85],[81,58],[139,103],[208,87],[240,72],[288,98]]],
-    ['#603668',[[0,85],[36,65],[85,87],[109,79],[153,110],[186,101],[212,107],[288,82]]],
-    ['#302050',[[0,97],[46,104],[99,125],[155,132],[212,117],[259,86],[288,55]]],
-    ['#14162d',[[0,109],[41,120],[99,154],[172,163],[241,145],[288,114]]]
-  ]){
-    g.beginPath();g.moveTo(0,H);for(const [x,y] of points)g.lineTo(x,y);
-    g.lineTo(W,H);g.fillStyle=color;g.fill();
-  }
-  for(const [x,y,h] of [[29,136,68],[44,141,42],[241,158,47],[253,155,71],[272,148,60]]){
-    g.fillRect(x-1,y-h,3,h);
-    for(let i=0;i<5;i++){
-      const v=y-h+i*h*.14,r=h*(.085+.023*i);
-      g.beginPath();g.moveTo(x,v);g.lineTo(x-r,v+h*.32);g.lineTo(x+r,v+h*.32);g.fill();
-    }
-  }
+  drawDemo(g,W,H);
   return cv;
 }
 export function initFxPack({player,projectId,edit}){
@@ -41,34 +24,7 @@ export function initFxPack({player,projectId,edit}){
     return c && !c.linkId && state.soundSel!==c.id && ['image','video'].includes(clipType(c)) ? c : null;
   };
   let mode='motion',category='Caméra',sample,raf,restore,working=false;
-  let fallback,source='',pending;
   const repaints=[];
-  function updateSample(c){
-    const url=c && mediaOf(c)?.thumb || '';
-    if(url===source)return;
-    if(pending){pending.onload=pending.onerror=null;pending.removeAttribute('src');pending=null;}
-    source=url;
-    sample=fallback;
-    repaints.forEach(paint=>paint());
-    if(!url)return;
-    const img=pending=new Image();
-    img.decoding='async';
-    img.onerror=()=>{pending=null;};
-    img.onload=()=>{
-      pending=null;
-      if(url!==source || !img.naturalWidth)return;
-      // Une seule miniature basse résolution pour toute la galerie.
-      const cv=document.createElement('canvas');
-      cv.width=W;cv.height=H;
-      const g=cv.getContext('2d');
-      const scale=Math.min(W/img.naturalWidth,H/img.naturalHeight);
-      const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
-      g.drawImage(img,(W-w)/2,(H-h)/2,w,h);
-      sample=cv;
-      repaints.forEach(paint=>paint());
-    };
-    img.src=url;
-  }
   const read=()=>({amount:+strength.value/100,rate:+speed.value/100});
   function sync(){
     if(panel.hidden)return;
@@ -79,7 +35,7 @@ export function initFxPack({player,projectId,edit}){
     $('fxControls').hidden=mode!=='motion'||!fx;
     strength.value=(fx?.amount??1)*100;
     speed.value=(fx?.rate??1)*100;
-    if(mode==='motion')updateSample(c);
+
     strength.nextElementSibling.textContent=strength.value+' %';
     speed.nextElementSibling.textContent=(speed.value/100).toLocaleString('fr-FR')+'×';
     grid.querySelectorAll('[data-apply]').forEach(b=>b.setAttribute('aria-pressed',String(mode==='motion'&&b.dataset.apply===fx?.id)));
@@ -142,8 +98,7 @@ export function initFxPack({player,projectId,edit}){
         raf=requestAnimationFrame(frame);
       }
       play.onclick=demo;
-      button.onpointerenter=e=>{if(e.pointerType==='mouse'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)demo();};
-      button.onpointerleave=()=>{if(restore===still)stop();};
+      autoPreview(g.canvas,t=>{if(restore!==still)paint(t==null?.65:t%2.4);});
       button.onclick=()=>{
         stop();
         if(item.accent){
@@ -210,8 +165,7 @@ export function initFxPack({player,projectId,edit}){
     sync();
   });
   return {open(){
-    fallback??=landscape();
-    sample??=fallback;
+    sample??=landscape();
     const c=target(),m=movements.find(v=>v.id===c?.motion?.id);
     if(c){mode='motion';if(m)category=m.cat;}
     $('fxOverlay').checked=state.clips.some(c=>['image','video'].includes(clipType(c))&&c.start<=state.time&&state.time<clipEnd(c));

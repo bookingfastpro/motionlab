@@ -15,7 +15,7 @@ import {
 import { detectBeats } from './audio.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
-  valueAt, setKeyed, toggleKey, keyAt, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
+  valueAt, setKeyed, toggleKey, keyAt, keyNav, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
 import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
@@ -25,7 +25,7 @@ import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
 import { TRANS, TRANS_CATS } from './transitions.js';
 import {
-  animPreview, loopPreview, maskPreview, textAnimPreview, templateThumb, hoverAnimate, showTransitionStills, clearTransitionStills,
+  animPreview, loopPreview, maskPreview, textAnimPreview, templateThumb, animateTile, showTransitions, clearTransitions,
 } from './previews.js';
 
 const $ = (id) => document.getElementById(id);
@@ -390,9 +390,14 @@ function controlHtml(ctl, i, c, type) {
     }
     case 'keyframes': {
       const on = !!keyAt(c, state.time);
-      const n = c.keys?.length || 0;
-      return `<span class="key-ctl"><button id="keyBtn" class="key-btn${on ? ' on' : ''}" title="${on ? 'Retirer l\'image clé au curseur' : 'Ajouter une image clé au curseur : la position, la taille et l\'opacité s\'animent entre les images clés'}">${icon('diamond')}${n ? `<b>${n}</b>` : ''}</button>
-        ${n ? `<button id="keyClear" class="icon-btn" title="Supprimer toutes les images clés">${icon('close')}</button>` : ''}</span>`;
+      const {times, previous, next}=keyNav(c,state.time);
+      const n=times.length;
+      return `<span class="key-ctl">
+        ${n?'<button id="keyPrev" class="icon-btn" title="Image clé précédente" '+(previous==null?'disabled':'')+'>‹</button>':''}
+        <button id="keyBtn" class="key-btn${on ? ' on' : ''}" title="${on ? 'Retirer l\'image clé au curseur' : 'Ajouter une image clé au curseur : la position, la taille et l\'opacité s\'animent entre les images clés'}">${icon('diamond')}${n ? `<b>${n}</b>` : ''}</button>
+        ${n ? `<button id="keyNext" class="icon-btn" title="Image clé suivante" ${next==null?'disabled':''}>›</button>
+        ${n>1?'<button id="keyPlay" class="icon-btn" title="Revoir le mouvement">'+icon('play')+'</button>':''}
+        <button id="keyClear" class="icon-btn" title="Supprimer toutes les images clés">${icon('close')}</button>` : ''}</span>`;
     }
     case 'hint': return `<p class="hint">${ctl.text}</p>`;
     case 'button': return `<button class="btn-block${ctl.primary ? ' btn-primary' : ''}" id="${ctl.id}">${ctl.label}</button>`;
@@ -514,7 +519,7 @@ async function replaceFromFile(e, c) {
 
 export function renderProps() {
   const body = $('propsBody');
-  clearTransitionStills(body);
+  clearTransitions(body);
   const c = selectedClip();
   if (!c) {
     body.innerHTML = `<div class="empty-inspector">
@@ -642,7 +647,7 @@ export function renderProps() {
         const prev = ctl.preview || (ctl === TEXT.find((x) => x.type === 'tiles') ? textAnimPreview(c.style) : null);
         if (prev) el.querySelectorAll('.tile-opt').forEach((b) => {
           const cv = b.querySelector('canvas');
-          hoverAnimate(cv, (ctx, t) => prev(ctx, b.dataset.v, t, cv.width, cv.height));
+          animateTile(cv, (ctx, t) => prev(ctx, b.dataset.v, t, cv.width, cv.height));
         });
       }
     } else if (ctl.type === 'font') {
@@ -796,10 +801,22 @@ export function renderProps() {
 
   // images clés
   if ($('keyBtn')) $('keyBtn').onclick = () => {
+    player.pause();
+    if(state.time<c.start||state.time>=clipEnd(c))player.seek(c.start);
     checkpoint();
     const added = toggleKey(c, state.time);
     emit();
     toast(added ? 'Image clé ajoutée : déplace le curseur et change un réglage pour animer' : 'Image clé retirée');
+  };
+  for(const [id,direction] of [['keyPrev','previous'],['keyNext','next']]){
+    if($(id)) $(id).onclick=()=>{
+      const t=keyNav(c,state.time)[direction];
+      if(t!=null){player.pause();player.seek(t);}
+    };
+  }
+  if($('keyPlay')) $('keyPlay').onclick=()=>{
+    const {times}=keyNav(c,state.time);
+    if(times.length>1)player.playRange(times[0],times.at(-1));
   };
   if ($('keyClear')) $('keyClear').onclick = () => {
     checkpoint();
@@ -811,7 +828,7 @@ export function renderProps() {
 
   // galerie des transitions
   body.querySelectorAll('[data-tcat]').forEach((b) => { b.onclick = () => { transCat = b.dataset.tcat; renderProps(); }; });
-  showTransitionStills(body);
+  showTransitions(body);
   body.querySelectorAll('[data-tr]').forEach((b) => {
     b.onclick = () => {
       checkpoint();

@@ -13,11 +13,22 @@ import {File} from 'expo-file-system'
 import {samplePixels,swatch} from './swatches.mjs'
 import {Chips} from './library'
 import {demoTime} from './controls.mjs'
-import {useStill} from './still'
+import {drawDemo} from '../src/demoArt.js'
+import {render} from './art.mjs'
+import {animFx} from '../src/effects.js'
+export const AutoDemo=React.createContext(true)
+const scenes:string[]=[]
+export function scene(n=0){
+  if(!scenes[n]){
+    const data=render(Skia,new Map(),320,320,(g:any)=>drawDemo(g,320,320,!!n))
+    scenes[n]='data:image/png;base64,'+require('buffer').Buffer.from(data).toString('base64')
+  }
+  return scenes[n]
+}
 import {formats,aspect} from './model.mjs'
 
 const gold='#ffd54a'
-export const tools=[['media','Médias'],['tpl','Modèles'],['fx','Effets +'],['text','Texte'],['spark','Éléments'],['captions','Sous-titres'],['voice','Son'],['audio','Audio'],['filter','Filtres'],['sliders','Réglages']]
+export const tools=[['media','Médias'],['tpl','Modèles'],['text','Texte'],['spark','Éléments'],['captions','Sous-titres'],['voice','Son'],['sliders','Réglages']]
 export function Icon({id,size=23,color='#dddde8'}:any){
   return <SvgXml xml={(icons as any)[id]} color={color} width={size} height={size}/>
 }
@@ -113,27 +124,33 @@ export function FilterSample({source,id,color}:any){
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<Icon id="filter"/>
 }
 
-function AnimatedSample({id,uri}:any){
+export function AnimatedSample({id,uri,kind,children}:any){
+  const running=React.useContext(AutoDemo)
   const [progress]=useState(()=>new Animated.Value(0))
-  const [side,size]=useState(0)
+  const [box,size]=useState({width:0,height:0})
   useEffect(()=>{
+    if(!running){progress.setValue(.48);return}
     progress.setValue(0)
-    const loop=Animated.loop(Animated.timing(progress,{toValue:1,duration:2600,easing:Easing.linear,useNativeDriver:true}))
+    const loop=Animated.loop(Animated.timing(progress,{toValue:1,duration:2600,easing:Easing.linear,useNativeDriver:true,isInteraction:false}))
     loop.start()
     return ()=>loop.stop()
-  },[])
-  const poses=React.useMemo(()=>Array.from({length:157},(_,i)=>motionPose({id},i/60,2.6)!),[id])
-  const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/156),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
-  return <Animated.View onLayout={e=>size(e.nativeEvent.layout.width)} style={[u.full,{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}]}>
-    <Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={u.full}/>
+  },[running])
+  const animation=React.useMemo(()=>{
+    if(kind==='pan')return {transform:[{scale:progress.interpolate({inputRange:[0,.5,1],outputRange:[1,1.08,1]})}]}
+    const poses=Array.from({length:157},(_,i)=>{
+      const t=i/60
+      if(kind)return animFx({start:0,in:0,out:2.6,speed:1,[kind]:{type:id,dur:1.45,speed:1}},t)
+      return motionPose({id},t,2.6)!
+    })
+    const inputRange=poses.map((_,i)=>i/156)
+    const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange,outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
+    return {opacity:at('alpha'),transform:[{translateX:at('dx',box.width)},{translateY:at('dy',box.height)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}
+  },[id,kind,progress,box.width,box.height])
+  return <Animated.View onLayout={e=>size(e.nativeEvent.layout)} style={[u.full,animation]}>
+    {children||<Image resizeMode="cover" source={{uri}} style={u.full}/>}
+    {id==='blur'&&<Animated.Image blurRadius={6} source={{uri}} style={[StyleSheet.absoluteFill,{opacity:progress.interpolate({
+      inputRange:[0,.45,.55,1],outputRange:kind==='animIn'?[1,.1,0,0]:[0,0,.1,1]})}]}/>}
   </Animated.View>
-}
-function Movement({id,uri,active}:any){
-  return <View style={u.full}>
-    {active?<AnimatedSample id={id} uri={uri}/>:<Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={u.full}/>}
-
-    <View style={{position:'absolute',bottom:6,left:6,padding:5,borderRadius:18,backgroundColor:'#10101ccc'}}><Icon id={active?'anim':'play'} color={active?gold:'#fff'} size={12}/></View>
-  </View>
 }
 function ModelDemo({item,ratio,back,choose}:any){
   const [box,measure]=useState({width:0,height:0})
@@ -194,15 +211,16 @@ function ModelDemo({item,ratio,back,choose}:any){
     </Pressable>
   </View>
 }
-export function Gallery({title,ratio,choose,children,media,clip,time,current,audition}:any){
+export function Gallery({title,ratio,choose,children,current,audition}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const data=library[title]
   const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
-  const [position]=useState(time)
-  const uri=useStill(clip,media,position,440,motion||filters)
+  const uri=motion||filters?scene():''
+  const [visible,show]=useState(new Set<string>())
+  const track=React.useCallback(({viewableItems}:any)=>show(new Set<string>(viewableItems.map((v:any)=>v.item.id))),[])
   const source=usePixels(uri,filters)
   const scrollControls=Platform.OS==='ios'&&(title==='Sous-titres'||(audition&&(motion||filters)))
   return <View style={{flex:1}}>
@@ -212,7 +230,7 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current,aud
     {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
-    <FlatList ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
+    <FlatList onViewableItemsChanged={motion||filters?track:undefined} extraData={visible} ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
       key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
@@ -222,7 +240,9 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current,aud
               <View style={{position:'absolute',top:6,right:6,padding:5,backgroundColor:'#10101cbb',borderRadius:20}}><Icon id="play" size={13} color="#fff"/></View>
               <LinearGradient style={[StyleSheet.absoluteFill,{justifyContent:'flex-end',padding:7}]} colors={['transparent','transparent','#070711da']}>
                 <Text style={{fontSize:11,color:'#fff',fontWeight:'700'}}>{a.slots} médias · {a.dur} s</Text></LinearGradient></>:
-              filters?<FilterSample source={source} id={a.id}/>:motion?<Movement active={active} id={a.id} uri={uri}/>:<Sample item={a}/>}
+              filters||motion?visible.has(a.id)?<AnimatedSample id={a.id} kind={filters?'pan':undefined} uri={uri}>
+                {filters?<FilterSample source={source} id={a.id}/>:null}
+              </AnimatedSample>:<Image style={u.full} source={{uri}}/>:<Sample item={a}/>}
           </View>
           <Text numberOfLines={1} style={[u.name,{color:active?gold:'#efeff6',textAlign:'center',fontSize:12}]}>{a.name||a.title}</Text>
         </Pressable>

@@ -20,7 +20,7 @@ import {copyCaptionSettings,previewSpan} from './styling.mjs'
 import {ElementEditor,ElementLayer} from './elementEditor'
 import {elementItem} from './elementOptions.mjs'
 import {OpeningFrame,ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
-import {Home,Icon,Tap,Gallery,tools,library} from './ui'
+import {Home,Icon,Tap,Gallery,AutoDemo,tools,library} from './ui'
 import {materialize,montage,clearOverlays} from './graphics'
 import {overlayCache} from './textures.mjs'
 import {projectAction} from './projects'
@@ -30,7 +30,7 @@ import {Timeline,Button,gold,clock} from './timeline'
 import {s,projects,load,save,readArchive,archive,activate,Project,importAsset,root,engine} from './projects'
 import {formats,aspect,buildPlan,parseCaptions} from './model.mjs'
 import * as edit from '../src/state.js'
-import {toggleKey} from '../src/effects.js'
+import {toggleKey,keyNav,propsAt} from '../src/effects.js'
 import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture} from './library'
@@ -70,7 +70,7 @@ function Sheet({children,progress,height,open}:any){
   if(!open&&!leaving)return null
   return <Animated.View pointerEvents={open?'auto':'none'} accessibilityElementsHidden={!open}
     style={[css.sheet,{height,transform:[{translateY}]}]}>
-    <KeyboardAvoidingView behavior={ios?'padding':undefined} style={{flex:1}}>{open?children:last.current}</KeyboardAvoidingView>
+    <KeyboardAvoidingView behavior={ios?'padding':undefined} style={{flex:1}}><AutoDemo.Provider value={!reduced&&open}>{open?children:last.current}</AutoDemo.Provider></KeyboardAvoidingView>
   </Animated.View>
 }
 function Studio(){
@@ -164,7 +164,9 @@ function Studio(){
     return ()=>sub.remove()
   },[])
   useEffect(()=>{if(!project)projects().then(setList).catch(fail)},[project])
+  const [keyClip,showKeys]=useState<string|null>(null)
   const select=useCallback((id:string|null)=>{
+    showKeys(null)
     transport()
     s.soundSel=null;s.selectedId=id
     mark(n=>n+1)
@@ -499,7 +501,7 @@ function Studio(){
   const parts=c?.linkId?edit.linkedClips(c):[]
   const modelTitles=parts.filter((p:any)=>p.text!=null)
   const mode=visualPanels.includes(panel)
-  const targetClip=panel==='Filtres'||panel==='Effets +'?activeVisual:c
+  const targetClip=c
   const serial=session.current
   function trial(raw:string,at:number,play:boolean,end:number|null){
     if(session.current!==serial)return
@@ -557,6 +559,9 @@ function Studio(){
         {editing&&w>0&&!waiting&&<ElementLayer clip={custom.clip} time={custom.anchor} width={w} height={w/ratio} clock={clockRef} playing={playing} before={custom.before}/>}
         {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
         </Animated.View>
+        {c&&keyClip===c.id&&!panel&&!playing&&!s.soundSel&&!c.linkId&&
+          <KeyGuide clip={c} time={time} seek={transport} close={()=>showKeys(null)}
+            toggle={()=>commit(()=>toggleKey(c,s.time),true)}/>}
       </View>
       <Animated.View style={{transform:[{translateY:anim.travel}]}}>
       {!!warnings&&<Text numberOfLines={2} style={{color:gold,fontSize:12}} onPress={()=>Alert.alert('Aperçu limité',warnings)}>Aperçu limité · {warnings}</Text>}
@@ -586,7 +591,13 @@ function Studio(){
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{parts.some((p:any)=>p.frame)&&<Tap id="tpl" label="Modifier" run={()=>show('Modèle')}/>}{modelTitles.length>0&&<Tap id="type" label="Textes" run={()=>show('Textes du modèle')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>editElement('Contenu')}/>}
-            {['image','video'].includes(kind)&&<><Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
+            {['image','video'].includes(kind)&&<>
+              {ios&&<Tap id="sliders" label="Ajuster" run={()=>show('Ajuster')}/>}
+              {ios&&<Tap id="diamond" label="Images clés" run={()=>{
+                transport(edit.isActive(c,s.time)?s.time:c.start)
+                showKeys(keyClip===c.id?null:c.id)
+              }}/>}
+              <Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
             {ios&&['image','video'].includes(kind)&&<Tap id="spark" label="IA" run={()=>show('IA')}/>}
             {ios&&kind==='video'&&<Tap id="speed" label="Ralenti" run={()=>show('Ralenti')}/>}
             {kind==='text'&&<Tap id={item?'palette':'type'} label="Style" run={()=>editElement('Style')}/>}
@@ -599,15 +610,14 @@ function Studio(){
             {kind!=='audio'&&adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}
             {['audio','video'].includes(kind)&&<Tap id="vol-mid" label="Volume" run={()=>show('Volume')}/>}
             {ios&&['audio','video'].includes(kind)&&<>
-              <Tap id="captions" label="Sous-titres" run={()=>show('Sous-titres')}/>
+              <Tap id="captions" label="Transcrire" run={()=>show('Sous-titres')}/>
               <Tap id="cut" label="Dérush" run={()=>show('Dérush')}/>
               <Tap id="mic" label="Voix" run={()=>show('Voix et bruit')}/>
             </>}
             {kind==='video'&&<Tap id="unlink" label="Séparer le son" run={()=>commit(()=>edit.extractAudio(c))}/>}
             {ios&&['video','image'].includes(kind)&&<>
-              <Tap id="sliders" label="Ajuster" run={()=>show('Ajuster')}/>
+
               <Tap id="hd" label="Qualité" run={()=>show('Qualité')}/>
-              <Tap id="diamond" label="Image clé" disabled={!edit.isActive(c,s.time)} run={()=>commit(()=>toggleKey(c,s.time),true)}/>
               <Tap id="mask" label="Masque" run={()=>show('Masque')}/>
               <Tap id="blend" label="Fusion" run={()=>show('Fusion')}/>
               <Tap id="drop" label="Fond vert" run={()=>show('Fond vert')}/>
@@ -653,7 +663,7 @@ function Studio(){
           editing?titlePanel:
           mode?targetClip?visualPanel:<Text style={css.muted}>Ajoute une vidéo ou une photo pour essayer cet effet.</Text>:
           adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={(raw:string)=>{if(session.current===serial)preview(raw)}}/>:
-          library[panel]?<Gallery clip={activeVisual} time={time} ratio={ratio} key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
+          library[panel]?<Gallery ratio={ratio} key={panel} title={panel} choose={choose}>
             {panel==='Texte'&&<Button symbol="plus" label="Ajouter du texte" primary run={()=>createTitle()}/>}
             {panel==='Sous-titres'&&<>
               {ios&&<View style={css.row}><Button symbol="mic" label="Automatique" active={auto} run={()=>automatic(true)}/><Button symbol="upload" label="SRT / WebVTT" active={!auto} run={()=>automatic(false)}/></View>}
@@ -707,3 +717,24 @@ const css=StyleSheet.create({
   input:{backgroundColor:'#111117',borderRadius:14,fontSize:17,color:'white',padding:14},
   sheet:{position:'absolute',bottom:0,left:-9,right:-9,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
 })
+
+function KeyGuide({clip,time,seek,close,toggle}:any){
+  const {times,on,previous,next}=keyNav(clip,time)
+  const active=edit.isActive(clip,time)
+  const count=times.length
+  const hint=!active?'Reviens dans le clip avec les flèches':!count?'Pose un losange pour fixer le départ':
+    count===1?'Avance, puis déplace ou zoome l’image':
+    count+' images clés  ·  Zoom '+Math.round(propsAt(clip,time).scale*100)+' %'
+  return <View style={{position:'absolute',bottom:5,alignSelf:'center',alignItems:'center',borderRadius:18,backgroundColor:'#101019ec',paddingHorizontal:6,paddingTop:6}}>
+    <Text style={{color:'#fff',fontSize:12}}>{hint}</Text>
+    <View style={{flexDirection:'row',alignItems:'center'}}>
+      <Tap id="earlier" access="Image clé précédente" disabled={previous==null&&active} run={()=>seek(previous??clip.start)}/>
+      <Pressable accessibilityRole="button" disabled={!active} onPress={toggle} style={{padding:10,opacity:active?1:.4,flexDirection:'row',alignItems:'center',gap:4}}>
+        <Icon id="diamond" color={on?gold:'white'} size={18}/><Text style={{color:on?gold:'white',fontWeight:'600'}}>{on?'Retirer':'Ajouter'}</Text>
+      </Pressable>
+      <Tap id="later" access="Image clé suivante" disabled={next==null&&active} run={()=>seek(next??clip.start)}/>
+      <Tap id="play" access="Revoir le mouvement" disabled={count<2} run={()=>seek(times[0],true,times[count-1])}/>
+      <Tap id="close" access="Fermer les images clés" run={close}/>
+    </View>
+  </View>
+}

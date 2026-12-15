@@ -62,6 +62,15 @@ export function toggleKey(c, t) {
 }
 /** Temps (timeline) des images clés du clip. */
 export const keyTimes = (c) => (c.keys || []).map((k) => c.start + (k.t - c.in) / c.speed).filter((x) => x >= c.start - 1e-6 && x <= c.start + clipLen(c) + 1e-6);
+export function keyNav(c,time) {
+  const times = keyTimes(c);
+  const on = !!keyAt(c,time);
+  const margin = KEY_EPS / c.speed;
+  const previous = times.filter(t => t <= time - margin).pop();
+  const next = times.find(t => t >= time + margin);
+  return {times, on, previous, next};
+}
+
 
 // ---------- animations d'entrée / sortie / en boucle ----------
 export const ANIMS = {

@@ -1363,3 +1363,7 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
   .mt-stage canvas { max-height: 24vh; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .mt-card canvas { transition: none; } }
+
+@media (max-width: 900px) {
+  .rail [data-tool="filters"], .rail [data-tool="fxpack"] { display:none; }
+}

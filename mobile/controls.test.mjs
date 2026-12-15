@@ -1,3 +1,4 @@
+import {keyNav,toggleKey,setKeyed,propsAt} from '../src/effects.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
@@ -131,4 +132,19 @@ test('Les panneaux iOS préservent la vidéo et la barre de lecture sur téléph
     assert.ok(stage-typing.lift>=70)
     assert.deepEqual(editorSheet(body,tray,stage,true,0),sheet)
   }
+})
+
+test('Repères et navigation après rognage, déplacement et changement de vitesse',()=>{
+  const clip={start:5,in:0,out:12,speed:2}
+  toggleKey(clip,5)
+  setKeyed(clip,'scale',1.25,6)
+  setKeyed(clip,'scale',2,8)
+  setKeyed(clip,'scale',3,10)
+  Object.assign(clip,{start:10,in:2,out:9})
+  assert.deepEqual(keyNav(clip,11),{times:[10,12],on:false,previous:10,next:12})
+  assert.equal(keyNav(clip,10.004).next,12)
+  assert.equal(keyNav(clip,12).previous,10)
+  assert.equal(propsAt(clip,11).scale,1.625)
+  assert.equal(toggleKey(clip,12),false)
+  assert.deepEqual(keyNav(clip,10).times,[10])
 })
