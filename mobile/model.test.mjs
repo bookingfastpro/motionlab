@@ -107,7 +107,7 @@ test('Les archives tronquées, dupliquées et incohérentes sont refusées',()=>
   assert.throws(()=>validate(archive,27))
 })
 
-import {dragPlan,applyDrag} from './edit.mjs'
+import {beginDrag,dragPlan,applyDrag} from './edit.mjs'
 import {parseCaptions} from './model.mjs'
 import {MONTAGES,layersOf,clipOf} from '../src/montages.js'
 test('Poignées puis insertion de la deuxième vidéo au début',()=>{
@@ -169,4 +169,75 @@ test('Diagonale · le blanc abrégé reste blanc en aperçu et en export',()=>{
   assert.equal(rgbHex('#000'),'#000000')
   assert.equal(rgbHex('#a2c'),'#aa22cc')
   assert.equal(rgbHex('#fd478a'),'#fd478a')
+})
+
+test('Aimant · le bloc ne revient pas en arrière quand il dépasse légèrement le raccord',()=>{
+  const [a,b]=state.clips
+  b.start=8
+  const move=beginDrag(b.id,'move')
+  for(const delta of [-2.9,-3,-3.1,-3.6]){
+    const plan=move(delta,8+delta+2)
+    assert.equal(plan.time,5)
+    assert.equal(plan.snap,5)
+    assert.equal(plan.positions.size,1)
+  }
+  applyDrag(b.id,move(-3.1,6.9))
+  assert.equal(b.start,clipEnd(a))
+  assert.equal(a.start,0)
+})
+test('Aimant · droite, gauche, seuil de libération et passage devant le voisin',()=>{
+  const [a,b]=state.clips
+  b.start=8
+  for(const px of [14,60,240]){
+    state.pps=px
+    const right=beginDrag(a.id,'move'), left=beginDrag(b.id,'move')
+    assert.equal(right(3-10/px,5).snap,8)
+    assert.equal(right(3+8/px,5).time,3)
+    const plan=left(-3+10/px,7)
+    assert.equal(plan.snap,5)
+    assert.equal(left(-3+15/px,7).snap,undefined)
+    assert.equal(left(-3+15/px,7,plan.snap).time,5)
+    assert.equal(left(-3+20/px,7,plan.snap).snap,undefined)
+    assert.equal(left(-8,1).positions.get(a.id),5)
+  }
+})
+test('Aimant · la musique se colle sur sa piste sans déplacer les vidéos',()=>{
+  const [a,b,music]=state.clips
+  music.out=3
+  const second={...music,id:'m2',start:6}
+  state.clips.push(second)
+  applyDrag(second.id,dragPlan(second.id,'move',-3.1,4))
+  assert.deepEqual([a.start,b.start,second.start],[0,5,3])
+  assert.equal(dragPlan(music.id,'move',-.1,1).snap,0)
+})
+test('Aimant · les deux poignées respectent la durée disponible et la vitesse',()=>{
+  const [a,b]=state.clips
+  a.out=3
+  b.in=2
+  b.start=4
+  b.speed=2
+  const left=dragPlan(b.id,'left',-.94,3.06)
+  assert.equal(left.trim.start,3)
+  assert.equal(left.trim.in,0)
+  assert.equal(left.snap,3)
+  const right=dragPlan(a.id,'right',.95,3.95)
+  assert.equal(right.trim.out,4)
+  assert.equal(right.snap,4)
+  b.in=1.8
+  const limited=dragPlan(b.id,'left',-1,3)
+  assert.equal(limited.trim.start,3.1)
+  assert.equal(limited.snap,undefined)
+  assert.ok(limited.trim.in>=0)
+})
+
+test('Dans un petit espace, on peut passer de l’aimant gauche au droit et rogner finement',()=>{
+  const [a,b]=state.clips
+  const third={...b,id:'last',start:10.15}
+  state.clips.push(third)
+  const move=beginDrag(b.id,'move')
+  const near=move(.01,7)
+  assert.equal(near.snap,5)
+  assert.equal(move(.15,7.15,near.snap).snap,third.start)
+  assert.equal(dragPlan(b.id,'left',.05,5.05).trim.start,5.05)
+  assert.equal(dragPlan(a.id,'right',-.05,4.95).trim.out,4.95)
 })

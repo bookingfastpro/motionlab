@@ -16,14 +16,17 @@ test('Le + reste centré sur V1 avec son, pistes vides, titres et modèles liés
   const state={tracks,media:[{id:'m',type:'video',hasAudio:true}],clips:[]}
   const a=trackLayout(state)
   assert.deepEqual(a.rows.map(r=>r.track.id),['V1'])
-  assert.equal(a.addTop+22,26+35)
+  assert.equal(a.addTop+22,26+31)
   state.clips.push({track:'V2',id:'a',mediaId:'m'},{track:'V3',id:'b',text:'Titre'},{track:'A1',id:'c'})
-  assert.equal(trackLayout(state).addTop,a.addTop+75*2+43)
+  const mixed=trackLayout(state)
+  assert.equal(mixed.addTop,a.addTop+75+67+43)
+  assert.deepEqual(mixed.rows.map(row=>row.height),[70,62,62,38])
+  assert.equal(mixed.viewport,26+75*3+43+61)
   state.clips=[{track:'V2',id:'a',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1},
     {track:'V1',id:'b',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1}]
   assert.equal(trackLayout(state).addTop,a.addTop)
   tracks[0].manual=true
-  assert.equal(trackLayout(state).addTop,a.addTop+75)
+  assert.equal(trackLayout(state).addTop,a.addTop+67)
 })
 test('Plusieurs réglages coexistent sans toucher aux clés du clip initial',()=>{
   const clip={start:3,speed:1,in:1,color:{grain:5},keys:[{t:1,x:0,y:0,rot:0,scale:1,opacity:1}]}
