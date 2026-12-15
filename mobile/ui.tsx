@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react'
-import {ActivityIndicator,Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
+import {Platform,ActivityIndicator,Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
 import {SvgXml} from 'react-native-svg'
 import {LinearGradient} from 'expo-linear-gradient'
 import {icons,posters} from './generated/library'
@@ -204,14 +204,16 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current,aud
   const [position]=useState(time)
   const uri=useStill(clip,media,position,440,motion||filters)
   const source=usePixels(uri,filters)
+  const scrollControls=Platform.OS==='ios'&&(title==='Sous-titres'||(audition&&(motion||filters)))
   return <View style={{flex:1}}>
     <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
-    {children}
+    {!scrollControls&&children}
     <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
     {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
-    <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
+    <FlatList ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
+      key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
         return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(audition||!motion&&!model)choose(a)}}>

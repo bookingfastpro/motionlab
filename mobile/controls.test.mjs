@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
+import {editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
 import {mobileLook,cubeGrade,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
@@ -115,4 +115,20 @@ test('Couleur · doser un profil sans modifier le grain ou la netteté',()=>{
   assert.equal(paletteAt(base,4,50).saturation,-50)
   assert.equal(blendColors({}, {hue:30},20).hue,6)
   assert.equal(base.saturation,undefined)
+})
+
+test('Les panneaux iOS préservent la vidéo et la barre de lecture sur téléphone et tablette',()=>{
+  for(const [body,tray,stage] of [[548,212,201],[632,245,252],[760,290,335],[852,310,407],[1130,333,662],[740,333,272]]){
+    const sheet=editorSheet(body,tray,stage,true)
+    const previous=editorSheet(body,tray,stage,false)
+    assert.equal(previous.height,body*.6)
+    assert.ok(sheet.height<=body*.53)
+    assert.ok(stage-sheet.lift>=Math.min(stage,body*.30)-.01)
+    assert.ok(sheet.lift+tray>=sheet.height)
+    assert.ok(sheet.lift<previous.lift)
+    const typing=editorSheet(body,tray,stage,true,300)
+    assert.ok(typing.height>=sheet.height)
+    assert.ok(stage-typing.lift>=70)
+    assert.deepEqual(editorSheet(body,tray,stage,true,0),sheet)
+  }
 })

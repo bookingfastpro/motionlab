@@ -8,7 +8,7 @@ import {File,Paths} from 'expo-file-system'
 import {shareAsync} from 'expo-sharing'
 import {captions,speechRanges} from './speech'
 import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPermissionsAsync} from 'expo-audio'
-import {visualAt} from './controls.mjs'
+import {editorSheet,visualAt} from './controls.mjs'
 import {Intro} from './intro'
 import {Adjust} from './adjust'
 import {Narrate} from './intelligence'
@@ -85,6 +85,19 @@ function Studio(){
   const [progress]=useState(()=>new Animated.Value(0))
   const [body,measureBody]=useState(useWindowDimensions().height)
   const [tray,measureTray]=useState(0)
+  const [keyboard,keyboardTo]=useState(0)
+  useEffect(()=>{
+    if(!ios)return
+    const show=Keyboard.addListener('keyboardWillShow',e=>{
+      Keyboard.scheduleLayoutAnimation(e)
+      keyboardTo(e.endCoordinates.height)
+    })
+    const hide=Keyboard.addListener('keyboardWillHide',e=>{
+      Keyboard.scheduleLayoutAnimation(e)
+      keyboardTo(0)
+    })
+    return ()=>{show.remove();hide.remove()}
+  },[])
   const [panel,changePanel]=useState('')
   const [sample,preview]=useState('')
   const [custom,customize]=useState<any>(null)
@@ -442,8 +455,7 @@ function Studio(){
   const loadingFirst=showFirst&&!playing&&!sample&&!editing
   const ratio=aspect(s.aspect)
   const w=Math.min(area.width,area.height*ratio)
-  const sheetHeight=project&&tray?Math.min(body*.6,Math.max(180,tray+area.height-70)):body*.6
-  const lift=project?Math.max(0,sheetHeight-tray):0
+  const {height:sheetHeight,lift}=editorSheet(body,project?tray:0,area.height,ios&&!!project,keyboard)
   const anim=useMemo(()=>{
     const to=(a:number,b:number)=>progress.interpolate({inputRange:[0,1],outputRange:[a,b]})
     const factor=w>0?Math.min(1,Math.max(1,area.height-lift)*ratio/w):1

@@ -7,6 +7,17 @@ export function clock(seconds){
   return two(Math.floor(n/6000))+':'+two(Math.floor(n/100)%60)+'.'+two(n%100)
 }
 
+// Le panneau recouvre d’abord la timeline. Seul le dépassement réduit
+// l’aperçu et déplace les commandes de lecture.
+export function editorSheet(body,tray,stage,ios,keyboard=0){
+  if(!tray)return {height:body*(ios ? .5 : .6),lift:0}
+  const available=tray+stage
+  const reserve=ios&&!keyboard?Math.min(stage,body*.30):70
+  const target=ios?Math.max(286,body*.5,keyboard?keyboard+226:0):body*.6
+  const height=Math.min(target,Math.max(180,available-reserve))
+  return {height,lift:Math.max(0,height-tray)}
+}
+
 export const ruler=26, gap=5, soundHeight=38, videoHeight=62
 // Les titres, éléments et sous-titres sont des clips texte sur des pistes vidéo.
 export function compactBlock(track,clip){
