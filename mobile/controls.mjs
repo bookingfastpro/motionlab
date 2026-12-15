@@ -8,6 +8,10 @@ export function clock(seconds){
 }
 
 export const ruler=26, gap=5, soundHeight=38, videoHeight=62
+// Les titres, éléments et sous-titres sont des clips texte sur des pistes vidéo.
+export function compactBlock(track,clip){
+  return track.kind==='audio'||(!clip.linkId&&(clip.text!=null||!!clip.audioOnly))
+}
 export function trackLayout(state){
   const rows=blockRows(state)
   const main=state.tracks.find(t=>t.id==='V1'&&t.kind==='video')||state.tracks.filter(t=>t.kind==='video').at(-1)
@@ -19,9 +23,9 @@ export function trackLayout(state){
   let top=ruler,addTop=ruler,viewport=ruler
   for(const row of rows){
     const video=row.track.kind==='video'
-    const titles=row.clips.length>0&&row.clips.every(c=>!c.linkId&&c.text!=null)
+    const compact=!video||(row.clips.length>0&&row.clips.every(c=>compactBlock(row.track,c)))
     row.top=top
-    row.height=video?(titles?70:videoHeight):soundHeight
+    row.height=compact?soundHeight:videoHeight
     row.sound=video?row.clips.filter(c=>!c.linkId&&sources.has(c.mediaId)):[]
     if(row.track===main)addTop=top+(row.height-44)/2
     const spacing=gap+(row.sound.length?soundHeight+gap:0)

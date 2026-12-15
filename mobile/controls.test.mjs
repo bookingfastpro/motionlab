@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {clock,trackLayout,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
+import {clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
 import {mobileLook,cubeGrade,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
@@ -19,14 +19,23 @@ test('Le + reste centré sur V1 avec son, pistes vides, titres et modèles liés
   assert.equal(a.addTop+22,26+31)
   state.clips.push({track:'V2',id:'a',mediaId:'m'},{track:'V3',id:'b',text:'Titre'},{track:'A1',id:'c'})
   const mixed=trackLayout(state)
-  assert.equal(mixed.addTop,a.addTop+75+67+43)
-  assert.deepEqual(mixed.rows.map(row=>row.height),[70,62,62,38])
+  assert.equal(mixed.addTop,a.addTop+43+67+43)
+  assert.deepEqual(mixed.rows.map(row=>row.height),[38,62,62,38])
   assert.equal(mixed.viewport,26+75*3+43+61)
   state.clips=[{track:'V2',id:'a',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1},
     {track:'V1',id:'b',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1}]
   assert.equal(trackLayout(state).addTop,a.addTop)
   tracks[0].manual=true
   assert.equal(trackLayout(state).addTop,a.addTop+67)
+})
+test('Éléments, titres et sous-titres gardent la hauteur du son, même sur une piste mixte',()=>{
+  const tracks=['V3','V2','V1','A1'].map(id=>({id,kind:id==='A1'?'audio':'video'}))
+  const clips=[{track:'V3',text:''},{track:'V2',text:'Titre'},{track:'V2',text:'Parole',caption:true},
+    {track:'V1',text:'Intro'},{track:'V1',mediaId:'rush'},{track:'A1',mediaId:'musique'}]
+  const {rows}=trackLayout({tracks,clips,media:[]})
+  assert.deepEqual(rows.map(r=>r.height),[soundHeight,soundHeight,videoHeight,soundHeight])
+  const mixed=rows[2]
+  assert.deepEqual(mixed.clips.map(c=>compactBlock(mixed.track,c)),[true,false])
 })
 test('Plusieurs réglages coexistent sans toucher aux clés du clip initial',()=>{
   const clip={start:3,speed:1,in:1,color:{grain:5},keys:[{t:1,x:0,y:0,rot:0,scale:1,opacity:1}]}

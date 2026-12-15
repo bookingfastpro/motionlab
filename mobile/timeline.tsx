@@ -7,7 +7,7 @@ import {edgeSpeed} from '../src/reorder.js'
 import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 export const gold='#ffda52'
-import {clock,trackLayout,ruler,gap,soundHeight,videoHeight,modelLane} from './controls.mjs'
+import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane} from './controls.mjs'
 export {clock}
 
 export function Button({label,run,primary=false,active=false,disabled=false,icon,access}:any){
@@ -40,13 +40,15 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
         const {start,duration}=placement(c,gesture)
         const selected=s.selectedId===c.id&&!s.soundSel
         const shift=gesture?.id===c.id?gesture.plan?.lane?.shift:0
-        return <Pressable key={c.id} hitSlop={kind==='audio'?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c.id)}} style={[css.block,{
-          height:kind==='video'||kind==='image'?videoHeight:height,top:shift||0,
+        const compact=compactBlock(track,c)
+        const blockHeight=compact?soundHeight:height
+        return <Pressable key={c.id} hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c.id)}} style={[css.block,{
+          height:blockHeight,top:(shift||0)+(height-blockHeight)/2,
           left:start*px,width:Math.max(3,duration*px-1),zIndex:selected?2:0,opacity:gesture?.id===c.id?.78:1,borderColor:selected?gold:'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
           {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44}]} resizeMode="repeat" source={{uri:thumb}}/>}
-          <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700',paddingHorizontal:selected&&kind==='audio'?13:0}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
-          {kind!=='audio'&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
+          <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700',paddingHorizontal:selected&&compact?13:0}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
+          {!compact&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
           {selected&&!c.linkId&&(['left','right'] as const).map(side=><View key={side}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>begin(c.id,side,e)}
             onResponderTerminationRequest={()=>false}
