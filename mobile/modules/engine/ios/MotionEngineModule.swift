@@ -56,6 +56,8 @@ private final class Movie {
 }
 
 public final class MotionEngineModule: Module {
+    private let layers=LayerStore()
+    private let layerQueue=DispatchQueue(label:"motion.native.layers",qos:.userInitiated)
     private let analysis=AnalysisJobs()
     private let processing=DispatchQueue(label:"motion.native.vision",qos:.userInitiated)
     private let exportLock = NSLock()
@@ -66,6 +68,12 @@ public final class MotionEngineModule: Module {
     }
     public func definition() -> ModuleDefinition {
         Name("MotionEngine")
+        AsyncFunction("findLayers") { (keys:[String]) -> [String] in
+            self.layers.lookup(keys)
+        }.runOnQueue(layerQueue)
+        AsyncFunction("keepLayer") { (key:String,name:String,frames:[Int],bytes:Int) -> Bool in
+            self.layers.keep(key,name,frames,bytes)
+        }.runOnQueue(layerQueue)
         Function("narrators") { () -> [[String:String]] in
             AVSpeechSynthesisVoice.speechVoices().map { ["id":$0.identifier,"label":$0.name,"language":$0.language] }
         }
@@ -208,7 +216,7 @@ public final class MotionEngineModule: Module {
             }
         }
         View(Monitor.self) {
-            Events("onTick","onFailure")
+            Events("onTick","onFailure","onDisplay")
             Prop("plan") { (view:Monitor,value:String) in view.load(value) }
             Prop("command") { (view:Monitor,value:String) in view.control(value) }
         }
@@ -218,6 +226,8 @@ public final class MotionEngineModule: Module {
 private final class Monitor: ExpoView {
     let onTick = EventDispatcher()
     let onFailure = EventDispatcher()
+    let onDisplay = EventDispatcher()
+    private var display:NSKeyValueObservation?
     private let av = AVPlayer()
     private let screen = AVPlayerLayer()
     private let queue = DispatchQueue(label:"motion.native.prepare",qos:.userInitiated)
@@ -233,6 +243,11 @@ private final class Monitor: ExpoView {
 
     required init(appContext:AppContext? = nil) {
         super.init(appContext:appContext)
+        display = screen.observe(\.isReadyForDisplay,options:[.new]) { [weak self] screen,_ in
+            if screen.isReadyForDisplay {
+                DispatchQueue.main.async { self?.onDisplay([:]) }
+            }
+        }
         screen.player = av
         screen.videoGravity = .resize
         layer.addSublayer(screen)

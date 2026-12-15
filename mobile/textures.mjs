@@ -49,12 +49,13 @@ export function textureIndex(item,clip,time){
 
 // Recouvrir l'écriture d'un PNG par le dessin du suivant. Attendre toutes
 // les écritures lancées avant de nettoyer après une erreur ou une annulation.
-export async function writeFrames(count,frames,write,active,report){
+export async function writeFrames(count,frames,write,active,report,idle=()=>false){
   let last=performance.now()
   for(let i=0;i<count;){
     if(!active())return false
     const pending=[]
-    while(i<count&&pending.length<3){
+    const background=idle()
+    while(i<count&&pending.length<(background?1:3)){
       const index=i++
       if(!frames||frames[index]===index)pending.push(write(index))
     }
@@ -62,8 +63,8 @@ export async function writeFrames(count,frames,write,active,report){
     for(const result of results)if(result.status==='rejected')throw result.reason
     report?.(i,count)
     // Les écritures asynchrones rendent déjà la main au thread d'interface.
-    if(i<count&&performance.now()-last>80){
-      await new Promise(resolve=>setTimeout(resolve,0))
+    if(i<count&&(background||performance.now()-last>80)){
+      await new Promise(resolve=>setTimeout(resolve,background?24:0))
       last=performance.now()
     }
   }
@@ -104,5 +105,36 @@ export function overlayCache(discard,maxBytes=64*1024*1024,maxFiles=1200){
       saved.clear()
       used.clear()
     }
+  }
+}
+
+// Seuls les titres autonomes sont anticipés. Leurs poses sont calculées
+// normalement à l'export, le cache ne partage que les pixels du dessin.
+export function warmPlan(settings,clips){
+  const {fps,width,height}=settings
+  let remaining=120
+  const visual=[]
+  for(const c of clips){
+    if(c.text==null||c.linkId||c.trans?.dur||c.audioOnly)continue
+    const item={clipId:c.id,title:c.text,start:c.start,end:c.start+(c.out-c.in)/c.speed,firstFrame:0}
+    const {count,frames}=texturePlan(settings,item,c)
+    const cost=frames?new Set(frames).size:count
+    if(cost>remaining)continue
+    remaining-=cost
+    visual.push(item)
+    if(!remaining)break
+  }
+  return {fps,width,height,visual,audio:[]}
+}
+
+// Une validation reprend le travail en cours. Un changement de réglage
+// abandonne les calculs, sans supprimer les séquences déjà terminées.
+export function exportWarmup(prepare){
+  let cancelled=false,owner=null
+  const active=()=>owner?owner.active():!cancelled
+  const task=Promise.resolve().then(()=>prepare(active,()=>!owner,label=>owner?.report(label))).catch(()=>{})
+  return {
+    cancel(){cancelled=true},
+    claim(active,report){owner={active,report};return task}
   }
 }

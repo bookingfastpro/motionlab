@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import CanvasKitInit from 'canvaskit-wasm'
 import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'
 import {scene} from './scene.mjs'
-import {texturePlan,textureIndex,writeFrames,overlayCache} from './textures.mjs'
+import {texturePlan,textureIndex,writeFrames,overlayCache,warmPlan,exportWarmup} from './textures.mjs'
 import {collection,artwork,artworkSequence,render,titleSample,elementPicture} from './art.mjs'
 import {profilePhoto} from './paint.js'
 import {elementOptions,elementItem,changeElement,editRows,elementPose} from './elementOptions.mjs'
@@ -314,4 +314,40 @@ test('Les vignettes Skia des 18 volets ont des rendus distincts',()=>{
     results.add(a.toString('base64'))
   }
   assert.equal(results.size,18)
+})
+
+test('Préparation anticipée et export retrouvent exactement les mêmes pixels',()=>{
+  const base={id:'t',text:'Studio',style:{element:'design-prism',color:'#ffffff'},start:.523,in:.23,out:5,speed:1}
+  const opts={width:1080,height:1920,fps:60}
+  const clips=[base,{...base,id:'linked',linkId:'m'},{...base,id:'cut',trans:{dur:.5}},
+    {...base,id:'heavy'}, {...base,id:'static',style:{}},{id:'v',mediaId:'v'}]
+  const warm=warmPlan(opts,clips)
+  assert.deepEqual(warm.visual.map(x=>x.clipId),['t','static'])
+  const hot=texturePlan(warm,warm.visual[0],base)
+  const full={start:base.start,end:base.start+(base.out-base.in),firstFrame:32}
+  assert.equal(hot.key,texturePlan(opts,full,base).key)
+  assert.notEqual(hot.key,texturePlan({...opts,fps:30},full,base).key)
+  assert.notEqual(hot.key,texturePlan({...opts,width:720,height:1280},full,base).key)
+  assert.notEqual(hot.key,texturePlan(opts,full,{...base,text:'Suite'}).key)
+  assert.equal(hot.key,texturePlan(opts,full,{...base,x:.3,rot:20}).key)
+})
+test('Modifier la résolution annule les images en cours, valider reprend la séquence sans doublon',async()=>{
+  for(const confirm of [true,false]){
+    const writes=[]
+    let resume,started
+    const ready=new Promise(r=>started=r)
+    const gate=new Promise(r=>resume=r)
+    let done
+    const task=exportWarmup((active,idle,report)=>{
+      done=writeFrames(5,null,async i=>{writes.push(i);if(!i){started();await gate}},active,report,idle)
+      return done
+    })
+    await ready
+    const claimed=confirm?task.claim(()=>true,()=>{}):null
+    task.cancel()
+    resume()
+    await claimed
+    assert.equal(await done,confirm)
+    assert.deepEqual(writes,confirm?[0,1,2,3,4]:[0])
+  }
 })

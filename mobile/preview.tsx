@@ -6,7 +6,8 @@ import {mediaOf,isActive} from '../src/state.js'
 import {modelPose} from '../src/modelpreview.js'
 import {useStill} from './still'
 import {exportStep} from './controls.mjs'
-import {titleStill} from './graphics'
+import {materialize,titleStill} from './graphics'
+import {exportWarmup,warmPlan} from './textures.mjs'
 import {s,engine} from './projects'
 import {gold,Button} from './timeline'
 import {Icon} from './ui'
@@ -29,6 +30,22 @@ const StillLayer=React.memo(function StillLayer({clip,time,width,height,pose,tex
     overflow:'hidden',borderRadius:p[10],transform:[{rotate:p[3]+'rad'},{scaleX:p[4]*k},{scaleY:p[5]*k}]}}>
     <Image source={{uri}} resizeMode="stretch" fadeDuration={0} style={{position:'absolute',width:p[13],height:p[14],left:p[11]-p[6],top:p[12]-p[7]}}/>
     {pose&&<View style={[StyleSheet.absoluteFill,{borderWidth:1.5/k,borderColor:gold}]}/>}
+  </View>
+})
+
+// La vignette locale est disponible avant la construction du lecteur. Elle est
+// remplacée par une capture au point de coupe si le chargement se prolonge.
+export const OpeningFrame=React.memo(function OpeningFrame({width,height,time,revision,clock,ElementLayer}:any){
+  const layers=React.useMemo(()=>{
+    const z=s.tracks.map((t:any)=>t.id)
+    return s.clips.filter((c:any)=>!c.audioOnly&&isActive(c,time)&&
+      (c.text!=null||['video','image'].includes((mediaOf(c) as any)?.type)))
+      .sort((a:any,b:any)=>z.indexOf(b.track)-z.indexOf(a.track))
+  },[revision,time])
+  return <View pointerEvents="none" style={{width,height,overflow:'hidden',backgroundColor:s.background}}>
+    {layers.map((clip:any)=>clip.text!=null?
+      <ElementLayer key={clip.id} clip={clip} clock={clock} time={time} width={width} height={height} playing={false}/>:
+      <StillLayer key={clip.id} clip={clip} time={time} width={width} height={height}/>)}
   </View>
 })
 
@@ -123,6 +140,17 @@ export function ExportOptions({start,duration,sourceFps}:any){
   const [fps,rate]=useState(sourceFps||30)
   const [mbps,adjust]=useState(0)
   const opt=exportSettings(s.aspect,short,fps,mbps)
+  const warm=useRef<any>(null)
+  useEffect(()=>{
+    if(!engine.keepLayer||!s.clips.some((c:any)=>c.text!=null))return
+    const timer=setTimeout(()=>{
+      warm.current=exportWarmup((active:any,idle:any,report:any)=>{
+        const plan=warmPlan(opt,s.clips)
+        if(plan.visual.length)return materialize(plan,s.clips,active,false,undefined,report,s.media,idle)
+      })
+    },500)
+    return ()=>{clearTimeout(timer);warm.current?.cancel();warm.current=null}
+  },[opt.width,opt.height,fps])
   const speed=opt.bitrate/1000000
   const estimate=(speed+.192)*duration/8
   const options=(title:string,items:number[],value:number,update:any,suffix:string)=><View style={{gap:9}}>
@@ -145,7 +173,7 @@ export function ExportOptions({start,duration,sourceFps}:any){
       <ScrubValue title="Débit vidéo" value={speed} min={1} max={120} unit="Mb/s" onChange={adjust}/>
       <Pressable hitSlop={8} onPress={()=>adjust(0)}><Text style={{color:mbps?'#c3c3cf':gold,fontSize:13}}>Auto · {opt.recommended} Mb/s{mbps?'   ↺  Rétablir le débit conseillé':''}</Text></Pressable>
     </View>
-    <Button primary symbol="export" label="Exporter la vidéo" run={()=>start(opt)}/>
+    <Button primary symbol="export" label="Exporter la vidéo" run={()=>start(opt,warm.current)}/>
   </View>
 }
 const styles=StyleSheet.create({

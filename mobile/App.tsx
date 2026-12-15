@@ -19,7 +19,7 @@ import {acceptModel} from './lanes.mjs'
 import {copyCaptionSettings,previewSpan} from './styling.mjs'
 import {ElementEditor,ElementLayer} from './elementEditor'
 import {elementItem} from './elementOptions.mjs'
-import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
+import {OpeningFrame,ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
 import {materialize,montage,clearOverlays} from './graphics'
 import {overlayCache} from './textures.mjs'
@@ -159,7 +159,7 @@ function Studio(){
   const sound=useCallback((id:string)=>{select(id);s.soundSel=id},[select])
   const join=useCallback((id:string)=>{select(id);panelTo('Transition')},[select])
   function open(p:Project){
-    remember(p);setProject(p)
+    opening(ios&&s.clips.length>0);remember(p);setProject(p)
     setError('')
     rev(n=>n+1)
     transport(0)
@@ -191,28 +191,40 @@ function Studio(){
     save(project).catch(fail)
   }
   const [plan,setPlan]=useState<any>(null)
+  const [showFirst,opening]=useState(false)
   const [waiting,wait]=useState(false)
   const [loadingLabel,indicate]=useState('')
   useEffect(()=>{
     let live=true
     setPlan(null)
-    if(!project||!s.clips.length){wait(false);return}
+    if(!project||!s.clips.length){opening(false);wait(false);return}
     wait(true);indicate('')
     async function prepare(){
+      if(showFirst){
+        await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+        if(!live)return
+      }
       const data=buildPlan(s,Platform.OS)
       const raw=await materialize(data,s.clips,()=>live,ios,undefined,label=>{if(live&&label.includes('%'))indicate(label)})
       if(live)setPlan({raw,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
     }
-    prepare().catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)wait(false)})
+    prepare().catch(e=>{if(live){opening(false);setError(e.message)}}).finally(()=>{if(live)wait(false)})
     return ()=>{live=false}
   },[project,revision])
-  function exportFile(opt:any){
+  useEffect(()=>{
+    if(!plan?.raw||!showFirst)return
+    const fallback=setTimeout(()=>opening(false),2500)
+    return ()=>clearTimeout(fallback)
+  },[showFirst,plan?.raw])
+  function exportFile(opt:any,warm?:any){
     return run('Export natif en cours…',async()=>{
       abort.current=false
       preparation.current='Analyse de la timeline…'
+      const early=warm?.claim(()=>!abort.current,(label:string)=>{preparation.current=label})
       try{
         // Afficher l'indicateur natif avant de calculer les poses du montage.
         await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+        if(early)await early
         if(abort.current)return
         const raw=await materialize(buildPlan(s,Platform.OS,opt.short,opt),s.clips,()=>!abort.current,false,overlays,
           label=>{preparation.current=label})
@@ -427,6 +439,7 @@ function Studio(){
   }
   const activeVisual=useMemo(()=>visualAt(s,c),[c,revision,panel,panel?0:playing?0:time])
   const visualMedia=activeVisual?edit.mediaOf(activeVisual):null
+  const loadingFirst=showFirst&&!playing&&!sample&&!editing
   const ratio=aspect(s.aspect)
   const w=Math.min(area.width,area.height*ratio)
   const sheetHeight=project&&tray?Math.min(body*.6,Math.max(180,tray+area.height-70)):body*.6
@@ -510,7 +523,13 @@ function Studio(){
       <View style={[css.stage,{backgroundColor:'transparent'}]} onLayout={e=>size(e.nativeEvent.layout)}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,css.stage,{transform:[{translateY:anim.center},{scaleY:anim.shrink}]}]}/>
         <Animated.View style={{alignItems:'center',justifyContent:'center',transform:[{translateY:anim.center},{scale:anim.scale}]}}>
-        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>{loadingLabel||'Préparation de l’aperçu…'}</Text></>:(plan?.raw||sample)&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw} command={command}
+        {loadingFirst&&w>0&&<View pointerEvents="none" style={{position:'absolute',zIndex:2,alignItems:'center'}}>
+          <OpeningFrame width={w} height={w/ratio} revision={revision} time={time} clock={clockRef} ElementLayer={ElementLayer}/>
+          <View style={{position:'absolute',bottom:10,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:10,paddingVertical:5,borderRadius:16,backgroundColor:'#101019db',maxWidth:'96%'}}>
+            <ActivityIndicator size="small" color={gold}/><Text numberOfLines={1} style={{color:'#fff',fontSize:12,flexShrink:1}}>{waiting&&loadingLabel||'Ouverture…'}</Text>
+          </View>
+        </View>}
+        {loadingFirst&&!plan?.raw?<View style={{width:w,height:w/ratio}}/>:waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>{loadingLabel||'Préparation de l’aperçu…'}</Text></>:(plan?.raw||sample)&&w>0?<Monitor {...(ios?{onDisplay:()=>opening(false)}:{})} style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw} command={command}
           onTick={({nativeEvent:e}:any)=>{
             if(!s.playing)return
             if(e.ended||stopAt.current!=null&&e.time>=stopAt.current){
@@ -521,7 +540,7 @@ function Studio(){
               tick(e.time)
             }
           }}
-          onFailure={({nativeEvent:e}:any)=>{transport();setError(e.message)}}/>:
+          onFailure={({nativeEvent:e}:any)=>{opening(false);transport();setError(e.message)}}/>:
           editing?<View style={{width:w,height:w/ratio,backgroundColor:s.background}}/>:<Button primary symbol="media" label="Médias" run={()=>run('Import des médias',()=>pick())}/>}
         {editing&&w>0&&!waiting&&<ElementLayer clip={custom.clip} time={custom.anchor} width={w} height={w/ratio} clock={clockRef} playing={playing} before={custom.before}/>}
         {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}

@@ -60,19 +60,56 @@ export async function thumbnail(item:any){
   return f.uri
 }
 const jobs=new Map<string,Promise<void>>()
-export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void,media:any[]=s.media){
+export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void,media:any[]=s.media,idle=()=>false){
   const {width,height}=plan
   const byId=new Map(clips.map(c=>[c.id,c]))
+  // Un seul aller-retour vers le disque pour tous les titres. Le cache persistant
+  // ne possède que des séquences complètes et garde la définition exacte.
+  const store=!!engine.findLayers&&!!engine.keepLayer
+  const plans=new Map<any,ReturnType<typeof texturePlan>>()
+  const available=new Map<string,string>()
+  const keys=new Set<string>()
+  const voiceKey=(part:any,c:any)=>JSON.stringify(['voice-v1',part.file,c.in,c.out,c.enhance,c.denoise,c.isolate])
+  const grades=new Map<any,any>()
+  const needsVoice=(c:any)=>c&&(c.enhance||c.denoise||c.isolate)&&!plan.warnings.includes('traitement de voix')
+  if(store)for(const part of plan.audio){
+    const c=byId.get(part.clipId)
+    if(needsVoice(c))keys.add(voiceKey(part,c))
+  }
+  for(const item of plan.visual){
+    if(item.grade){
+      const cube=cubeGrade(item.grade)
+      if(cube){
+        const key=JSON.stringify(['grade-v1',cube])
+        grades.set(item,{cube,key})
+        if(store)keys.add(key)
+      }
+    }
+    if(item.title==null)continue
+    const texture=texturePlan(plan,item,byId.get(item.clipId))
+    plans.set(item,texture)
+    const name=batch?.find(texture.key)??prepared.get(texture.key)
+    if(name&&new File(cache,name+'.png').exists)available.set(texture.key,name)
+    else if(store)keys.add(texture.key)
+  }
+  if(keys.size){
+    const unique=[...keys]
+    const names:string[]=await engine.findLayers(unique).catch(()=>[])
+    if(!active())return ''
+    names.forEach((name,i)=>{if(name)available.set(unique[i],name)})
+  }
   for(const part of plan.audio){
     if(!active())return ''
     const c=byId.get(part.clipId)
-    if(!c||!(c.enhance||c.denoise||c.isolate)||plan.warnings.includes('traitement de voix'))continue
-    const key=JSON.stringify([part.file,c.in,c.out,c.enhance,c.denoise,c.isolate])
-    let name=prepared.get(key)
+    if(!needsVoice(c))continue
+    const key=voiceKey(part,c)
+    let name=available.get(key)??prepared.get(key)
     if(!name||!new File(cache,name).exists){
-      name=newId('source-')+'.wav'
+      name=newId(store?'source-cache-':'source-')+'.wav'
       report?.('Préparation du son…')
-      await cleaned(c,new File(cache,name),p=>report?.('Traitement de la voix · '+Math.floor(p*100)+' %'))
+      const output=new File(cache,name)
+      await cleaned(c,output,p=>report?.('Traitement de la voix · '+Math.floor(p*100)+' %'))
+      if(store)await engine.keepLayer(key,name,[0],output.size).catch(()=>false)
       prepared.set(key,name)
     }
     part.file=name;part.from=0;part.to=c.out-c.in
@@ -110,27 +147,29 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
       }
       Object.assign(item,useRetimedFile(item,file))
     }
-    const cube=item.grade&&cubeGrade(item.grade)
-    if(cube){
-      const key=JSON.stringify(cube)
-      let name=prepared.get(key)
+    if(grades.has(item)){
+      const {cube,key}=grades.get(item)
+      let name=available.get(key)??prepared.get(key)
       if(!name||!new File(cache,name).exists){
-        name=newId('grade-')+'.bin'
-        await new File(cache,name).write(new Uint8Array(gradeValues(cube).buffer))
+        name=newId(store?'grade-cache-':'grade-')+'.bin'
+        const bytes=new Uint8Array(gradeValues(cube).buffer)
+        await new File(cache,name).write(bytes)
+        if(store)await engine.keepLayer(key,name,[0],bytes.byteLength).catch(()=>false)
         prepared.set(key,name)
       }
       item.cube=name
     }
     if(item.title==null)continue
     const c=byId.get(item.clipId)
-    const {count,at,key,frames}=texturePlan(plan,item,c)
-    let name=batch?.find(key)??prepared.get(key)
-    if(!name||!new File(cache,name+'.png').exists){
+    const {count,at,key,frames}=plans.get(item)!
+    let name=available.get(key)
+    if(!name){
       await loadStyle(c)
       if(!active())return ''
-      name=newId('overlay-')
+      name=newId(store?'overlay-cache-':'overlay-')
       const prefix=name
       const pending:File[]=[]
+      const indices:number[]=[]
       let complete=false,size=0
       const sequence=artworkSequence(Skia,faces,width,height,c)
       try{
@@ -138,12 +177,18 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
           const bytes=sequence.frame(at(i))
           size+=bytes.byteLength
           const file=new File(cache,prefix+(i?'.'+i:'')+'.png')
+          indices.push(i)
           pending.push(file)
           await file.write(bytes)
-        },active,(n:number,total:number)=>report?.(label+'  ·  '+Math.floor(100*n/total)+' %'))
+        },active,(n:number,total:number)=>report?.(label+'  ·  '+Math.floor(100*n/total)+' %'),idle)
         if(!ok)return ''
-        if(batch)batch.add(key,name,pending,size)
-        else prepared.set(key,name)
+        const kept=store&&await engine.keepLayer(key,name,indices,size).catch(()=>false)
+        if(!kept&&idle())return ''
+        if(!kept){
+          if(batch)batch.add(key,name,pending,size)
+          else prepared.set(key,name)
+        }
+        available.set(key,name)
         complete=true
       }finally{sequence.dispose();if(!complete)clearOverlays(pending)}
     }
