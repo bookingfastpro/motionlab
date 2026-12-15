@@ -31,10 +31,12 @@ export async function font(name:string){
     if(face)faces.set(name,face)
   }
 }
-async function loadStyle(c:any){
+export async function loadStyle(c:any){
   await font('Montserrat')
   await font(c.style?.font)
+  await font(c.style?.detailFont)
   await font(c.style?.sub?.font)
+  return faces
 }
 export async function thumbnail(item:any){
   await loadStyle(item)

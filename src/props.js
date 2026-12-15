@@ -4,6 +4,7 @@ import { toast, icon } from './ui.js';
 import { elementOf, cropAvatar } from './elements.js';
 import { editorialOf, motions } from './editorial.js';
 import { accentOf } from './accents.js';
+import { labelsForWidget } from './elementFields.js';
 import { widgetOf } from './widgets.js';
 import { chooseFont } from './fontPicker.js';
 import { settingsHtml } from './projectsettings.js';
@@ -196,15 +197,7 @@ const gradStop = (i) => ({
 });
 function elementControls(item) {
   if(item.widget){
-    const labels={
-      vote:['Question','Option A','Option B','Votes pour A'],quiz:['Question','Proposition','Bonne réponse'],
-      bubble:['Message','Réponse'],versus:['Séparateur','Gauche','Droite'],
-      boarding:['Destination','Porte','Heure'],plane:['Départ','Arrivée','Durée'],
-      match:['Score','Équipe gauche','Équipe droite'],podium:['Première place','Deuxième place','Troisième place'],
-      checklist:['Tâche 1','Tâche 2','Tâche 3'],price:['Prix actuel','Ancien prix','Mention'],
-      compare:['Titre','Gauche','Droite','Résultat'],calendar:['Jour','Mois','Légende'],
-      slider:['Question','Minimum','Maximum','Position']
-    }[item.key]||[];
+    const labels=labelsForWidget(item);
     return [
       card(item.name),
       ...['text','detail','extra'].flatMap((key,i)=>i && !item.style[key]?[]:

@@ -118,7 +118,7 @@ export function drawWidget(g,c,local,W,H){
     g.beginPath();g.roundRect(a,b,w,h,r);g.fillStyle=col;g.fill();
   }
   function card(a,b,w,h,r=27){
-    box(a,b+5,w,h,r,'#00000045');box(a,b,w,h,r,'#ffffff5c');box(a+1.5,b+1.5,w-3,h-3,r-1.5,dark);
+    box(a,b+5,w,h,r,'#00000045');box(a,b,w,h,r,'#ffffff5c');box(a+1.5,b+1.5,w-3,h-3,r-1.5,st.panel||dark);
   }
   function dot(a,b,r,col=A){g.beginPath();g.arc(a,b,r,0,tau);g.fillStyle=col;g.fill();}
   function ring(a,b,r,f=1,col=A,l=5,start=-.25){
@@ -133,7 +133,7 @@ export function drawWidget(g,c,local,W,H){
   }
   function text(str,a,b,size,w,col=white,align='center',face=st.font){
     if(!str)return;
-    g.font='800 '+size+'px "'+face+'", sans-serif';g.textAlign=align;g.fillStyle=col;g.fillText(str,a,b,w);
+    g.font='800 '+size+'px "'+face+'", sans-serif';g.textAlign=align;g.fillStyle=st.ink||col;g.fillText(str,a,b,w);
   }
   function tag(str,a,b,w=216,col=A,ink=fg){box(a-w/2,b-20,w,40,20,col);text(str,a,b+1,21,w-24,ink);}
   function check(a,b,z=1,col=mint){layer(a,b,0,z,()=>line([[-12,0],[-3,9],[13,-10]],col,5));}
@@ -193,7 +193,7 @@ export function drawWidget(g,c,local,W,H){
         text(T,174,103,27,246,white,'left');text(D,174,143,21,246,A,'left');break;
       case 'call':
         card(61,14,358,205,49);
-        text(T,240,57,31,300);text(D,240,93,20,260,gray);
+        text(T,240,57,31,300);text(D,240,93,20,260,A);
         for(const i of [-1,1])layer(240+83*i,154,i===1?-.61+.19*beat:0,1,()=>{
           ring(0,0,36+pop*10,1,i===1?mint:pink,2);dot(0,0,31,i===1?mint:pink);
           line([[-16,4],[-14,-3],[0,-6],[14,-3],[16,4]],dark,7);

@@ -11,6 +11,8 @@ import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPerm
 import {visualAt} from './controls.mjs'
 import {Intro} from './intro'
 import {Adjust} from './adjust'
+import {ElementEditor,ElementLayer} from './elementEditor'
+import {elementItem} from './elementOptions.mjs'
 import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
 import {materialize,montage,clearOverlays} from './graphics'
@@ -79,7 +81,11 @@ function Studio(){
   const [tray,measureTray]=useState(0)
   const [panel,changePanel]=useState('')
   const [sample,preview]=useState('')
-  function panelTo(name:string){preview('');changePanel(name)}
+  const [custom,customize]=useState<any>(null)
+  function panelTo(name:string){
+    if(name!=='Personnaliser')customize(null)
+    preview('');changePanel(name)
+  }
   const [model,modelTo]=useState<any>(null)
   const [cancelPick,setCancelPick]=useState<null|(()=>void)>(null)
   const working=useRef(false)
@@ -238,6 +244,24 @@ function Studio(){
   }
   const c:any=edit.selectedClip()
   const kind=c&&edit.clipType(c)
+  const item=kind==='text'&&!c.linkId&&elementItem(c)
+  const editing=panel==='Personnaliser'&&item&&custom?.clip.id===c.id
+  const editedId=editing?c.id:null
+  // Le lecteur natif conserve le fond du montage pendant toute la saisie.
+  const backdrop=useMemo(()=>{
+    if(!editedId||!plan?.raw)return ''
+    const data=JSON.parse(plan.raw)
+    data.visual=data.visual.filter((v:any)=>v.clipId!==editedId)
+    return JSON.stringify(data)
+  },[editedId,plan?.raw])
+  function editElement(tab:string){
+    transport(edit.isActive(c,s.time)?s.time:c.start)
+    customize({clip:c,tab,replay:0,before:false})
+    panelTo('Personnaliser')
+  }
+  function replayElement(){
+    customize((d:any)=>d&&{...d,replay:d.replay+1,before:false})
+  }
   const len=plan?.length||edit.projectDuration()
   const resume=(p:Project)=>run('Ouverture',async()=>{await load(p.id);open(p)})
   function start(tool:string){
@@ -369,10 +393,11 @@ function Studio(){
       <View style={[css.stage,{backgroundColor:'transparent'}]} onLayout={e=>size(e.nativeEvent.layout)}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,css.stage,{transform:[{translateY:anim.center},{scaleY:anim.shrink}]}]}/>
         <Animated.View style={{alignItems:'center',justifyContent:'center',transform:[{translateY:anim.center},{scale:anim.scale}]}}>
-        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={adjusting&&sample||plan.raw} command={command}
+        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={backdrop||adjusting&&sample||plan.raw} command={command}
           onTick={({nativeEvent:e}:any)=>{if(!s.playing)return;if(e.ended)transport(Math.max(0,len-.001));else if(Number.isFinite(e.time)){s.time=e.time;tick(e.time)}}}
           onFailure={({nativeEvent:e}:any)=>{transport();setError(e.message)}}/>:
           <Button primary label="＋  Médias" run={()=>run('Import des médias',()=>pick())}/>}
+        {editing&&w>0&&!!backdrop&&<ElementLayer clip={custom.clip} time={time} width={w} height={w/ratio} replay={custom.replay} before={custom.before}/>}
         {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
         </Animated.View>
       </View>
@@ -384,9 +409,9 @@ function Studio(){
             <Text numberOfLines={1} adjustsFontSizeToFit style={[css.name,css.time]}>{clock(time)}</Text>
             <Text numberOfLines={1} adjustsFontSizeToFit style={[css.muted,css.time]}>{clock(len)}</Text>
           </View>
-          <Tap id="start" access="Début" run={()=>transport(0)}/>
+          <Tap id="start" access={editing?'Début de l’élément':'Début'} run={()=>transport(editing?c.start:0)}/>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':'Lecture'} style={css.play} disabled={!plan?.raw||!!error||waiting} onPress={()=>transport(time>=len-.02?0:time,!playing)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing?'Rejouer l’élément':playing?'Pause':'Lecture'} style={css.play} disabled={!plan?.raw||!!error||waiting} onPress={()=>editing?replayElement():transport(time>=len-.02?0:time,!playing)}>
           <Icon id={playing?"pause":"play"} color="#17171c"/>
         </Pressable>
         <View style={[css.row,{flex:1,gap:2,justifyContent:'flex-end'}]}>
@@ -403,9 +428,9 @@ function Studio(){
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{frames.length>0&&<Tap id="palette" label="Bordures" run={()=>show('Bordures')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
-            {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>show('Modifier le texte',c.text)}/>}
+            {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>item?editElement('Contenu'):show('Modifier le texte',c.text)}/>}
             {['image','video'].includes(kind)&&<><Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
-            {kind==='text'&&<Tap id="type" label="Style" run={()=>show('Style')}/>}
+            {kind==='text'&&<Tap id={item?'palette':'type'} label="Style" run={()=>item?editElement('Style'):show('Style')}/>}
             {kind!=='audio'&&<Tap id="anim" label="Animer" run={()=>show('Animer')}/>}
             {['image','video'].includes(kind)&&<Tap id="palette" label="Couleur" run={()=>show('Couleur')}/>}
             <Tap id="cut" label="Couper" disabled={!canCut} run={()=>commit(edit.splitSelected)}/>
@@ -443,7 +468,7 @@ function Studio(){
           <View style={{alignSelf:'center',height:4,width:38,borderRadius:4,backgroundColor:'#494953'}}/>
           <View style={css.row}>
             {panel==='Remplir le modèle'&&<Tap id="back" access="Modèles" run={()=>show('Modèles')}/>}
-            <Text style={[css.h,{flex:1}]}>{panel}</Text>
+            <Text numberOfLines={1} style={[css.h,{flex:1}]}>{editing?item.name:panel}</Text>
             <Tap id="close" access="Fermer" run={()=>panelTo('')}/>
           </View>
           {['Modifier le texte','Nouveau projet','Nom du projet'].includes(panel)&&<TextInput value={draft} style={css.input} onChangeText={setDraft} placeholder="Écrire ici…" placeholderTextColor="#a1a1b3" autoFocus/>}
@@ -452,6 +477,8 @@ function Studio(){
             files={importSound} photos={(items:any[])=>run('Choisis les médias',()=>pick(false,panel==='Médias'?undefined:model,undefined,items))}/>:
           panel==='Son'||panel==='Audio'?<SoundBrowser audio={panel==='Audio'} add={choose} files={importSound} voice={ios?()=>run('Micro',voice):undefined}/>:
           panel==='Polices'?<FontBrowser clip={c} onPick={(font:string)=>commit(()=>{c.style={...c.style,font}},true)}/>:
+          editing?<ElementEditor key={c.id} item={item} clip={custom.clip} original={c} time={time} initialTab={custom.tab}
+            replay={replayElement} apply={applyAdjust} onChange={(clip:any,before=false)=>customize((d:any)=>d&&d.clip.id===clip.id?{...d,clip,before}:d)}/>:
           adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={preview}/>:
           library[panel]?<Gallery clip={activeVisual} time={time} ratio={ratio} key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
             {panel==='Texte'&&<Button label="＋ Ajouter du texte" primary run={()=>show('Modifier le texte')}/>}

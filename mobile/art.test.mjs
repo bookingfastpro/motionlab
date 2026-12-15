@@ -5,12 +5,80 @@ import CanvasKitInit from 'canvaskit-wasm'
 import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'
 import {scene} from './scene.mjs'
 import {texturePlan,textureIndex,writeFrames,overlayCache} from './textures.mjs'
-import {collection,artwork,artworkSequence,render,titleSample} from './art.mjs'
+import {collection,artwork,artworkSequence,render,titleSample,elementPicture} from './art.mjs'
+import {profilePhoto} from './paint.js'
+import {elementOptions,elementItem,changeElement,editRows,elementPose} from './elementOptions.mjs'
 import {MONTAGES,layersOf} from '../src/montages.js'
 import {samplePixels,swatch} from './swatches.mjs'
 import {FILTERS} from '../src/filters.js'
 const K=JsiSkApi(await CanvasKitInit())
 const faces=new Map([['Montserrat',K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))]])
+const elementClip=a=>({id:'c',...a.clip,text:a.text??a.name,style:a.style,start:1,in:0,speed:1,scale:1,opacity:1})
+test('Chaque élément propose uniquement ses champs et se dessine pendant les modifications',()=>{
+  assert.ok(!elementItem({text:'Titre ordinaire',style:{}}))
+  const unchanged=[]
+  for(const a of collection['Éléments']){
+    const c=elementClip(a)
+    const item=elementItem(c)
+    assert.equal(item,a)
+    const {colors,fields,level}=elementOptions(item)
+    const old=JSON.stringify(c)
+    assert.equal(!!level,a.style.value!=null)
+    assert.equal(fields.length===0,!!a.accent)
+    for(const [key] of fields)assert.equal(typeof (key==='text'?c.text:c.style[key]),'string',a.id+' / '+key)
+    const clip=changeElement(c,{color:'#12ab34',animSpeed:1.75,opacity:.65},1)
+    for(const t of [null,.48]){
+      const pic=elementPicture(K,faces,180,320,clip,1,t)
+      pic.dispose()
+    }
+    const draw=clip=>Buffer.from(artwork(K,faces,180,320,clip,1.6))
+    const base=changeElement(c,a.key&&!a.widget&&!a.accent?{panelAlpha:.8}:{},1)
+    const original=draw(base)
+    for(const [key] of colors){
+      if(original.equals(draw(changeElement(base,{[key]:'#12ab34'},1))))unchanged.push(a.id+'/'+key)
+    }
+    for(const [key] of fields){
+      const render=c=>Buffer.from(artwork(K,faces,180,320,c,key==='button' ? .5 : 1.6))
+      if(render(base).equals(render(changeElement(base,{[key]:'19'},1))))unchanged.push(a.id+'/'+key)
+    }
+    if(level&&original.equals(draw(changeElement(base,{value:0},1))))unchanged.push(a.id+'/value')
+    assert.equal(JSON.stringify(c),old)
+  }
+  assert.deepEqual(unchanged,[])
+})
+test('Profil modifiable avant et après le clic, portrait intégré à la sauvegarde et au rendu',()=>{
+  const c=elementClip(collection['Éléments'].find(a=>a.id==='subscribe'))
+  assert.deepEqual(elementOptions(elementItem(c)).fields.map(([k])=>k),['text','handle','button','confirmed'])
+  const avatar=profilePhoto(K,render(K,faces,400,240,g=>{g.fillStyle='#22ff88';g.fillRect(0,0,400,240)}),3)
+  assert.match(avatar,/^data:image\/(jpeg|png);base64,/)
+  const next=JSON.parse(JSON.stringify(changeElement(c,{avatar,handle:'@studio',button:'Suivre',confirmed:'Merci'},1)))
+  const draw=(clip,t)=>artwork(K,faces,240,426,clip,t)
+  assert.notDeepEqual(draw(next,.5),draw(changeElement(next,{avatar:undefined},1),.5))
+  assert.notDeepEqual(draw(next,.5),draw(changeElement(next,{button:'Autre'},1),.5))
+  assert.notDeepEqual(draw(next,1.5),draw(changeElement(next,{confirmed:'Autre'},1),1.5))
+})
+test('Chapitres, sondage et clés d’opacité restent indépendants de la version initiale',()=>{
+  const c=elementClip(collection['Éléments'].find(a=>a.agenda))
+  const old=structuredClone(c)
+  let rows=editRows(c.style.rows,0,{time:'03:00',title:'Suite'})
+  rows=editRows(rows,0,1)
+  assert.deepEqual(rows[1],{time:'03:00',title:'Suite'})
+  for(let i=0;i<15;i++)rows=editRows(rows,0,'add')
+  assert.equal(rows.length,12)
+  for(let i=0;i<15;i++)rows=editRows(rows,0,'delete')
+  assert.equal(rows.length,1)
+  assert.deepEqual(c,old)
+  const vote=elementClip(collection['Éléments'].find(a=>a.key==='vote'))
+  vote.keys=[{t:0,x:0,y:0,scale:1,rot:0,opacity:1}]
+  const updated=changeElement(vote,{value:0,detail:'Oui',extra:'Non',opacity:.23,y:-.18,scale:1.2},2)
+  assert.equal(vote.keys.length,1)
+  assert.equal(elementPose(updated,2).opacity,.23)
+  assert.equal(elementPose(updated,2).y,-.18)
+  assert.equal(elementPose(updated,2).scale,1.2)
+  assert.equal(updated.style.value,0)
+  assert.equal(updated.style.extra,'Non')
+  assert.notEqual(updated.style.detail,vote.style.detail)
+})
 for(const [kind,items] of Object.entries(collection))test('Skia · '+kind,()=>{
   for(const a of items){
     const c={in:0,out:4,speed:1,...a.clip,style:a.style,text:a.text||a.name}

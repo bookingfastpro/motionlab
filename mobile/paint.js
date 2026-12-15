@@ -1,3 +1,46 @@
+const portraitURL=/^data:image\/(?:jpeg|png);base64,/
+// Une photo de 192 px réutilisée entre les images d'une animation.
+let portrait
+function avatar(K,src){
+  if(typeof src!=='string'||!portraitURL.test(src))return
+  if(portrait?.src===src&&portrait.api===K)return portrait
+  const data=K.Data.fromBase64(src.replace(portraitURL,''))
+  try{
+    const img=K.Image.MakeImageFromEncoded(data)
+    if(!img)return
+    portrait?.img.dispose()
+    portrait={src,api:K,img,width:img.width(),height:img.height(),naturalWidth:img.width()}
+    return portrait
+  }finally{data.dispose()}
+}
+export function profilePhoto(K,bytes,format){
+  const data=K.Data.fromBytes(bytes)
+  const img=K.Image.MakeImageFromEncoded(data)
+  data.dispose()
+  if(!img)throw Error('Photo illisible. Essaie une photo JPEG ou PNG.')
+  const surface=K.Surface.Make(192,192)
+  if(!surface){img.dispose();throw Error('Mémoire insuffisante pour la photo.')}
+  const p=K.Paint()
+  try{
+    const w=img.width(),h=img.height(),d=Math.min(w,h)
+    const canvas=surface.getCanvas()
+    canvas.clear(K.Color('#10101b'))
+    canvas.drawImageRect(img,K.XYWHRect((w-d)/2,(h-d)/2,d,d),K.XYWHRect(0,0,192,192),p)
+    surface.flush()
+    const result=surface.makeImageSnapshot()
+    try{
+      // Certaines versions de Skia n'embarquent que l'encodeur PNG.
+      try{
+        const jpg=result.encodeToBase64(format,90)
+        if(jpg)return 'data:image/jpeg;base64,'+jpg
+      }catch{ /* PNG sans perte */ }
+      const png=result.encodeToBase64()
+      if(!png)throw Error('Conversion de la photo impossible.')
+      return 'data:image/png;base64,'+png
+    }finally{result.dispose()}
+  }finally{p.dispose();img.dispose();surface.dispose()}
+}
+
 // Adaptateur pour les primitives de dessin utilisées par les catalogues MotionLab.
 // Le canevas et les polices sont fournis par Skia, y compris pour le rendu hors écran.
 export function painter(K,canvas,faces) {
@@ -70,6 +113,7 @@ export function painter(K,canvas,faces) {
   }
   const defaults={globalAlpha:1,globalCompositeOperation:'source-over',fillStyle:'#000',strokeStyle:'#000',font:'18px Montserrat',letterSpacing:'0px',textAlign:'left',textBaseline:'alphabetic',lineWidth:1,lineCap:'butt',lineJoin:'miter',shadowColor:'transparent',shadowOffsetY:0,shadowBlur:0,filter:'none'}
   const g={...defaults,
+    avatar:src=>avatar(K,src),
     clearRect:()=>canvas.clear(K.Color('transparent')),
     drawImage:({img,width,height},x,y,w,h)=>{
       const p=K.Paint()

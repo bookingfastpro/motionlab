@@ -51,7 +51,7 @@ const paths = {
 const icons = new Map();
 const photos = new Map();
 export function avatar(src) {
-  if (typeof src!=='string' || !src.startsWith('data:image/jpeg;base64,')) return;
+  if (typeof src!=='string' || !/^data:image\/(?:jpeg|png);base64,/.test(src)) return;
   if (!photos.has(src)) {
     const img = new Image();
     img.src = src;
@@ -91,7 +91,7 @@ export function drawElement(g,c,local,W,H) {
   function stroke(points,fill,l=4){g.strokeStyle=fill;g.lineWidth=l;g.beginPath();points.forEach(([a,b],i)=>i?g.lineTo(a,b):g.moveTo(a,b));g.stroke();}
   function arc(a,b,r,p,fill,l=4){g.beginPath();g.arc(a,b,r,-tau/4,tau*(p-.25));g.lineWidth=l;g.strokeStyle=fill;g.stroke();}
   function text(str,a,b,size,max,fill=white,align='center',weight=800){
-    g.font=weight+' '+size+'px Arial, sans-serif';g.textAlign=align;g.textBaseline='middle';g.fillStyle=fill;g.fillText(str,a,b,max);
+    g.font=weight+' '+size+'px '+(st.font?'"'+st.font+'"':'Arial')+', sans-serif';g.textAlign=align;g.textBaseline='middle';g.fillStyle=st.ink||fill;g.fillText(str,a,b,max);
   }
   function star(n,r,inner,fill){g.beginPath();for(let j=0;j<n*2;j++){const v=j%2?inner:r,angle=tau*j/(2*n)-tau/4;g.lineTo(v*Math.cos(angle),v*Math.sin(angle));}g.closePath();g.fillStyle=fill;g.fill();}
   function icon(key,a,b,s,fill,r=0){layer(a,b,r,s,()=>{
@@ -119,7 +119,7 @@ export function drawElement(g,c,local,W,H) {
   g.globalAlpha*=c.opacity*clamp(t/.14);
   const accent=g.createLinearGradient(-100,-48,105,45);accent.addColorStop(0,white);accent.addColorStop(.55,color);accent.addColorStop(1,color);
   const light=parseInt(color.slice(1,3),16)*.299+parseInt(color.slice(3,5),16)*.587+parseInt(color.slice(5),16)*.114>146?ink:white;
-  const base=(a,b,w,h,r)=>{box(a,b+4,w,h,r,'#00000048');box(a,b,w,h,r,'#ffffff60');box(a+1.5,b+1.5,w-3,h-3,r-1,'#10101bf7');};
+  const base=(a,b,w,h,r)=>{box(a,b+4,w,h,r,'#00000048');box(a,b,w,h,r,'#ffffff60');box(a+1.5,b+1.5,w-3,h-3,r-1,st.panel||'#10101bf7');};
   const progress=ease((t-.18)/1.21);
   layer(0,(1-enter)*24,0,.8+.2*enter+.045*Math.sin(clamp(t/.53)*Math.PI),()=>{
     if(family===0){
@@ -127,7 +127,7 @@ export function drawElement(g,c,local,W,H) {
       if(profile){
         base(-250,-46,500,92,id==='follow'?22:46);
         dot(-202,0,36,color);dot(-202,0,32,ink);
-        const photo=avatar(st.avatar);
+        const photo=g.avatar?g.avatar(st.avatar):avatar(st.avatar);
         if(photo?.naturalWidth){
           g.save();g.beginPath();g.arc(-202,0,32,0,tau);g.clip();g.drawImage(photo,-234,-32,64,64);g.restore();
         }else text(label.trim().split(' ').map(v=>Array.from(v)[0]).slice(0,2).join('').toUpperCase(),-202,1,26,54,accent);

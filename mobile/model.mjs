@@ -109,7 +109,6 @@ export function buildPlan(s,platform,short=720,settings=null){
       item.title=c.style?.upper?c.text.toUpperCase():c.text
       item.color=rgbHex(c.style?.color||'#ffffff')
       item.size=Math.min(300,Math.max(10,c.style?.size||70))*short/1000
-      if(c.style?.avatar)warnings.add('portrait personnalisé')
     }else if(m.type==='image') item.imageFile=m.file
     const cut=incoming.get(c),prev=transitionSource(s.clips,c)
     if(cut)modelTiming(item,cut)
