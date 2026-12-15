@@ -5,18 +5,24 @@ import {drawPlaceholder} from '../src/montages.js'
 
 // Miniature carrée, décodée une seule fois pour l'ensemble du nuancier.
 const n=132, info={width:n,height:n,colorType:4,alphaType:1}
-export function samplePixels(K,bytes){
+export function pickColor(pixels,u,v){
+  const at=x=>Math.max(0,Math.min(n-1,Math.floor(x*n)))
+  const i=4*(at(u)+n*at(v))
+  return '#'+[0,1,2].map(j=>pixels[i+j].toString(16).padStart(2,'0')).join('')
+}
+export function samplePixels(K,bytes,full=false){
+  if(full&&!bytes)return null
   const fallback=()=>render(K,new Map(),n,n,(g)=>drawPlaceholder(g,0,n,n))
   const data=K.Data.fromBytes(bytes||fallback())
   const image=K.Image.MakeImageFromEncoded(data)
   data.dispose()
-  if(!image){if(bytes)return samplePixels(K);throw Error('Image illisible')}
+  if(!image){if(full)return null;if(bytes)return samplePixels(K);throw Error('Image illisible')}
   const surface=K.Surface.Make(n,n),paint=K.Paint()
   const w=image.width(),h=image.height(),k=n/Math.max(w,h)
   try{
     const g=surface.getCanvas()
     g.clear(K.Color('#181823'))
-    g.drawImageRect(image,K.XYWHRect(0,0,w,h),K.XYWHRect((n-w*k)/2,(n-h*k)/2,w*k,h*k),paint)
+    g.drawImageRect(image,K.XYWHRect(0,0,w,h),full?K.XYWHRect(0,0,n,n):K.XYWHRect((n-w*k)/2,(n-h*k)/2,w*k,h*k),paint)
     surface.flush()
     const frame=surface.makeImageSnapshot()
     try{return frame.readPixels(0,0,info)}finally{frame.dispose()}

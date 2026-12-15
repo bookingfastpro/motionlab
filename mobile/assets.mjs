@@ -3,12 +3,16 @@ import woff from 'wawoff2'
 const read=f=>readFileSync('../'+f,'utf8')
 mkdirSync('generated',{recursive:true})
 copyFileSync('../resources/icon-1024.png','generated/icon.png')
-const table=[]
+const table=[],regular=[]
 for(const {family,slug,files} of JSON.parse(read('src/fontCatalog.json'))){
   const name=files.includes('700-normal.woff2')?'700-normal.woff2':files.find(f=>f.includes('normal'))||files[0]
   const bytes=await woff.decompress(readFileSync('../public/fonts/'+slug+'/'+name))
   writeFileSync('generated/'+slug+'.ttf',bytes)
   table.push(JSON.stringify(family)+":require('./"+slug+".ttf')")
+  if(name!=='400-normal.woff2'&&files.includes('400-normal.woff2')){
+    writeFileSync('generated/'+slug+'-regular.ttf',await woff.decompress(readFileSync('../public/fonts/'+slug+'/400-normal.woff2')))
+    regular.push(JSON.stringify(family)+":require('./"+slug+"-regular.ttf')")
+  }
 }
 const sounds=[]
 for(const {id} of JSON.parse(read('src/soundCatalog.json')).filter(a=>a.id.startsWith('fx-'))){
@@ -41,3 +45,4 @@ for(const [id,d] of Object.entries({
 }))icons[id]='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>'
 writeFileSync('generated/library.js','export const icons='+JSON.stringify(icons)+'\nexport const fonts={'+table.join(',')+'}\nexport const sounds={'+sounds.join(',')+'}\n')
 console.log(table.length+' polices, '+sounds.length+' sons, '+Object.keys(icons).length+' icônes')
+writeFileSync('generated/regular.js','export const regular={'+regular.join(',')+'}\n')

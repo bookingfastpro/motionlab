@@ -50,11 +50,11 @@ export function elementOptions(item){
 // Éditer une copie. Les chapitres et les clés peuvent être partagés avec
 // l'historique ou un autre exemplaire du même élément.
 export function changeElement(c,values,time){
-  const {text=c.text,opacity,scale,y, ...style}=values
+  const {text=c.text,opacity,scale,x,y,rot, ...style}=values
   const next={...c,text,style:{...c.style,...style}}
-  if(opacity!=null||scale!=null||y!=null){
+  if(opacity!=null||scale!=null||x!=null||y!=null||rot!=null){
     if(c.keys)next.keys=c.keys.map(k=>({...k}))
-    for(const [key,value] of Object.entries({opacity,scale,y})){
+    for(const [key,value] of Object.entries({opacity,scale,x,y,rot})){
       if(value!=null)setKeyed(next,key,value,time)
     }
   }

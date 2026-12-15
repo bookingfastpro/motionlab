@@ -9,11 +9,74 @@ import {collection,artwork,artworkSequence,render,titleSample,elementPicture} fr
 import {profilePhoto} from './paint.js'
 import {elementOptions,elementItem,changeElement,editRows,elementPose} from './elementOptions.mjs'
 import {MONTAGES,layersOf} from '../src/montages.js'
-import {samplePixels,swatch} from './swatches.mjs'
+import {samplePixels,swatch,pickColor} from './swatches.mjs'
+import {autoLook} from '../src/autoLook.js'
 import {FILTERS} from '../src/filters.js'
+import {motionLists,motionPatch,demoClip,demoPose,previewSpan,changeTitle,copyCaptionSettings,replaceSlot,soundInSlot,colorChannels,colorHex} from './styling.mjs'
+import {DECOS,BG_SHAPES} from '../src/text.js'
+import {motions} from '../src/editorial.js'
 const K=JsiSkApi(await CanvasKitInit())
 const faces=new Map([['Montserrat',K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))]])
 const elementClip=a=>({id:'c',...a.clip,text:a.text??a.name,style:a.style,start:1,in:0,speed:1,scale:1,opacity:1})
+test('Les vignettes Skia montrent les mouvements, décors et fonds du catalogue',()=>{
+  const frame=(c,t)=>{
+    const pic=elementPicture(K,faces,90,54,c,0,t)
+    try{return Buffer.from(render(K,faces,90,54,(g,w,h,s)=>s.getCanvas().drawPicture(pic)))}
+    finally{pic.dispose()}
+  }
+  const frozen=[],empty=Buffer.from(render(K,faces,90,54,()=>{}))
+  for(const [key,list] of Object.entries({...motionLists,entry:motions,deco:DECOS,bgShape:BG_SHAPES})){
+    for(const id of Object.keys(list)){
+      const c=demoClip(key,id)
+      assert.ok(!frame(c,demoPose(key,id)).equals(empty),key+'/'+id+' sans aperçu')
+      const times=key==='animOut'?[.95,1.31,1.49]:[.06,.27,1.14]
+      const [a,b,d]=times.map(t=>frame(c,t))
+      if(id!=='none'&&key!=='bgShape'&&key!=='deco'&&a.equals(b)&&b.equals(d))frozen.push(key+'/'+id)
+    }
+  }
+  assert.deepEqual(frozen,[])
+  const c=motionPatch({...demoClip('deco','line'),start:5,out:4},'animOut','fade',{dur:1})
+  assert.deepEqual(previewSpan(c,'animOut'),[7.45,9])
+  assert.ok(texturePlan({width:200,height:200,fps:60},{},c).count>=42)
+})
+test('Les réglages typographiques modifient bien le rendu du titre exporté',()=>{
+  const c=changeTitle(demoClip('textAnim','none'),{text:'Salut\nToi',size:120,bold:false},0)
+  const draw=p=>Buffer.from(artwork(K,faces,400,320,changeTitle(c,p,0),1))
+  const before=draw({})
+  for(const p of [{italic:true},{bold:true},{size:95},{align:'right'},{upper:true},{lineHeight:1.55},
+    {letterSpacing:.1},{strokeW:10},{stroke2W:15},{shadow:true},{hardShadow:15},{glow:55},{extrude:12},
+    {bg:true},{rgbSplit:55},{fill:'gradient'},{sub:{color:'#ffff00'}}]){
+    assert.ok(!before.equals(draw(p)),JSON.stringify(p))
+  }
+  assert.deepEqual(before,draw({}))
+})
+test('Brouillon de sous-titre indépendant, mots synchronisés et copie de position ciblée',()=>{
+  const a={...demoClip('textAnim','none'),caption:true,id:'a',text:'ici',words:[{text:'ici',start:.3,end:.9}]}
+  const b={...a,id:'b',scale:2}
+  const c=changeTitle(a,{text:'là',x:.1,color:'#f54432'},0)
+  assert.equal(a.words[0].text,'ici')
+  assert.deepEqual(c.words,[{text:'là',start:.3,end:.9}])
+  assert.equal(changeTitle(c,{text:'deux mots'},0).words.length,2)
+  copyCaptionSettings([a,b],c,true,true)
+  assert.equal(b.x,.1)
+  assert.equal(b.scale,2)
+  assert.deepEqual(b.style,c.style)
+  assert.notEqual(b.style,c.style)
+  for(const hex of ['#ff0000','#00ff00','#0000ff','#ffff00','#ffffff','#000000'])assert.equal(colorHex(colorChannels(hex)),hex)
+})
+test('Remplacer un cadre garde la durée du modèle et une seule source de son',()=>{
+  const c={id:'a',linkId:'linked',in:1,out:7,speed:1,start:3,volume:1,frame:{z0:1.2},keys:[{t:1},{t:4},{t:7}]}
+  const next=replaceSlot(c,{id:'m',type:'video',duration:3})
+  assert.equal(next.out/next.speed,6)
+  assert.equal(next.linkId,c.linkId)
+  assert.deepEqual(next.keys.map(k=>k.t),[0,1.5,3])
+  assert.deepEqual(c.keys.map(k=>k.t),[1,4,7])
+  assert.deepEqual(next.frame,c.frame)
+  const parts=soundInSlot([next,{...c,id:'b',volume:0}],'b',true)
+  assert.deepEqual(parts.map(p=>p.volume),[0,1])
+  assert.equal(replaceSlot(parts[1],{id:'p',type:'image'}).volume,0)
+  assert.equal(next.volume,1)
+})
 test('Chaque élément propose uniquement ses champs et se dessine pendant les modifications',()=>{
   assert.ok(!elementItem({text:'Titre ordinaire',style:{}}))
   const unchanged=[]
@@ -162,6 +225,17 @@ test('Un nouvel export peut reprendre les calques identiques du projet sans reca
   cache.clear()
   assert.equal(cache.find(key()),undefined)
   assert.equal(discarded.length,4)
+})
+test('La pipette et la correction mesurent les pixels du média sans marge ni image de substitution',()=>{
+  assert.equal(samplePixels(K,null,true),null)
+  const bytes=render(K,faces,240,64,g=>{
+    g.fillStyle='#ff0000';g.fillRect(0,0,120,64)
+    g.fillStyle='#00ff00';g.fillRect(120,0,120,64)
+  })
+  const data=samplePixels(K,bytes,true)
+  assert.equal(pickColor(data,0,0),'#ff0000')
+  assert.equal(pickColor(data,1,1),'#00ff00')
+  assert.equal(autoLook([data]).mean,113)
 })
 test('Skia · les filtres produisent des vignettes distinctes sans altérer la source',()=>{
   const image=samplePixels(K),original=image.slice()

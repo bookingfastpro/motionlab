@@ -29,6 +29,10 @@ export function copyCandidate(plan, customRate) {
 // Fin de l'animation interne de drawText, en temps source. Après l'entrée
 // une seule texture suffit, même si le titre reste affiché plusieurs minutes.
 export function titleIntro(c) {
+  const base=titleMotionLength(c)
+  return base!=null&&c.style?.deco&&c.style.deco!=='none'?Math.max(.7,base):base
+}
+function titleMotionLength(c){
   if (widgetOf(c)) return widgetIntro;
   if (accentOf(c)) return accentIntro;
   if (editorialOf(c)) return editorialIntro;

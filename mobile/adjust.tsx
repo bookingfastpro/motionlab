@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react'
 import {View,Text,ScrollView,Pressable,StyleSheet,Platform} from 'react-native'
+import {autoLook} from '../src/autoLook.js'
 import {propsAt} from '../src/effects.js'
 import {Icon,FilterSample,usePixels} from './ui'
 import {channels,palettes,paletteAt,blendColors} from './look.mjs'
@@ -15,7 +16,7 @@ import {s} from './projects'
 const colorControls=[
   ['brightness','Luminosité','sun'],['contrast','Contraste','contrast'],
   ['saturation','Saturation','drop'],['temperature','Température','warmth'],
-  ['sharpen','Netteté','detail'],['vignette','Vignettage','shade'],['grain','Grain','noise']
+  ['sharpen','Netteté','detail'],['vignette','Vignettage','shade'],['grain','Grain','noise'],['blur','Flou','drop']
 ]
 const qualityControls=[['enhance','Détails','detail'],['denoise','Antibruit','noise']]
 
@@ -38,11 +39,12 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
   const [custom,remember]=useState(clip.color||{})
   const [mix,blend]=useState(100)
   const [preset,pick]=useState(-1)
-  const frame=useStill(clip,mediaOf(clip),time,420,colors)
-  const source=usePixels(frame,colors)
+  const frame=useStill(clip,mediaOf(clip),time,420,colors||panel==='Qualité')
+  const source=usePixels(frame,colors||panel==='Qualité',!colors)
   const quality=panel==='Qualité', sound=panel==='Voix et bruit',speed=panel==='Vitesse',scale=panel==='Échelle'
   const controls=quality?qualityControls:colors?channels:colorControls
   const [key,label,icon]=controls[index]
+  const auto=(patch.quality||clip.quality)?.auto
   const field=quality?'quality':'color'
   const c=adjustedClip(clip,patch,time)
   const update=(values:any)=>set((prev:any)=>({...prev,...values}))
@@ -82,6 +84,18 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
           {option('voice','Améliorer la voix',!!c.enhance,()=>update({enhance:!c.enhance}))}
         </View>
       </>:<>
+        {quality&&<>
+          <View style={css.line}>
+            {option('spark','Correction auto',!!auto?.on,()=>{
+              if(!auto&&!source)return warn('L’image est encore en préparation.')
+              const value=auto?{...auto,on:!auto.on}:autoLook([source.pixels]).auto
+              update({quality:{...c.quality,wb:undefined,auto:value}})
+            })}
+            <Text style={{flex:1,color:'#c0bece',fontSize:13}}>Ajuste la lumière, le contraste et la balance des blancs à partir de cette image.</Text>
+          </View>
+          {auto?.on&&<ScrubValue title="Intensité de la correction" icon="sun" min={0} max={100} unit="%" value={auto.amount??100}
+            onChange={(amount:number)=>update({quality:{...c.quality,auto:{...auto,amount}}})}/>}
+        </>}
         {colors&&<>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:10}}>
             {palettes.map(([name,color]:any,i:number)=><Pressable key={name} accessibilityRole="button"
@@ -94,7 +108,7 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
           </ScrollView>
           <ScrubValue title={preset<0?'Intensité personnalisée':'Intensité'} icon="blend" min={0} max={100} unit="%" value={mix} onChange={(v:number)=>setProfile(preset,v)}/>
         </>}
-        <ScrubValue title={label} icon={icon} value={c[field]?.[key]??0} min={quality||['sharpen','grain','vignette','fade','sepia'].includes(key)?0:-100} max={100} unit={quality?'%':''}
+        <ScrubValue title={label} icon={icon} value={c[field]?.[key]??0} min={quality||['blur','sharpen','grain','vignette','fade','sepia'].includes(key)?0:-100} max={key==='blur'?20:100} unit={quality?'%':''}
           onChange={adjust}/>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
           {controls.map(([k,name,id],i)=><Option key={k} id={id} label={name} active={index===i} run={()=>select(i)}/>)}

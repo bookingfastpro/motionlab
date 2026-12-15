@@ -81,7 +81,7 @@ function Sample({item}:any){
   },[item])
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<View style={{height:54}}/>
 }
-export function usePixels(uri:string|undefined,filters:boolean){
+export function usePixels(uri:string|undefined,filters:boolean,full=false){
   const [source,pixels]=useState<any>(null)
   useEffect(()=>{
     if(!filters)return
@@ -89,12 +89,12 @@ export function usePixels(uri:string|undefined,filters:boolean){
     async function prepare(){
       const bytes=uri?.startsWith('data:')?new Uint8Array(require('buffer').Buffer.from(uri.split(',')[1],'base64')):
         uri?await new File(uri).bytes():undefined
-      if(live)pixels({pixels:samplePixels(Skia,bytes),results:new Map()})
+      if(live){const data=samplePixels(Skia,bytes,full);pixels(data?{pixels:data,results:new Map(),uri}:null)}
     }
-    prepare().catch(()=>{if(live)pixels({pixels:samplePixels(Skia,null),results:new Map()})})
+    prepare().catch(()=>{if(live)pixels(full?null:{pixels:samplePixels(Skia,null),results:new Map()})})
     return ()=>{live=false}
-  },[uri,filters])
-  return source
+  },[uri,filters,full])
+  return full&&source?.uri!==uri?null:source
 }
 export function FilterSample({source,id,color}:any){
   const [uri,set]=useState('')
@@ -194,7 +194,7 @@ function ModelDemo({item,ratio,back,choose}:any){
     </Pressable>
   </View>
 }
-export function Gallery({title,ratio,choose,children,media,clip,time,current}:any){
+export function Gallery({title,ratio,choose,children,media,clip,time,current,audition}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const data=library[title]
@@ -208,13 +208,13 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current}:an
     <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
     {children}
     <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
-    {preview&&!model&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
+    {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
     <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
-        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>motion||model?focus(a):choose(a)}>
+        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(audition||!motion&&!model)choose(a)}}>
           <View style={{backgroundColor:'#2b2b38',borderRadius:13,overflow:'hidden',alignItems:'center',justifyContent:'center',borderWidth:2,borderColor:active||current===a.id&&a.id?gold:'transparent',aspectRatio:model?216/320:filters||motion?1:1.55}}>
             {model?<><Image style={u.full} resizeMode="contain" source={(posters as any)[a.id]}/>
               <View style={{position:'absolute',top:6,right:6,padding:5,backgroundColor:'#10101cbb',borderRadius:20}}><Icon id="play" size={13} color="#fff"/></View>

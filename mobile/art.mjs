@@ -6,6 +6,7 @@ import {accents} from '../src/accents.js'
 import {painter} from './paint.js'
 import {elementPose} from './elementOptions.mjs'
 import {animFx} from '../src/effects.js'
+import {stillTime} from './styling.mjs'
 export const collection={'Texte':TEXT_TEMPLATES,'Éléments':[...elements,...widgets,...editorial,...accents],'Sous-titres':CAPTION_TEMPLATES}
 function surfaceRenderer(K,faces,width,height){
   const surface=K.Surface.Make(width,height)
@@ -46,15 +47,18 @@ export function elementPicture(K,faces,w,h,c,time,elapsed){
   const canvas=recorder.beginRecording(K.XYWHRect(0,0,w,h))
   const g=painter(K,canvas,faces)
   try{
-    const pose=elementPose(c,time)
+    const pose=elementPose(c,elapsed==null?time:c.start+elapsed)
     const fx=elapsed==null?null:animFx(c,c.start+elapsed)
     g.translate(w*(.5+pose.x+(fx?.dx||0)),h*(.5+pose.y+(fx?.dy||0)))
     g.rotate((pose.rot+(fx?.rot||0))*Math.PI/180)
     const scale=pose.scale*(fx?.scale??1)
-    g.scale(scale,scale)
-    g.translate(-w/2,-h/2)
-    const local=c.in+(elapsed==null?1.5/(c.style.animSpeed||1):elapsed*c.speed)
-    drawText(g,{...c,x:0,y:0,scale:1,opacity:pose.opacity*(fx?.alpha??1)},local,w,h)
+    // Même espace de tracé pour la vignette et le moniteur, notamment pour le relief.
+    const unit=720/Math.min(w,h)
+    g.scale(scale/unit,scale/unit)
+    g.translate(-w*unit/2,-h*unit/2)
+    const local=elapsed==null?stillTime(c,time):c.in+elapsed*c.speed
+    if(fx?.blur)g.filter='blur('+(fx.blur*.72)+'px)'
+    drawText(g,{...c,x:0,y:0,scale:1,opacity:pose.opacity*(fx?.alpha??1)},local,w*unit,h*unit)
     return recorder.finishRecordingAsPicture()
   }finally{g.dispose();recorder.dispose()}
 }

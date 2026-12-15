@@ -4,72 +4,50 @@ import {ImageFormat,Skia,SkiaPictureView} from '@shopify/react-native-skia'
 import * as Pick from 'expo-image-picker'
 import {File} from 'expo-file-system'
 import {motions} from '../src/editorial.js'
-import {elementOptions,changeElement,editRows,elementPose} from './elementOptions.mjs'
+import {elementOptions,changeElement,editRows} from './elementOptions.mjs'
 import {elementPicture} from './art.mjs'
 import {loadStyle} from './graphics'
 import {profilePhoto} from './paint.js'
-import {Chips,FontBrowser} from './library'
+import {FontBrowser} from './library'
 import {Icon,Tap} from './ui'
 import {Button,gold} from './timeline'
 import {ScrubValue} from './preview'
 
-const palette=['#ffffff','#151522','#000000','#ffda52','#ff983d','#ff4e69','#ff4297','#b78aff','#547dff','#42cfff','#58e3bd','#b3f36b']
-export function ElementLayer({clip,time,width,height,replay,before}:any){
+import {Actions,Colors,Motions,Tiles,Strip,Position} from './editorKit'
+export const ElementLayer=React.memo(function ElementLayer({clip,time,width,height,clock,playing,before}:any){
   const [picture,set]=useState<any>()
   const [failed,fail]=useState(false)
-  const played=useRef(0)
+  const view=useRef<SkiaPictureView>(null)
   useEffect(()=>{
     let live=true,id=0
-    const animate=replay!==played.current
     loadStyle(clip).then(faces=>{
       if(!live)return
-      played.current=replay
-      const start=performance.now()
-      const duration=Math.min((clip.out-clip.in)/clip.speed,1.48/(clip.style.animSpeed*clip.speed)+.35)
       function frame(){
         if(!live)return
-        const elapsed=(performance.now()-start)/1000
-        const running=animate&&elapsed<duration
-        const sample=running ? elapsed : before ? .48/(clip.speed*clip.style.animSpeed) : null
+        const dt=(performance.now()-clock.current.at)/1000
+        const elapsed=clock.current.time-clip.start+(clock.current.standalone?dt:Math.min(.04,dt))
+        const sample=playing?Math.max(0,elapsed):before ? .48/(clip.speed*(clip.style.animSpeed||1)) : null
         try{
-          set(elementPicture(Skia,faces,width,height,clip,time,sample))
+          const pic=elementPicture(Skia,faces,width,height,clip,time,sample)
+          const api=(globalThis as any).SkiaViewApi
+          if(api?.setJsiProperty&&view.current){
+            api.setJsiProperty(view.current.nativeId,'picture',pic)
+            view.current.redraw()
+            pic.dispose()
+          }else set(pic)
           fail(false)
-          if(running)id=requestAnimationFrame(frame)
+          if(playing)id=requestAnimationFrame(frame)
         }catch{fail(true)}
       }
       frame()
     }).catch(()=>{if(live)fail(true)})
     return ()=>{live=false;cancelAnimationFrame(id)}
-  },[clip,time,width,height,replay,before])
+  },[clip,time,width,height,playing,before,clock])
   useEffect(()=>()=>picture?.dispose(),[picture])
   return <View style={{position:'absolute',width,height,overflow:'hidden'}} pointerEvents="none">
-    {failed?<Text style={css.label}>Aperçu indisponible</Text>:picture&&<SkiaPictureView style={{width,height}} picture={picture}/>}
+    <SkiaPictureView ref={view} style={{width,height}} picture={picture}/>{failed&&<Text style={[css.label,{position:'absolute'}]}>Aperçu indisponible</Text>}
   </View>
-}
-
-function Colors({label,value,initial,change}:any){
-  const [hex,set]=useState(value||'')
-  useEffect(()=>set(value||''),[value])
-  return <View style={{gap:7}}>
-    <View style={css.line}>
-      <Text style={[css.label,{flex:1}]}>{label}</Text>
-      <TextInput value={hex} accessibilityLabel={'Code hexadécimal · '+label} placeholder={initial} placeholderTextColor="#a4a4b8"
-        style={[css.input,{fontVariant:['tabular-nums'],minWidth:105}]} maxLength={7} autoCorrect={false} autoCapitalize="none"
-        onChangeText={v=>{
-          set(v)
-          if(/^#?[a-f0-9]{6}$/i.test(v))change('#'+v.replace('#','').toLowerCase())
-        }} onBlur={()=>set(value||'')}/>
-      <Tap id="undo" access={'Réinitialiser · '+label} run={()=>change(undefined)}/>
-    </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:4}}>
-      {[...new Set([value||initial,initial,...palette])].map(col=><Pressable key={col} accessibilityRole="button"
-        accessibilityLabel={label+' '+col} accessibilityState={{selected:col===(value||initial)}} onPress={()=>change(col)}
-        style={[css.swatch,{borderColor:col===(value||initial)?gold:'transparent'}]}>
-        <View style={{width:32,height:32,borderRadius:17,backgroundColor:col,borderWidth:1,borderColor:'#ffffff30'}}/>
-      </Pressable>)}
-    </ScrollView>
-  </View>
-}
+})
 
 function Chapters({rows,times,change}:any){
   const edit=(index:number,action:any)=>change(editRows(rows,index,action))
@@ -89,7 +67,7 @@ function Chapters({rows,times,change}:any){
         <TextInput accessibilityLabel={'Titre du chapitre '+(i+1)} value={r.title} onChangeText={title=>edit(i,{title})} maxLength={80} style={[css.input,{flex:1}]}/>
       </View>
     </View>)}
-    <Button label={'＋ Ajouter un chapitre · '+rows.length+'/12'} disabled={rows.length>=12} run={()=>edit(0,'add')}/>
+    <Button symbol="plus" label={'Ajouter un chapitre · '+rows.length+'/12'} disabled={rows.length>=12} run={()=>edit(0,'add')}/>
   </>
 }
 
@@ -109,17 +87,16 @@ function Portrait({src,change}:any){
   }
   return <View style={css.line}>
     {src?<Image source={{uri:src}} style={{width:48,height:48,borderRadius:24}}/>:<Icon id="media" size={26}/>}
-    <View style={{flex:1}}><Button label={loading?'Préparation…':src?'Changer la photo':'Photo de profil'} disabled={loading} run={pick}/></View>
+    <View style={{flex:1}}><Button symbol="media" label={loading?'Préparation…':src?'Changer la photo':'Photo de profil'} disabled={loading} run={pick}/></View>
     {!!src&&<Tap id="trash" access="Retirer la photo" disabled={loading} run={()=>change(undefined)}/>}
   </View>
 }
 
 export function ElementEditor({item,clip,original,time,onChange,apply,initialTab,replay}:any){
   const {fields,toggles,colors,profile,editorial,level}=elementOptions(item)
-  const [tab,select]=useState(item.accent?'Style':initialTab)
+  const [tab,select]=useState(item.accent&&initialTab==='Contenu'?'Style':initialTab)
   const [typeface,browse]=useState('')
   const st=clip.style
-  const pose=elementPose(clip,time)
   const update=(patch:any)=>onChange(changeElement(clip,patch,time))
   const toggle=(key:string,label:string)=><View style={css.line} key={key}>
     <Text style={[css.label,{flex:1}]}>{label}</Text>
@@ -132,11 +109,11 @@ export function ElementEditor({item,clip,original,time,onChange,apply,initialTab
   if(typeface)return <View style={{flex:1,gap:8}}>
     <View style={css.line}><Tap id="back" access="Retour aux réglages" run={()=>browse('')}/><Text style={css.label}>Choisir une police</Text></View>
     <FontBrowser clip={{text:typeface==='font'?clip.text:item.agenda?st.rows[0]?.time:st.subtitle,style:{font:st[typeface]}}}
-      onPick={(value:string)=>{Keyboard.dismiss();update({[typeface]:value});browse('')}}/>
+      onPick={(value:string)=>{Keyboard.dismiss();update({[typeface]:value})}}/>
+    <Actions reset={()=>onChange(original)} apply={()=>apply(clip)}/>
   </View>
   return <View style={{flex:1,gap:10}}>
-    <Chips values={item.accent?['Style','Animation']:['Contenu','Style','Animation']} selected={tab}
-      onPick={(v:string)=>{Keyboard.dismiss();select(v);if(v==='Animation')replay()}}/>
+    <Strip options={[...(!item.accent?[['Contenu','Contenu','edit']]:[]),['Style','Style','palette'],['Animation','Animation','anim'],['Position','Position','move']]} value={tab} choose={select}/>
     <ScrollView key={tab} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={false} keyboardDismissMode="on-drag" contentContainerStyle={{gap:14,paddingBottom:15}}>
       {tab==='Contenu'&&<>
         {profile&&<Portrait src={st.avatar} change={(avatar?:string)=>update({avatar})}/>}
@@ -156,27 +133,20 @@ export function ElementEditor({item,clip,original,time,onChange,apply,initialTab
         {editorial&&<ScrubValue title="Opacité du fond" icon="blend" min={0} max={100} unit="%" value={Math.round(st.panelAlpha*100)} onChange={(v:number)=>update({panelAlpha:v/100})}/>}
         {!item.accent&&font('font','Police')}
         {editorial&&<>{font('detailFont',item.agenda?'Horaires':'Deuxième ligne')}{toggle('uppercase','Majuscules')}</>}
-        <ScrubValue title="Opacité de l’élément" icon="blend" min={0} max={100} unit="%" value={Math.round(pose.opacity*100)} onChange={(v:number)=>update({opacity:v/100})}/>
-        <ScrubValue title="Taille" icon="scale" min={5} max={800} unit="%" value={Math.round(pose.scale*100)} onChange={(v:number)=>update({scale:v/100})}/>
-        <ScrubValue title="Position verticale" icon="sliders" min={-50} max={50} unit="%" value={Math.round(pose.y*100)} onChange={(v:number)=>update({y:v/100})}/>
       </>}
+      {tab==='Position'&&<Position clip={clip} time={time} onChange={onChange}/>}
       {tab==='Animation'&&<>
         <ScrubValue title="Vitesse d’animation" icon="speed" min={50} max={300} unit="%" value={Math.round((st.animSpeed||1)*100)}
           onChange={(v:number)=>{update({animSpeed:v/100});replay()}}/>
         {editorial&&<>
           <Text style={css.label}>Mouvement d’entrée</Text>
-          <Chips values={motions} selected={motions[Number(st.entry)]} onPick={(v:string)=>{update({entry:String(motions.indexOf(v))});replay()}}/>
+          <Tiles kind="entry" values={motions} current={String(st.entry)} pick={(entry:string)=>{update({entry});replay()}}/>
           {!item.agenda&&toggle('sweep','Reflet coloré')}
         </>}
-        <Button label="Rejouer l’animation" run={replay}/>
+        <Motions clip={clip} onChange={(next:any,key:string)=>{onChange(next);replay(key,next)}}/>
       </>}
     </ScrollView>
-    <View style={css.line}>
-      <Pressable style={[css.line,{padding:9}]} onPress={()=>{Keyboard.dismiss();onChange(original)}} accessibilityRole="button">
-        <Icon id="undo" size={18}/><Text style={css.label}>Rétablir</Text>
-      </Pressable>
-      <View style={{flex:1}}><Button label="Appliquer" primary run={()=>{Keyboard.dismiss();apply(clip)}}/></View>
-    </View>
+    <Actions reset={()=>onChange(original)} apply={()=>apply(clip)}/>
   </View>
 }
 

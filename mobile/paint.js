@@ -85,7 +85,12 @@ export function painter(K,canvas,faces) {
   function font(){
     if(!fonts.has(g.font)){
       const [,size,name]=g.font.match(/([\d.]+)px\s+["']?([^'",]+)/)||[]
-      fonts.set(g.font,K.Font(faces.get(name)||faces.get('Montserrat'),Number(size)||18))
+      const weight=Number(g.font.match(/(\d{3})\s+[\d.]+px/)?.[1]||700)
+      const regular=faces.get(name+'@400')
+      const f=K.Font((weight<600&&regular)||faces.get(name)||faces.get('Montserrat'),Number(size)||18)
+      if(/^italic /.test(g.font))f.setSkewX(-.22)
+      if(weight>=800&&!faces.has(name+'@hasRegular'))f.setEmbolden(true)
+      fonts.set(g.font,f)
     }
     return fonts.get(g.font)
   }

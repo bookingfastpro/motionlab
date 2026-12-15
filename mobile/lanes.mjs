@@ -17,8 +17,8 @@ export function modelPlacement(){
 
 // La piste visible sert de base. Insérer les calques manquants juste au-dessus,
 // en dessous des titres, sous-titres ou autres éléments déjà présents.
-export function modelTracks(start,end,count,base,ignoreLink=null){
-  const lanes=state.tracks.filter(t=>t.kind==='video').reverse()
+export function modelTracks(start,end,count,base,ignoreLink=null,tracks=state.tracks){
+  const lanes=tracks.filter(t=>t.kind==='video').reverse()
   const busy=new Set()
   for(const c of state.clips){
     if(ignoreLink&&c.linkId===ignoreLink)continue
@@ -33,10 +33,10 @@ export function modelTracks(start,end,count,base,ignoreLink=null){
   }
   while(out.length<count){
     const lower=out.at(-1)
-    const lane=createTrack('video')
+    const lane=createTrack('video',tracks)
     if(lower){
-      state.tracks.splice(state.tracks.indexOf(lane),1)
-      state.tracks.splice(state.tracks.findIndex(t=>t.id===lower),0,lane)
+      tracks.splice(tracks.indexOf(lane),1)
+      tracks.splice(tracks.findIndex(t=>t.id===lower),0,lane)
     }
     out.push(lane.id)
   }
@@ -52,6 +52,10 @@ export function assignModelRow(group,base){
 }
 
 export function insertModel(model,layers,media,decos){
+  acceptModel(modelDraft(model,layers,media,decos))
+}
+
+export function modelDraft(model,layers,media,decos){
   const {start,track}=modelPlacement()
   const linkId=newId('model')
   const levels=[]
@@ -60,9 +64,9 @@ export function insertModel(model,layers,media,decos){
     for(let j=0;j<i;j++)if(l.t0<layers[j].t1&&l.t1>layers[j].t0)level=Math.max(level,levels[j]+1)
     levels.push(level)
   }
-  checkpoint()
-  const tracks=modelTracks(start,start+model.dur,Math.max(...levels)+1,track)
-  state.media.push(...media.filter(m=>!state.media.some(old=>old.id===m.id)),...decos.filter(Boolean))
+  const draft={start,end:start+model.dur,tracks:state.tracks.slice(),clips:[],
+    media:[...media.filter(m=>!state.media.some(old=>old.id===m.id)),...decos.filter(Boolean)]}
+  const tracks=modelTracks(start,draft.end,Math.max(...levels)+1,track,null,draft.tracks)
   for(const [i,l] of layers.entries()){
     const m=decos[i]||media[l.slot]
     const speed=m?.type==='video'?Math.min(1,m.duration/(l.t1-l.t0)):1
@@ -70,9 +74,17 @@ export function insertModel(model,layers,media,decos){
     if(l.kind==='text')Object.assign(c,{text:l.text,style:l.style})
     if(l.kind==='slot')c.frame=l.frame
     if(l.wide>1)c.fit='cover'
-    state.clips.push(c)
+    draft.clips.push(c)
   }
+  return draft
+}
+
+export function acceptModel(draft){
+  checkpoint()
+  state.tracks=draft.tracks
+  state.media.push(...draft.media)
+  state.clips.push(...draft.clips)
   state.selectedId=null
   state.soundSel=null
-  state.time=start
+  state.time=draft.start
 }

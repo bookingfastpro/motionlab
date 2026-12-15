@@ -10,11 +10,12 @@ export const gold='#ffda52'
 import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane} from './controls.mjs'
 export {clock}
 
-export function Button({label,run,primary=false,active=false,disabled=false,icon,access}:any){
+export function Button({label,run,primary=false,active=false,disabled=false,icon,access,symbol=primary?'check':undefined}:any){
   return <Pressable accessibilityRole="button" accessibilityLabel={access||label} disabled={disabled} onPress={run}
-    style={({pressed})=>[css.btn,primary&&{backgroundColor:gold},active&&{borderColor:gold}, {opacity:disabled?.28:pressed?.58:1}]}>
+    style={({pressed})=>[css.btn,symbol&&{flexDirection:'row'},primary&&{backgroundColor:gold},active&&{borderColor:gold}, {opacity:disabled?.28:pressed?.58:1}]}>
+    {symbol&&<Icon id={symbol} size={18} color={primary?'#16151b':active?gold:'#eeeef6'}/>}
     {icon&&<Text style={{color:active?gold:'#eeeef6',fontSize:21,fontWeight:'600'}}>{icon}</Text>}
-    <Text numberOfLines={1} style={{color:primary?'#16151b':active?gold:'#e3e3ed',fontSize:icon?11:14,fontWeight:'600'}}>{label}</Text>
+    <Text numberOfLines={1} style={{flexShrink:1,color:primary?'#16151b':active?gold:'#e3e3ed',fontSize:icon?11:14,fontWeight:'600'}}>{label}</Text>
   </Pressable>
 }
 

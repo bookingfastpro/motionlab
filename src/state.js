@@ -512,13 +512,13 @@ export function deleteSelected() {
 }
 
 // Utilisé dans une opération qui possède déjà son point d'annulation.
-export function createTrack(kind) {
+export function createTrack(kind, tracks = state.tracks) {
   const prefix = kind === 'video' ? 'V' : 'A';
   let n = 1;
-  while (trackOf(prefix + n)) n++;
+  while (tracks.some(t => t.id === prefix + n)) n++;
   const track = { id: prefix + n, kind };
-  if (kind === 'video') state.tracks.unshift(track);
-  else state.tracks.push(track);
+  if (kind === 'video') tracks.unshift(track);
+  else tracks.push(track);
   return track;
 }
 

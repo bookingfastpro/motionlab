@@ -6,7 +6,7 @@ import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from 
 import {exportSettings,rgbHex} from './model.mjs'
 import {texturePlan,textureIndex} from './textures.mjs'
 import {modelPose} from '../src/modelpreview.js'
-import {insertModel,modelPlacement} from './lanes.mjs'
+import {insertModel,modelPlacement,modelDraft,acceptModel} from './lanes.mjs'
 import {trackLayout,modelLane,videoHeight} from './controls.mjs'
 import {checkpoint,createTrack} from '../src/state.js'
 
@@ -163,6 +163,27 @@ test('Les archives tronquées, dupliquées et incohérentes sont refusées',()=>
 import {beginDrag,dragPlan,applyDrag} from './edit.mjs'
 import {parseCaptions} from './model.mjs'
 import {MONTAGES,layersOf,clipOf} from '../src/montages.js'
+test('Aperçu de chaque modèle sur le montage sans mutation, puis validation et annulation',()=>{
+  const before=JSON.stringify(state)
+  let draft
+  for(const model of MONTAGES){
+    const layers=layersOf(model,9/16)
+    const inputs=Array.from({length:model.slots},(_,i)=>media('rush'+i))
+    const decos=layers.map((l,i)=>l.kind==='deco'?media('deco'+model.id+i,'image'):null)
+    draft=modelDraft(model,layers,inputs,decos)
+    assert.equal(draft.start,10)
+    const plan=buildPlan({...state,tracks:draft.tracks,media:[...state.media,...draft.media],
+      clips:[...state.clips,...draft.clips]},'ios')
+    assert.equal(plan.visual.length,2+layers.length)
+    assert.equal(plan.length,60)
+    assert.equal(JSON.stringify(state),before)
+  }
+  acceptModel(draft)
+  assert.equal(state.clips.length,3+draft.clips.length)
+  undo()
+  assert.deepEqual(state.clips,JSON.parse(before).clips)
+  assert.deepEqual(state.tracks,JSON.parse(before).tracks)
+})
 function insertPreset(model){
   const layers=layersOf(model,9/16)
   const inputs=Array.from({length:Math.max(...layers.map(l=>l.slot??0))+1},(_,i)=>media('rush'+i,'video',1.123))

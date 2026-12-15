@@ -76,7 +76,7 @@ export function MediaGrid({model,add,photos,files}:any){
           </View>
         </Pressable>
       }}/>
-    <Action icon="plus" text={model?'Créer le modèle  ·  '+picked.length+'/'+model.slots:'Ajouter'+(picked.length?'  ·  '+picked.length:'')} disabled={model?picked.length!==model.slots:!picked.length} press={()=>add(picked)}/>
+    <Action icon={model?'play':'plus'} text={model?'Aperçu du modèle  ·  '+picked.length+'/'+model.slots:'Ajouter'+(picked.length?'  ·  '+picked.length:'')} disabled={model?picked.length!==model.slots:!picked.length} press={()=>add(picked)}/>
   </>
 }
 

@@ -4,8 +4,9 @@ import {Asset} from 'expo-asset'
 import {File,Directory,Paths} from 'expo-file-system'
 import {artworkSequence,render,titleSample} from './art.mjs'
 import {fonts} from './generated/library'
+import {regular} from './generated/regular'
 import {newId} from '../src/state.js'
-import {insertModel} from './lanes.mjs'
+import {modelDraft,acceptModel} from './lanes.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {layersOf} from '../src/montages.js'
 import {engine,root,s} from './projects'
@@ -14,7 +15,7 @@ import {aspect} from './model.mjs'
 
 import {cubeGrade} from './look.mjs'
 import {scene} from './scene.mjs'
-const faces=new Map()
+const faces=new Map(Object.keys(regular).map(name=>[name+'@hasRegular',true] as [string,any]))
 export async function modelScene(model:any,ratio:number){
   await font('Montserrat')
   return scene(Skia,faces,model,Math.round(480*Math.min(1,ratio)),Math.round(480/Math.max(1,ratio)))
@@ -22,20 +23,32 @@ export async function modelScene(model:any,ratio:number){
 const cache=new Directory(Paths.cache,'motion-graphics')
 cache.create({idempotent:true})
 const prepared=new Map<string,string>()
-export async function font(name:string){
-  const module=(fonts as any)[name]
-  if(module&&!faces.has(name)){
+const loadingFonts=new Map<string,Promise<void>>()
+export async function font(name:string,light=false){
+  const module=((light?regular:fonts) as any)[name]
+  const key=light?name+'@400':name
+  if(!module||faces.has(key))return
+  if(!loadingFonts.has(key))loadingFonts.set(key,(async()=>{
     const asset=await Asset.fromModule(module).downloadAsync()
     const bytes=await new File(asset.localUri!).bytes()
-    const face=Skia.Typeface.MakeFreeTypeFaceFromData(Skia.Data.fromBytes(bytes))
-    if(face)faces.set(name,face)
-  }
+    const data=Skia.Data.fromBytes(bytes)
+    try{
+      const face=Skia.Typeface.MakeFreeTypeFaceFromData(data)
+      if(face)faces.set(key,face)
+    }finally{data.dispose()}
+  })().finally(()=>loadingFonts.delete(key)))
+  return loadingFonts.get(key)
 }
 export async function loadStyle(c:any){
   await font('Montserrat')
   await font(c.style?.font)
   await font(c.style?.detailFont)
   await font(c.style?.sub?.font)
+  if(!c.style?.element){
+    for(const st of [c.style,c.style?.sub].filter(Boolean)){
+      if((st.weight??(st.bold===false?400:800))<600)await font(st.font||c.style.font||'Montserrat',true)
+    }
+  }
   return faces
 }
 export async function thumbnail(item:any){
@@ -45,7 +58,7 @@ export async function thumbnail(item:any){
   return f.uri
 }
 const jobs=new Map<string,Promise<void>>()
-export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void){
+export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void,media:any[]=s.media){
   const {width,height}=plan
   const byId=new Map(clips.map(c=>[c.id,c]))
   for(const part of plan.audio){
@@ -67,7 +80,7 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
     const label='Calque '+(index+1)+' sur '+plan.visual.length
     report?.(label)
     if(preview&&engine.proxy&&item.file&&!item.imageFile){
-      const m=s.media.find((a:any)=>a.file===item.file)
+      const m=media.find((a:any)=>a.file===item.file)
       if(m&&Math.max(m.width,m.height)>1280){
         const name='source-preview-'+plan.fps+'-'+item.file+'.mp4'
         const proxy=new File(cache,name)
@@ -135,7 +148,7 @@ export function titleStill(item:any,clip:any,time:number){
   return new File(cache,name).uri
 }
 
-export async function montage(model:any,media:any[]){
+export async function montage(model:any,media:any[],preview=false){
   const ratio=aspect(s.aspect),width=Math.round(1080*Math.max(1,ratio)),height=Math.round(1080*Math.max(1,1/ratio))
   const layers=layersOf(model,ratio),decos:any[]=[]
   await font('Montserrat')
@@ -146,5 +159,7 @@ export async function montage(model:any,media:any[]){
       decos[i]={id:newId('m'),name:l.name+'.png',gen:true,type:'image',file:file.name,mime:'image/png',width:w,height}
     }
   }
-  insertModel(model,layers,media,decos)
+  const draft=modelDraft(model,layers,media,decos)
+  if(!preview)acceptModel(draft)
+  return draft
 }
