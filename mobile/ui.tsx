@@ -92,7 +92,7 @@ function Sample({item}:any){
   },[item])
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<View style={{height:54}}/>
 }
-export function usePixels(uri:string|undefined,filters:boolean,full=false){
+export function usePixels(uri:string|undefined,filters:boolean,full:boolean|'cover'=false){
   const [source,pixels]=useState<any>(null)
   useEffect(()=>{
     if(!filters)return
@@ -211,17 +211,18 @@ function ModelDemo({item,ratio,back,choose}:any){
     </Pressable>
   </View>
 }
-export function Gallery({title,ratio,choose,children,current,audition}:any){
+export function Gallery({title,ratio,choose,children,current,audition,filterFrame}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const data=library[title]
   const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
-  const uri=motion||filters?scene():''
+  const stillFilters=filters&&Platform.OS==='ios'
+  const uri=stillFilters?filterFrame:motion||filters?scene():''
   const [visible,show]=useState(new Set<string>())
   const track=React.useCallback(({viewableItems}:any)=>show(new Set<string>(viewableItems.map((v:any)=>v.item.id))),[])
-  const source=usePixels(uri,filters)
+  const source=usePixels(uri,filters,stillFilters?'cover':false)
   const scrollControls=Platform.OS==='ios'&&(title==='Sous-titres'||(audition&&(motion||filters)))
   return <View style={{flex:1}}>
     <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
@@ -240,6 +241,8 @@ export function Gallery({title,ratio,choose,children,current,audition}:any){
               <View style={{position:'absolute',top:6,right:6,padding:5,backgroundColor:'#10101cbb',borderRadius:20}}><Icon id="play" size={13} color="#fff"/></View>
               <LinearGradient style={[StyleSheet.absoluteFill,{justifyContent:'flex-end',padding:7}]} colors={['transparent','transparent','#070711da']}>
                 <Text style={{fontSize:11,color:'#fff',fontWeight:'700'}}>{a.slots} médias · {a.dur} s</Text></LinearGradient></>:
+              stillFilters?(visible.has(a.id)&&source?<FilterSample source={source} id={a.id}/>:
+                uri?<Image style={u.full} resizeMode="cover" source={{uri}}/>:<Icon id="filter"/>):
               filters||motion?visible.has(a.id)?<AnimatedSample id={a.id} kind={filters?'pan':undefined} uri={uri}>
                 {filters?<FilterSample source={source} id={a.id}/>:null}
               </AnimatedSample>:<Image style={u.full} source={{uri}}/>:<Sample item={a}/>}

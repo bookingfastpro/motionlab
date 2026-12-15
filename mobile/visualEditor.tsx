@@ -176,7 +176,8 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   const parts=request?.parts||base
   const target=parts[0]
   const media=[...s.media,...added]
-  const frame=useStill(clip,mediaOf(clip),time,420,panel==='Masque'||panel==='Fond vert')
+  const filterPreview=Platform.OS==='ios'&&panel==='Filtres'
+  const frame=useStill(clip,mediaOf(clip),time,420,filterPreview||panel==='Masque'||panel==='Fond vert')
   const source=usePixels(frame,panel==='Fond vert',true)
   const area=useRef({width:1,height:1})
   function update(parts:any[],at=time,play=false,end?:number){
@@ -251,7 +252,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
     patch({trans},Math.max(0,at-(trans?.dur||0)-.25),true,at+.55)
   }
   return <View style={{flex:1,gap:8}}>
-    {gallery?<Gallery title={panel} current={fx?.id} audition
+    {gallery?<Gallery title={panel} filterFrame={filterPreview?frame:undefined} current={fx?.id} audition
       choose={(a:any)=>patch({[field]:a.id?motion?{id:a.id,amount:1,rate:1}:{id:a.id,amount:100}:null},motion?clip.start:time,motion,Math.min(clipEnd(clip),clip.start+3))}>
       <View style={kit.row}>
         <Tap id="reset" access="Aucun effet" run={()=>patch({[field]:null})}/>

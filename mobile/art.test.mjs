@@ -351,3 +351,14 @@ test('Modifier la résolution annule les images en cours, valider reprend la sé
     assert.deepEqual(writes,confirm?[0,1,2,3,4]:[0])
   }
 })
+
+test('Filtres iOS · une capture centrée remplit la carte en portrait et en paysage',()=>{
+  assert.equal(samplePixels(K,null,'cover'),null)
+  for(const [w,h] of [[240,80],[80,240]]){
+    const data=samplePixels(K,render(K,faces,w,h,g=>{
+      g.fillStyle='#ff0000';g.fillRect(0,0,w,h)
+      g.fillStyle='#00ff00';g.fillRect((w-80)/2,(h-80)/2,80,80)
+    }),'cover')
+    for(const x of [0,.5,1])for(const y of [0,.5,1])assert.equal(pickColor(data,x,y),'#00ff00')
+  }
+})
