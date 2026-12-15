@@ -1,15 +1,48 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
+import {Animated,View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
 import Svg,{Rect} from 'react-native-svg'
 import {setKeyed,propsAt} from '../src/effects.js'
+import {mediaOf,isActive} from '../src/state.js'
+import {modelPose} from '../src/modelpreview.js'
+import {useStill} from './still'
+import {exportStep} from './controls.mjs'
+import {titleStill} from './graphics'
 import {s,engine} from './projects'
 import {gold,Button} from './timeline'
 import {Icon} from './ui'
 import {exportSettings,aspect} from './model.mjs'
 
-export function Manipulate({clip,width,height,commit,pause}:any){
+// Pendant le geste, déplacer un arrêt sur image du rush. Un seul recalcul
+// du montage à la fin, même sur une vidéo 4K ou une piste avec des clés.
+const StillLayer=React.memo(function StillLayer({clip,time,width,height,pose,textures}:any){
+  const media:any=mediaOf(clip)
+  const texture=textures?.get(clip.id)
+  const still=useStill(clip,media,time,pose?1080:640)
+  const uri=texture?titleStill(texture,clip,time):still
+  if(!uri)return null
+  const p=modelPose(clip,time,width,height,texture?width:media.width||width,texture?height:media.height||height,true)
+  if(!p.length)return null
+  const base=propsAt(clip,time)
+  const k=pose?pose.scale/base.scale:1
+  const x=p[1]+(pose?(pose.x-base.x)*width:0),y=p[2]+(pose?(pose.y-base.y)*height:0)
+  return <View style={{position:'absolute',left:x-p[8]/2,top:y-p[9]/2,width:p[8],height:p[9],opacity:p[0],
+    overflow:'hidden',borderRadius:p[10],transform:[{rotate:p[3]+'rad'},{scaleX:p[4]*k},{scaleY:p[5]*k}]}}>
+    <Image source={{uri}} resizeMode="stretch" fadeDuration={0} style={{position:'absolute',width:p[13],height:p[14],left:p[11]-p[6],top:p[12]-p[7]}}/>
+    {pose&&<View style={[StyleSheet.absoluteFill,{borderWidth:1.5/k,borderColor:gold}]}/>}
+  </View>
+})
+
+export function Manipulate({clip,width,height,commit,pause,textures,playing}:any){
   const [pose,set]=useState<any>(null)
   const gesture=useRef<any>(null)
+  const current=useRef<any>(null)
+  const layers=React.useMemo(()=>{
+    if(playing)return []
+    const order=s.tracks.map((t:any)=>t.id)
+    return s.clips.filter((x:any)=>!x.audioOnly&&isActive(x,s.time)&&
+      (textures.has(x.id)||['image','video'].includes((mediaOf(x) as any)?.type)))
+      .sort((a:any,b:any)=>order.indexOf(b.track)-order.indexOf(a.track))
+  },[playing,clip,textures,s.time])
   function sample(e:any){
     const [a,b]=e.nativeEvent.touches
     if(!a)return
@@ -17,24 +50,29 @@ export function Manipulate({clip,width,height,commit,pause}:any){
     const y=b?(a.pageY+b.pageY)/2:a.pageY
     const dist=b?Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY):0
     if(!gesture.current||!!gesture.current.dist!==!!dist){
-      pause()
-      gesture.current={x,y,dist,base:pose||propsAt(clip,s.time)}
+      if(!gesture.current)pause()
+      gesture.current={x,y,dist,base:current.current||propsAt(clip,s.time)}
       return
     }
     const start=gesture.current
     const scale=Math.max(.05,Math.min(8,start.base.scale*(dist?dist/Math.max(1,start.dist):1)))
     const snap=(v:number)=>Math.abs(v)<.012?0:v
-    set({x:snap(start.base.x+(x-start.x)/width),y:snap(start.base.y+(y-start.y)/height),scale:Math.abs(scale-1)<.025?1:scale})
+    current.current={x:snap(start.base.x+(x-start.x)/width),y:snap(start.base.y+(y-start.y)/height),scale:Math.abs(scale-1)<.025?1:scale}
+    set(current.current)
   }
   function finish(ok:boolean){
+    const pose=current.current
+    current.current=null
     if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])setKeyed(clip,key,pose[key],s.time)},true)
     gesture.current=null
     set(null)
   }
   return <View style={{position:'absolute',width,height,overflow:'hidden'}} onStartShouldSetResponder={()=>true}
     onResponderGrant={sample} onResponderMove={sample} onResponderRelease={()=>finish(true)} onResponderTerminate={()=>finish(false)}>
-    {pose&&<View pointerEvents="none" style={{position:'absolute',left:width*(.5+pose.x-pose.scale/2),top:height*(.5+pose.y-pose.scale/2),width:width*pose.scale,height:height*pose.scale,borderWidth:2,borderColor:gold}}>
-      <Text style={{color:gold,backgroundColor:'#15151dcc',alignSelf:'center'}}>{Math.round(pose.scale*100)} %</Text>
+    {!playing&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:s.background,opacity:pose?1:0}]}>
+      {layers.map((layer:any)=><StillLayer key={layer.id} clip={layer} time={s.time} width={width} height={height}
+        textures={textures} pose={layer===clip?pose||propsAt(clip,s.time):null}/>)}
+      {pose&&<Text style={{position:'absolute',top:8,color:gold,padding:5,borderRadius:6,backgroundColor:'#15151dcc',alignSelf:'center',fontVariant:['tabular-nums']}}>{Math.round(pose.scale*100)} %</Text>}
     </View>}
   </View>
 }
@@ -115,26 +153,45 @@ const styles=StyleSheet.create({
   label:{fontSize:15,fontWeight:'700',color:'#f8f8fe'},hint:{color:'#b2b2c4',fontSize:13}
 })
 
+const Outline=Animated.createAnimatedComponent(Rect)
 export function Exporting({cover,done,close,share,cancel,encoding}:any){
-  const [progress,set]=useState(0)
+  const [progress]=useState(()=>new Animated.Value(0))
+  const current=useRef(0)
+  const [percent,set]=useState(0)
   useEffect(()=>{
-    if(!encoding||done||Platform.OS!=='ios')return
-    const interval=setInterval(()=>set(engine.progress()),150)
-    return ()=>clearInterval(interval)
-  },[done,encoding])
+    if(!done&&(!encoding||Platform.OS!=='ios'))return
+    let frame=0,last=performance.now(),poll=-Infinity,target=current.current
+    const step=()=>{
+      const now=performance.now()
+      if(!done&&now-poll>=95){
+        target=Math.max(target,engine.progress()||0)
+        poll=now
+      }
+      const next=exportStep(current.current,target,done,now-last)
+      last=now
+      if(next!==current.current){
+        current.current=next
+        progress.setValue(next)
+        set(Math.floor(next*100))
+      }
+      if(next<1)frame=requestAnimationFrame(step)
+    }
+    step()
+    return ()=>cancelAnimationFrame(frame)
+  },[done,encoding,progress])
   const ratio=aspect(s.aspect),w=Math.min(278,244*ratio),h=w/ratio
-  const p=done?1:progress
   const length=2*(w+h)-8*18+2*Math.PI*18
+  const offset=React.useMemo(()=>progress.interpolate({inputRange:[0,1],outputRange:[length,0]}),[progress,length])
   return <View style={[StyleSheet.absoluteFill,{alignItems:'center',justifyContent:'center',backgroundColor:'#111118',gap:23}]}>
     <Text style={{color:'#fafafa',fontWeight:'800',fontSize:24}}>{done?'Vidéo exportée !':'Création de la vidéo'}</Text>
     <View style={{width:w,height:h,alignItems:'center',justifyContent:'center',borderRadius:18,backgroundColor:'#22222e'}}>
       {cover&&<Image resizeMode="contain" style={[StyleSheet.absoluteFill,{borderRadius:18}]} source={{uri:cover}}/>}
       <Svg width={w+8} height={h+8} style={{position:'absolute',top:-4,left:-4}}>
-        <Rect x={4} y={4} width={w} height={h} rx={18} stroke={done?'#69e7af':gold} strokeWidth={4} fill="none" strokeDasharray={[length,length]} strokeDashoffset={length*(1-p)}/>
+        <Outline x={4} y={4} width={w} height={h} rx={18} stroke={percent===100?'#69e7af':gold} strokeWidth={4} fill="none" strokeDasharray={[length,length]} strokeLinecap="round" strokeDashoffset={offset}/>
       </Svg>
-      {done&&<View style={{borderRadius:28,padding:12,backgroundColor:'#69e7af'}}><Icon id="check" color="#15151d" size={30}/></View>}
+      {percent===100&&<View style={{borderRadius:28,padding:12,backgroundColor:'#69e7af'}}><Icon id="check" color="#15151d" size={30}/></View>}
     </View>
-    <Text style={{color:gold,fontSize:19,fontWeight:'700'}}>{p?Math.floor(p*100)+' %':'Préparation des calques…'}</Text>
+    <Text style={{color:gold,fontSize:19,fontWeight:'700',fontVariant:['tabular-nums']}}>{percent||encoding||done?percent+' %':'Préparation des calques…'}</Text>
     {done?<><Button primary label="Enregistrer ou partager" run={share}/><Button label="Retour au montage" run={close}/></>:Platform.OS==='ios'&&<Pressable onPress={cancel}><Text style={{color:'white',padding:12}}>Annuler</Text></Pressable>}
   </View>
 }

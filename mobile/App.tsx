@@ -8,6 +8,8 @@ import {File,Paths} from 'expo-file-system'
 import {shareAsync} from 'expo-sharing'
 import {captions,speechRanges} from './speech'
 import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPermissionsAsync} from 'expo-audio'
+import {visualAt} from './controls.mjs'
+import {Intro} from './intro'
 import {Adjust} from './adjust'
 import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
@@ -30,24 +32,36 @@ const ios=Platform.OS==='ios'
 const transitions=transitionOptions(Platform.OS)
 const fail=(e:any)=>Alert.alert('MotionLab',e?.message||String(e))
 export default function App(){
-  return <SafeAreaProvider><StatusBar barStyle="light-content"/><SafeAreaView style={css.screen}><Studio/></SafeAreaView></SafeAreaProvider>
+  return <SafeAreaProvider><StatusBar barStyle="light-content"/><SafeAreaView style={css.screen}><Studio/></SafeAreaView><Intro/></SafeAreaProvider>
 }
-function Sheet({children}:any){
-  const [offset]=useState(()=>new Animated.Value(1))
-  const {height}=useWindowDimensions()
-  const translateY=useMemo(()=>Animated.multiply(offset,height*.6),[offset,height])
+function Sheet({children,progress,height,open}:any){
+  const last=useRef<React.ReactNode>(null)
+  const [leaving,leave]=useState(false)
+  const [reduced,setReduced]=useState(false)
+  const translateY=useMemo(()=>progress.interpolate({inputRange:[0,1],outputRange:[height+12,0]}),[height,progress])
   useEffect(()=>{
-    let live=true
-    const reveal=(reduce:boolean)=>{
-      if(!live)return
-      if(reduce)offset.setValue(0)
-      else Animated.timing(offset,{toValue:0,duration:320,easing:Easing.bezier(.32,.72,0,1),useNativeDriver:true}).start()
-    }
-    AccessibilityInfo.isReduceMotionEnabled().then(reveal,()=>reveal(false))
-    return ()=>{live=false;offset.stopAnimation()}
-  },[offset])
-  return <Animated.View style={[css.sheet,{transform:[{translateY}]}]}>
-    <KeyboardAvoidingView behavior={ios?'padding':undefined} style={{flex:1}}>{children}</KeyboardAvoidingView>
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduced,()=>{})
+    const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced)
+    return ()=>sub.remove()
+  },[])
+  React.useLayoutEffect(()=>{if(open)last.current=children},[open,children])
+  React.useLayoutEffect(()=>{
+    if(!open&&!last.current)return
+    if(open)leave(true)
+    const motion=Animated.timing(progress,{
+      toValue:open?1:0,duration:reduced?0:open?350:270,
+      easing:open?Easing.bezier(.22,.8,.24,1):Easing.bezier(.38,0,.25,1),
+      isInteraction:false,useNativeDriver:true
+    })
+    motion.start(({finished})=>{
+      if(finished&&!open){last.current=null;leave(false)}
+    })
+    return ()=>motion.stop()
+  },[open,reduced,progress])
+  if(!open&&!leaving)return null
+  return <Animated.View pointerEvents={open?'auto':'none'} accessibilityElementsHidden={!open}
+    style={[css.sheet,{height,transform:[{translateY}]}]}>
+    <KeyboardAvoidingView behavior={ios?'padding':undefined} style={{flex:1}}>{open?children:last.current}</KeyboardAvoidingView>
   </Animated.View>
 }
 function Studio(){
@@ -59,6 +73,9 @@ function Studio(){
   const [list,setList]=useState<any[]>([])
   const [format,setFormat]=useState('9:16')
   const [busy,setBusy]=useState('')
+  const [progress]=useState(()=>new Animated.Value(0))
+  const [body,measureBody]=useState(useWindowDimensions().height)
+  const [tray,measureTray]=useState(0)
   const [panel,changePanel]=useState('')
   const [sample,preview]=useState('')
   function panelTo(name:string){preview('');changePanel(name)}
@@ -124,7 +141,7 @@ function Studio(){
   }
   function show(name:string,text=''){
     const target=edit.selectedClip() as any
-    const reveal=target&&['Ajuster','Qualité','Échelle'].includes(name)&&!edit.isActive(target,s.time)
+    const reveal=target&&['Couleur','Ajuster','Qualité','Échelle'].includes(name)&&!edit.isActive(target,s.time)
     transport(reveal?target.start:s.time)
     setDraft(text)
     panelTo(name)
@@ -149,7 +166,7 @@ function Studio(){
     async function prepare(){
       const data=buildPlan(s,Platform.OS)
       const raw=await materialize(data,s.clips,()=>live,ios)
-      if(live)setPlan({raw,fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
+      if(live)setPlan({raw,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
     }
     prepare().catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)wait(false)})
     return ()=>{live=false}
@@ -276,10 +293,18 @@ function Studio(){
       s.selectedId=target.id
     },true)
   }
-  const activeVisual=c&&['video','image'].includes(kind)?c:s.clips.find((x:any)=>edit.isActive(x,s.time)&&['video','image'].includes(edit.clipType(x)))
+  const activeVisual=useMemo(()=>visualAt(s,c),[c,revision,panel,playing,playing?0:time])
   const visualMedia=activeVisual?edit.mediaOf(activeVisual):null
   const ratio=aspect(s.aspect)
   const w=Math.min(area.width,area.height*ratio)
+  const sheetHeight=project&&tray?Math.min(body*.6,Math.max(180,tray+area.height-70)):body*.6
+  const lift=project?Math.max(0,sheetHeight-tray):0
+  const anim=useMemo(()=>{
+    const to=(a:number,b:number)=>progress.interpolate({inputRange:[0,1],outputRange:[a,b]})
+    const factor=w>0?Math.min(1,Math.max(1,area.height-lift)*ratio/w):1
+    return {travel:to(0,-lift),center:to(0,-lift/2),scale:to(1,factor),
+      shrink:to(1,Math.max(.01,1-lift/Math.max(1,area.height))),opacity:to(1,0)}
+  },[progress,lift,area.height,w,ratio])
   const warnings=[...(plan?.warnings||[]),error].filter(Boolean).join(' · ')
   function trim(left:boolean){
     const before={...c}
@@ -314,11 +339,12 @@ function Studio(){
       Object.assign(c,next)
     },true)
   }
-  const adjusting=!!c&&['Ajuster','Qualité','Voix et bruit','Échelle','Vitesse'].includes(panel)
+  const frames=c?.linkId?s.clips.filter((x:any)=>x.linkId===c.linkId&&x.frame?.bw>0):[]
+  const adjusting=!!c&&['Couleur','Ajuster','Qualité','Voix et bruit','Échelle','Vitesse'].includes(panel)
   const canCut=c&&time>c.start+.05&&time<edit.clipEnd(c)-.05
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
-  return <>
+  return <View style={{flex:1,gap:9}} onLayout={e=>measureBody(e.nativeEvent.layout.height)}>
     {!project?<Home list={list} format={format} setFormat={setFormat} start={start} load={resume} menu={manage} resume={last?()=>resume(last):null} archive={()=>run('Ouverture',importProject)}/>:<>
       <View style={css.row}>
         <Tap id="logo" access="Projets" run={()=>run('Enregistrement',async()=>{await save(project);setProject(null)})}/>
@@ -329,13 +355,17 @@ function Studio(){
         <Tap id="redo" access="Rétablir" disabled={!edit.canRedo()} run={()=>commit(edit.redo)}/>
         <Tap primary id="export" access="Exporter" run={()=>show('Exporter')}/>
       </View>
-      <View style={css.stage} onLayout={e=>size(e.nativeEvent.layout)}>
-        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={sample||plan.raw} command={command}
+      <View style={[css.stage,{backgroundColor:'transparent'}]} onLayout={e=>size(e.nativeEvent.layout)}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,css.stage,{transform:[{translateY:anim.center},{scaleY:anim.shrink}]}]}/>
+        <Animated.View style={{alignItems:'center',justifyContent:'center',transform:[{translateY:anim.center},{scale:anim.scale}]}}>
+        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:plan?.raw&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={adjusting&&sample||plan.raw} command={command}
           onTick={({nativeEvent:e}:any)=>{if(!s.playing)return;if(e.ended)transport(Math.max(0,len-.001));else if(Number.isFinite(e.time)){s.time=e.time;tick(e.time)}}}
           onFailure={({nativeEvent:e}:any)=>{transport();setError(e.message)}}/>:
           <Button primary label="＋  Médias" run={()=>run('Import des médias',()=>pick())}/>}
-        {plan?.raw&&!adjusting&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
+        {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
+        </Animated.View>
       </View>
+      <Animated.View style={{transform:[{translateY:anim.travel}]}}>
       {!!warnings&&<Text numberOfLines={2} style={{color:gold,fontSize:12}} onPress={()=>Alert.alert('Aperçu limité',warnings)}>Aperçu limité · {warnings}</Text>}
       <View style={[css.row,{justifyContent:'space-between'}]}>
         <View style={[css.row,{flex:1,gap:3}]}>
@@ -355,11 +385,13 @@ function Studio(){
           </View>
         </View>
       </View>
-      {!panel&&<><Timeline commit={commit} join={join} sound={sound} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
+      </Animated.View>
+      <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
+      <Timeline commit={commit} join={join} sound={sound} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
       <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
-          {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
+          {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{frames.length>0&&<Tap id="palette" label="Bordures" run={()=>show('Bordures')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>show('Modifier le texte',c.text)}/>}
             {['image','video'].includes(kind)&&<><Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
             {kind==='text'&&<Tap id="type" label="Style" run={()=>show('Style')}/>}
@@ -392,9 +424,10 @@ function Studio(){
           </>}
           {!s.soundSel&&<Tap id="trash" label="Supprimer" run={()=>commit(edit.deleteSelected)}/>}
         </>}
-      </ScrollView></View></>}
+      </ScrollView></View></Animated.View>
     </>}
-    {!!panel&&<Sheet>
+    <Sheet progress={progress} height={sheetHeight} open={!!panel}>
+      {!!panel&&
         <View style={{flex:1,gap:10}}>
           <View style={{alignSelf:'center',height:4,width:38,borderRadius:4,backgroundColor:'#494953'}}/>
           <View style={css.row}>
@@ -409,7 +442,7 @@ function Studio(){
           panel==='Son'||panel==='Audio'?<SoundBrowser audio={panel==='Audio'} add={choose} files={importSound} voice={ios?()=>run('Micro',voice):undefined}/>:
           panel==='Polices'?<FontBrowser clip={c} onPick={(font:string)=>commit(()=>{c.style={...c.style,font}},true)}/>:
           adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={preview}/>:
-          library[panel]?<Gallery ratio={ratio} key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
+          library[panel]?<Gallery clip={activeVisual} time={time} ratio={ratio} key={panel} title={panel} choose={choose} media={visualMedia} current={panel==='Filtres'?activeVisual?.filter?.id:activeVisual?.motion?.id}>
             {panel==='Texte'&&<Button label="＋ Ajouter du texte" primary run={()=>show('Modifier le texte')}/>}
             {panel==='Sous-titres'&&<>
               {ios&&<View style={css.row}><Button label="Automatique" active={auto} run={()=>automatic(true)}/><Button label="SRT / WebVTT" active={!auto} run={()=>automatic(false)}/></View>}
@@ -425,6 +458,16 @@ function Studio(){
             {panel==='Modifier le texte'&&<Button primary label="Valider" disabled={!draft.trim()} run={()=>kind==='text'?commit(()=>edit.setClipText(c,draft),true):commit(()=>edit.addText(draft,{size:70,color:'#ffffff',bold:true}))}/>}
             {panel==='Format'&&choices(formats,v=>commit(()=>{s.aspect=v},true),s.aspect)}
             {panel==='Réglages'&&<><Button label="Format du projet" run={()=>show('Format')}/><Button label="Piste vidéo ＋" run={()=>commit(()=>edit.addTrack('video'))}/><Button label="Piste audio ＋" run={()=>commit(()=>edit.addTrack('audio'))}/></>}
+            {panel==='Bordures'&&<>
+              <Text style={[css.name,{width:'100%'}]}>Couleur des séparations du modèle</Text>
+              {Object.entries({Blanc:'#ffffff',Noir:'#000000',Crème:'#fff5da',Or:'#ffda52',Rose:'#ff668a',Menthe:'#72e3c1',Bleu:'#427dff'}).map(([name,bc])=>
+                <Pressable key={bc} accessibilityRole="button" accessibilityLabel={name} onPress={()=>commit(()=>{
+                  for(const layer of frames)layer.frame={...layer.frame,bc}
+                },true)} style={{alignItems:'center',gap:7,minWidth:56}}>
+                  <View style={{width:45,height:45,borderRadius:24,borderColor:'#ffffff44',borderWidth:1,backgroundColor:bc}}/>
+                  <Text style={css.muted}>{name}</Text>
+                </Pressable>)}
+            </>}
             {panel==='Style'&&<>
               <Button label="Polices" run={()=>show('Polices')}/>
               {['#ffffff','#ffda52','#ff496e','#75eaca','#000000'].map(color=><Pressable accessibilityLabel={color} key={color} style={{width:44,height:44,borderRadius:22,backgroundColor:color}} onPress={()=>commit(()=>{c.style={...c.style,color}},true)}/>)}
@@ -435,9 +478,6 @@ function Studio(){
               commit(()=>{c.animIn={type:['none','fade','zoomIn','zoomOut','pop','slideLeft','slideRight','slideUp','slideDown','spin'][i],dur:.55}},true)
               transport(c.start,true)
             })}
-            {panel==='Couleur'&&choices(['Original','Lumière','Contraste','Vif','Noir et blanc','Mat','Doux'],(_,i)=>commit(()=>{
-              c.color=[{},{brightness:15},{contrast:22},{saturation:32,contrast:10},{saturation:-100,contrast:18},{contrast:-14,saturation:-25},{brightness:8,contrast:-12}][i]
-            },true))}
             {panel==='Dérush'&&<>
               <Text style={css.muted}>Détection locale de la parole avec Silero. Vérifie le résumé avant de retirer les silences.</Text>
               {(['Souple','Auto','Dynamique'] as const).map(mode=><Button label={mode} key={mode} run={()=>run('Analyse de la voix',async()=>{
@@ -467,11 +507,11 @@ function Studio(){
               {!!warnings&&<Text style={css.muted}>Pour conserver ces effets, exporte ce projet depuis l’éditeur actuel. {warnings}</Text>}
             </>}
           </ScrollView>}
-        </View>
-    </Sheet>}
+        </View>}
+    </Sheet>
     {recording&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#111119ed',gap:20}]}><Icon id="mic" size={40} color="#ff617a"/><Text style={css.h}>Enregistrement en cours</Text><Button label="Arrêter et ajouter" primary run={()=>run('Ajout de la voix',voice)}/></View>}
     {busy==='Export natif en cours…'||output?<Exporting encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>resultTo('')} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button label="Annuler" run={cancelPick}/>}</View>}
-  </>
+  </View>
 }
 const css=StyleSheet.create({
   screen:{flex:1,backgroundColor:'#131319',paddingHorizontal:9,gap:9},
@@ -484,5 +524,5 @@ const css=StyleSheet.create({
   h:{color:'white',fontSize:21,fontWeight:'700'},name:{color:'white',fontWeight:'700',fontSize:15},muted:{color:'#aaaabd',fontSize:13},
   card:{padding:14,gap:12,borderRadius:22,backgroundColor:'#1d1d28'},
   input:{backgroundColor:'#111117',borderRadius:14,fontSize:17,color:'white',padding:14},
-  sheet:{height:'60%',marginHorizontal:-9,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
+  sheet:{position:'absolute',bottom:0,left:-9,right:-9,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
 })

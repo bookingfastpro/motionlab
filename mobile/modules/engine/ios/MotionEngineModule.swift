@@ -119,6 +119,21 @@ public final class MotionEngineModule: Module {
             complete = true
             return file.absoluteString
         }.runOnQueue(DispatchQueue(label:"motion.native.pcm",qos:.utility))
+        // Une seule image à la position source. Indépendant du décodeur de lecture.
+        AsyncFunction("still") { (uri:String, seconds:Double, side:Int) throws -> String in
+            guard let url = URL(string:uri), url.isFileURL, seconds.isFinite else { throw invalid }
+            let asset = AVURLAsset(url:url)
+            let generator = AVAssetImageGenerator(asset:asset)
+            let limit = CGFloat(min(1280,max(128,side)))
+            generator.maximumSize = CGSize(width:limit,height:limit)
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = CMTime(value:1,timescale:30)
+            generator.requestedTimeToleranceAfter = .zero
+            let time = CMTime(seconds:max(0,seconds),preferredTimescale:60000)
+            guard let image = try? generator.copyCGImage(at:time,actualTime:nil),
+                  let data = UIImage(cgImage:image).jpegData(compressionQuality:0.88) else { throw invalid }
+            return "data:image/jpeg;base64,"+data.base64EncodedString()
+        }.runOnQueue(DispatchQueue(label:"motion.native.still",qos:.userInitiated))
         AsyncFunction("probe") { (uri:String) throws -> [String:Any] in
             guard let url = URL(string:uri), url.isFileURL else { throw invalid }
             let asset = AVURLAsset(url:url)

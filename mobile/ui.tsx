@@ -11,7 +11,9 @@ import {movements,motionPose} from '../src/movements.js'
 import {Skia,SkiaPictureView} from '@shopify/react-native-skia'
 import {File} from 'expo-file-system'
 import {samplePixels,swatch} from './swatches.mjs'
-import {picture,Chips} from './library'
+import {Chips} from './library'
+import {demoTime} from './controls.mjs'
+import {useStill} from './still'
 import {formats,aspect} from './model.mjs'
 
 const gold='#ffd54a'
@@ -79,7 +81,22 @@ function Sample({item}:any){
   },[item])
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<View style={{height:54}}/>
 }
-function FilterSample({source,id}:any){
+export function usePixels(uri:string|undefined,filters:boolean){
+  const [source,pixels]=useState<any>(null)
+  useEffect(()=>{
+    if(!filters)return
+    let live=true
+    async function prepare(){
+      const bytes=uri?.startsWith('data:')?new Uint8Array(require('buffer').Buffer.from(uri.split(',')[1],'base64')):
+        uri?await new File(uri).bytes():undefined
+      if(live)pixels({pixels:samplePixels(Skia,bytes),results:new Map()})
+    }
+    prepare().catch(()=>{if(live)pixels({pixels:samplePixels(Skia,null),results:new Map()})})
+    return ()=>{live=false}
+  },[uri,filters])
+  return source
+}
+export function FilterSample({source,id,color}:any){
   const [uri,set]=useState('')
   useEffect(()=>{
     if(!source)return
@@ -87,7 +104,7 @@ function FilterSample({source,id}:any){
     const handle=requestAnimationFrame(()=>{
       if(!live)return
       try{
-        if(!source.results.has(id))source.results.set(id,swatch(Skia,source.pixels,id))
+        if(!source.results.has(id))source.results.set(id,swatch(Skia,source.pixels,id,color))
         set(source.results.get(id))
       }catch{set('')}
     })
@@ -96,27 +113,33 @@ function FilterSample({source,id}:any){
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<Icon id="filter"/>
 }
 
-function Movement({id,uri,active}:any){
+function AnimatedSample({id,uri}:any){
   const [progress]=useState(()=>new Animated.Value(0))
   const [side,size]=useState(0)
   useEffect(()=>{
     progress.setValue(0)
-    if(!active)return
     const loop=Animated.loop(Animated.timing(progress,{toValue:1,duration:2600,easing:Easing.linear,useNativeDriver:true}))
     loop.start()
     return ()=>loop.stop()
-  },[active])
-  const poses=React.useMemo(()=>Array.from({length:53},(_,i)=>motionPose({id},i/20,2.6)!),[id])
-  const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/52),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
-  return <View style={StyleSheet.absoluteFill} onLayout={e=>size(e.nativeEvent.layout.width)}>
-    <Animated.Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={[u.full,active?{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}:null]}/>
+  },[])
+  const poses=React.useMemo(()=>Array.from({length:157},(_,i)=>motionPose({id},i/60,2.6)!),[id])
+  const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange:poses.map((_,i)=>i/156),outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
+  return <Animated.View onLayout={e=>size(e.nativeEvent.layout.width)} style={[u.full,{opacity:at('alpha'),transform:[{translateX:at('dx',side)},{translateY:at('dy',side)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}]}>
+    <Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={u.full}/>
+  </Animated.View>
+}
+function Movement({id,uri,active}:any){
+  return <View style={u.full}>
+    {active?<AnimatedSample id={id} uri={uri}/>:<Image resizeMode="contain" source={uri?{uri}:(posters as any).split} style={u.full}/>}
+
     <View style={{position:'absolute',bottom:6,left:6,padding:5,borderRadius:18,backgroundColor:'#10101ccc'}}><Icon id={active?'anim':'play'} color={active?gold:'#fff'} size={12}/></View>
   </View>
 }
 function ModelDemo({item,ratio,back,choose}:any){
   const [box,measure]=useState({width:0,height:0})
   const width=Math.min(box.width,box.height*ratio)
-  const [picture,show]=useState<any>(null)
+  const view=React.useRef<SkiaPictureView>(null)
+  const [fallback,show]=useState<any>(null)
   const [paused,pause]=useState(false)
   const [error,fail]=useState(false)
   const elapsed=React.useRef(0)
@@ -131,10 +154,20 @@ function ModelDemo({item,ratio,back,choose}:any){
       function draw(){
         if(!live)return
         elapsed.current=performance.now()-start
-        const tick=Math.floor(elapsed.current*24/1000)
+        const tick=demoTime(elapsed.current,item.dur)
         if(tick!==last){
           last=tick
-          try{show(scene.frame((tick/24)%item.dur,width))}
+          try{
+            const pic=scene.frame(tick,width)
+            // Comme SkiaPictureView, transmettre directement l'image à la vue
+            // native. Aucun rendu React de la galerie à chaque rafraîchissement.
+            const api=(globalThis as any).SkiaViewApi
+            if(api?.setJsiProperty&&view.current){
+              api.setJsiProperty(view.current.nativeId,'picture',pic)
+              view.current.redraw()
+              pic.dispose()
+            }else show(pic)
+          }
           catch{fail(true);return}
         }
         id=requestAnimationFrame(draw)
@@ -153,34 +186,24 @@ function ModelDemo({item,ratio,back,choose}:any){
       {!error&&<Tap id={paused?'play':'pause'} access={paused?'Lire':'Pause'} run={()=>pause(!paused)}/>}
     </View>
     <View onLayout={e=>measure(e.nativeEvent.layout)} style={{flex:1,alignItems:'center',justifyContent:'center',overflow:'hidden',borderRadius:15,backgroundColor:'#13131b'}}>
-      {error?<Text style={u.sub}>Animation indisponible</Text>:picture?
-        <SkiaPictureView style={{width,height:width/ratio}} picture={picture}/>:<ActivityIndicator color={gold}/>}
+      {error?<Text style={u.sub}>Animation indisponible</Text>:width>0?
+        <SkiaPictureView ref={view} style={{width,height:width/ratio}} picture={fallback||undefined}/>:<ActivityIndicator color={gold}/>}
     </View>
     <Pressable accessibilityRole="button" onPress={()=>choose(item)} style={[u.row,{justifyContent:'center',minHeight:45,backgroundColor:gold,borderRadius:15}]}>
       <Icon id="plus" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Utiliser ce modèle</Text>
     </Pressable>
   </View>
 }
-export function Gallery({title,ratio,choose,children,media,current}:any){
+export function Gallery({title,ratio,choose,children,media,clip,time,current}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
-  const [source,pixels]=useState<any>(null)
   const data=library[title]
   const groups=['Tous',...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
-  const uri=picture(media)
-  useEffect(()=>{
-    if(!filters)return
-    let live=true
-    async function prepare(){
-      const bytes=uri?.startsWith('data:')?new Uint8Array(require('buffer').Buffer.from(uri.split(',')[1],'base64')):
-        uri?await new File(uri).bytes():undefined
-      if(live)pixels({pixels:samplePixels(Skia,bytes),results:new Map()})
-    }
-    prepare().catch(()=>{if(live)pixels({pixels:samplePixels(Skia,null),results:new Map()})})
-    return ()=>{live=false}
-  },[uri])
+  const [position]=useState(time)
+  const uri=useStill(clip,media,position,440,motion||filters)
+  const source=usePixels(uri,filters)
   return <View style={{flex:1}}>
     <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
     {children}

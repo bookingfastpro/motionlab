@@ -22,8 +22,8 @@ export function samplePixels(K,bytes){
     try{return frame.readPixels(0,0,info)}finally{frame.dispose()}
   }finally{image.dispose();paint.dispose();surface.dispose()}
 }
-export function swatch(K,pixels,id){
-  const c={filter:{id,amount:100}},l=mobileLook(c)
+export function swatch(K,pixels,id,color=null){
+  const c={filter:{id,amount:100},color},l=mobileLook(c)
   const data=new Uint8ClampedArray(pixels)
   const b=1+l.brightness/100,k=1+l.contrast/100,s=1+l.saturation/100,t=l.sepia/100
   const angle=l.hue*Math.PI/100,co=Math.cos(angle),si=Math.sin(angle)

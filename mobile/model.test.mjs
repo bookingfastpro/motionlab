@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {state,appendClips,undo,splitSelected,resetHistory,deleteSelected,clipEnd,
   addText,extractAudio,timelineRows,closeFirstTrim} from '../src/state.js'
 import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from './model.mjs'
-import {exportSettings} from './model.mjs'
+import {exportSettings,rgbHex} from './model.mjs'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -152,4 +152,21 @@ test('Les 60 montages produisent des poses finies pour le compositeur iOS',()=>{
     const plan=buildPlan({...state,tracks,clips},'ios')
     assert.equal(plan.visual.length,layers.length,model.name)
   }
+})
+
+test('Diagonale · le blanc abrégé reste blanc en aperçu et en export',()=>{
+  const diagonal=MONTAGES.find(m=>m.id==='diagonal')
+  for(const ratio of [9/16,1,16/9]){
+    const frame=layersOf(diagonal,ratio).find(l=>l.frame?.bw>0).frame
+    state.clips[0].frame=frame
+    for(const side of [720,1080,2160]){
+      const layer=buildPlan(state,'ios',side).visual[0]
+      assert.equal(layer.stroke,'#ffffff')
+      assert.ok(layer.line>0)
+    }
+    assert.equal(frame.bc,'#fff')
+  }
+  assert.equal(rgbHex('#000'),'#000000')
+  assert.equal(rgbHex('#a2c'),'#aa22cc')
+  assert.equal(rgbHex('#fd478a'),'#fd478a')
 })

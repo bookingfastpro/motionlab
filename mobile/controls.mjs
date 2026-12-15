@@ -40,3 +40,38 @@ export function adjustedClip(clip,patch,time){
   return c
 }
 export const rotationAt=(clip,time)=>propsAt(clip,time).rot||0
+
+// Les décors générés (souvent un aplat blanc) ne sont pas des rushs.
+export function visualAt(state,selected){
+  const valid=c=>{
+    if(!c||c.audioOnly||c.text!=null)return false
+    const media=state.media.find(m=>m.id===c.mediaId)
+    return media&&!media.gen&&(media.type==='video'||media.type==='image')
+  }
+  if(valid(selected)&&!selected.linkId)return selected
+  const tracks=new Map(state.tracks.map((t,i)=>[t.id,i]))
+  let best,nearest=Infinity
+  for(const c of state.clips){
+    if(!valid(c))continue
+    const end=c.start+(c.out-c.in)/c.speed
+    const delta=state.time<c.start?c.start-state.time:state.time>=end?state.time-end+.00001:0
+    if(delta<nearest||(delta===nearest&&tracks.get(c.track)<tracks.get(best.track))){
+      best=c;nearest=delta
+    }
+  }
+  return best
+}
+export function sourceTime(clip,time){
+  return Math.max(clip.in,Math.min(clip.out-.001,clip.in+(time-clip.start)*clip.speed))
+}
+export function demoTime(ms,duration){
+  const frame=Math.round(ms*60/1000)
+  return (frame%Math.max(1,Math.round(duration*60)))/60
+}
+
+// L'interface rejoint les mesures de l'encodeur sans dépasser sa progression.
+export function exportStep(current,reported,done,dt){
+  const target=done?1:Math.max(current,Math.min(.99,Number.isFinite(reported)?reported:0))
+  const next=target-(target-current)*Math.exp(-Math.max(0,dt)/(done?45:100))
+  return target-next<.0005?target:next
+}

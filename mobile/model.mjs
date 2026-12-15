@@ -63,6 +63,11 @@ export function validate({data,files},remaining){
     valid([c.start,c.in,c.out,c.speed,c.volume].every(Number.isFinite)&&c.start>=0&&c.in>=0&&c.out>c.in&&c.speed>0&&c.start+(c.out-c.in)/c.speed<=86400)
   }
 }
+// Le compositeur natif attend toujours six chiffres, y compris pour les
+// anciens projets dont les cadres utilisent les raccourcis CSS #fff, #abc…
+export function rgbHex(value){
+  return /^#[a-f0-9]{3}$/i.test(value)?'#'+[...value.slice(1)].map(ch=>ch+ch).join(''):value
+}
 export function aspect(a){ const [x,y]=a.split(':');return x/y }
 export function outputSize(format,short){
   const ratio=aspect(format)
@@ -99,7 +104,7 @@ export function buildPlan(s,platform,short=720,settings=null){
     const item={...part,z:-s.tracks.findIndex(t=>t.id===c.track),group:c.linkId,blurFill:c.bgFill==='blur'}
     if(title){
       item.title=c.style?.upper?c.text.toUpperCase():c.text
-      item.color=c.style?.color||'#ffffff'
+      item.color=rgbHex(c.style?.color||'#ffffff')
       item.size=Math.min(300,Math.max(10,c.style?.size||70))*short/1000
       if(c.style?.avatar)warnings.add('portrait personnalisé')
     }else if(m.type==='image') item.imageFile=m.file
@@ -115,10 +120,10 @@ export function buildPlan(s,platform,short=720,settings=null){
     const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on
     if(c.removeBg||platform!=='ios'&&complex||c.mask&&!Object.hasOwn(MASKS,c.mask)||c.blend&&!Object.hasOwn(BLENDS,c.blend))warnings.add('effets avancés')
     item.blend=c.blend
-    item.stroke=c.frame?.bc||'#ffffff'
+    item.stroke=rgbHex(c.frame?.bc||'#ffffff')
     item.line=(c.frame?.bw||0)*short/1000
     item.shadow=c.frame?.sh||0
-    item.glow=c.frame?.gc||''
+    item.glow=rgbHex(c.frame?.gc||'')
     if(c.filter?.id||c.color||c.chroma?.on||c.quality){
       item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
@@ -158,7 +163,7 @@ export function buildPlan(s,platform,short=720,settings=null){
     visual.push(item)
   }
   if(platform==='android'&&s.background.toLowerCase()!=='#000000')warnings.add('couleur du fond')
-  return {width,height,fps,bitrate:settings?.bitrate,visual,audio,length,background:s.background,warnings:[...warnings]}
+  return {width,height,fps,bitrate:settings?.bitrate,visual,audio,length,background:rgbHex(s.background),warnings:[...warnings]}
 }
 export function parseCaptions(raw){
   const seconds=s=>s.replace(',','.').split(':').reduce((n,x)=>n*60+Number(x),0)

@@ -1,7 +1,10 @@
 import React,{useEffect,useState} from 'react'
 import {View,Text,ScrollView,Pressable,StyleSheet,Platform} from 'react-native'
 import {propsAt} from '../src/effects.js'
-import {Icon} from './ui'
+import {Icon,FilterSample,usePixels} from './ui'
+import {channels,palettes,paletteAt,blendColors} from './look.mjs'
+import {useStill} from './still'
+import {mediaOf} from '../src/state.js'
 import {Button,gold} from './timeline'
 import {ScrubValue} from './preview'
 import {adjustedClip,rotationAt} from './controls.mjs'
@@ -31,8 +34,14 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
   const [patch,set]=useState<any>({})
   const [message,warn]=useState('')
   const [index,select]=useState(0)
+  const colors=panel==='Couleur'
+  const [custom,remember]=useState(clip.color||{})
+  const [mix,blend]=useState(100)
+  const [preset,pick]=useState(-1)
+  const frame=useStill(clip,mediaOf(clip),time,420,colors)
+  const source=usePixels(frame,colors)
   const quality=panel==='Qualité', sound=panel==='Voix et bruit',speed=panel==='Vitesse',scale=panel==='Échelle'
-  const controls=quality?qualityControls:colorControls
+  const controls=quality?qualityControls:colors?channels:colorControls
   const [key,label,icon]=controls[index]
   const field=quality?'quality':'color'
   const c=adjustedClip(clip,patch,time)
@@ -52,6 +61,15 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
     },180)
     return ()=>{live=false;clearTimeout(handle)}
   },[patch,ready])
+  function setProfile(i:number,value:number){
+    pick(i);blend(value)
+    update({color:i<0?{...custom,...blendColors({},custom,value)}:paletteAt(clip.color,i,value)})
+  }
+  function adjust(v:number){
+    const value={...c[field],[key]:v}
+    if(colors){pick(-1);blend(100);remember(value)}
+    update({[field]:value})
+  }
   const option=(id:string,name:string,on:boolean,run:()=>void)=><Option id={id} label={name} active={on} run={run}/>
   return <View style={{flex:1,gap:8}}>
     <ScrollView contentContainerStyle={{gap:14}} showsVerticalScrollIndicator={false}>
@@ -64,12 +82,24 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
           {option('voice','Améliorer la voix',!!c.enhance,()=>update({enhance:!c.enhance}))}
         </View>
       </>:<>
-        <ScrubValue title={label} icon={icon} value={c[field]?.[key]??0} min={quality||index>=4?0:-100} max={100} unit={quality?'%':''}
-          onChange={(v:number)=>update({[field]:{...c[field],[key]:v}})}/>
+        {colors&&<>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:10}}>
+            {palettes.map(([name,color]:any,i:number)=><Pressable key={name} accessibilityRole="button"
+              accessibilityState={{selected:preset===i}} onPress={()=>setProfile(i,100)} style={{alignItems:'center',gap:4}}>
+              <View style={{width:83,height:78,borderRadius:14,overflow:'hidden',borderWidth:2,borderColor:preset===i?gold:'#393947'}}>
+                <FilterSample id={'tone'+i} color={color} source={source}/>
+              </View>
+              <Text style={{fontSize:12,color:preset===i?gold:'#dddde6'}}>{name}</Text>
+            </Pressable>)}
+          </ScrollView>
+          <ScrubValue title={preset<0?'Intensité personnalisée':'Intensité'} icon="blend" min={0} max={100} unit="%" value={mix} onChange={(v:number)=>setProfile(preset,v)}/>
+        </>}
+        <ScrubValue title={label} icon={icon} value={c[field]?.[key]??0} min={quality||['sharpen','grain','vignette','fade','sepia'].includes(key)?0:-100} max={100} unit={quality?'%':''}
+          onChange={adjust}/>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
           {controls.map(([k,name,id],i)=><Option key={k} id={id} label={name} active={index===i} run={()=>select(i)}/>)}
         </ScrollView>
-        {!quality&&<View style={[css.line,{paddingTop:14,borderTopWidth:1,borderColor:'#333340'}]}>
+        {!quality&&!colors&&<View style={[css.line,{paddingTop:14,borderTopWidth:1,borderColor:'#333340'}]}>
           {option('scale','Remplir',c.fit==='cover',()=>update({fit:c.fit==='cover'?'contain':'cover'}))}
           {option('blend','Fond flou',c.bgFill==='blur',()=>update({bgFill:c.bgFill==='blur'?null:'blur'}))}
           {option('mirror','Miroir',!!c.flip,()=>update({flip:!c.flip}))}
@@ -79,7 +109,7 @@ export function Adjust({clip,panel,apply,preview,ready}:any){
       {!!message&&<Text style={{color:gold}}>{message}</Text>}
     </ScrollView>
     <View style={css.line}>
-      <Pressable accessibilityRole="button" onPress={()=>{set({});preview('');warn('')}} style={{flexDirection:'row',gap:7,padding:12}}>
+      <Pressable accessibilityRole="button" onPress={()=>{set({});pick(-1);blend(100);remember(clip.color||{});preview('');warn('')}} style={{flexDirection:'row',gap:7,padding:12}}>
         <Icon id="undo" size={18}/><Text style={{color:'#dddde6'}}>Rétablir</Text>
       </Pressable>
       <View style={{flex:1}}><Button label="Appliquer" primary run={()=>apply(c)}/></View>

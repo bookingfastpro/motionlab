@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {clock,trackLayout,adjustedClip,rotationAt} from './controls.mjs'
-import {mobileLook,cubeGrade} from './look.mjs'
+import {clock,trackLayout,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
+import {mobileLook,cubeGrade,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
 
@@ -49,4 +49,58 @@ test('Les tables colorimétriques gardent le rendu des profils complexes',()=>{
     const grade=cubeGrade(l)
     if(grade)assert.deepEqual(gradeValues(grade),gradeValues(l),id)
   }
+})
+
+test('Effets + · ignorer le fond blanc, la musique et les titres, y compris au raccord',()=>{
+  const state={time:2,tracks:[{id:'V2'},{id:'V1'}],media:[
+    {id:'bg',type:'image',gen:true},{id:'a',type:'video'},{id:'b',type:'video'},{id:'audio',type:'audio'}
+  ],clips:[]}
+  const a={track:'V1',start:0,in:0,out:2,speed:1,mediaId:'a'}
+  const b={track:'V2',start:2,in:4,out:10,speed:2,mediaId:'b'}
+  const bg={...a,out:20,mediaId:'bg'}
+  state.clips=[bg,{...bg,text:'titre'},a,b,{...bg,mediaId:'audio'}]
+  assert.equal(visualAt(state,bg),b)
+  assert.equal(sourceTime(b,2.4),4.8)
+  state.time=1
+  assert.equal(visualAt(state,null),a)
+  assert.equal(visualAt(state,b),b)
+  assert.equal(sourceTime(b,0),4)
+  state.time=7
+  assert.equal(visualAt(state,null),b)
+  assert.ok(sourceTime(b,7)<10)
+})
+test('Les démos tournent à 60 pas par seconde, sans image terminale vide',()=>{
+  for(const duration of [2.5,4,8,10]){
+    const count=Math.round(duration*60)
+    const frames=Array.from({length:count},(_,i)=>demoTime(1000*i/60,duration))
+    assert.equal(new Set(frames).size,count)
+    for(let i=0;i<5;i++){
+      assert.equal(demoTime(i*duration*1000,duration),0)
+      assert.equal(demoTime(i*duration*1000+100,duration),.1)
+    }
+  }
+})
+test('La progression reste douce et monotone, 100 % uniquement après finalisation',()=>{
+  let p=0
+  for(const target of [.1,.1,.4,.3,NaN,.7,.95,1]){
+    const next=exportStep(p,target,false,16)
+    assert.ok(next>=p&&next-p<.16)
+    p=next
+  }
+  for(let i=0;i<120;i++)p=exportStep(p,1,false,16)
+  assert.equal(p,.99)
+  for(let i=0;i<40;i++)p=exportStep(p,1,true,16)
+  assert.equal(p,1)
+})
+test('Couleur · doser un profil sans modifier le grain ou la netteté',()=>{
+  const base={contrast:6,grain:20,sharpen:45}
+  for(let i=0;i<palettes.length;i++){
+    const low=paletteAt(base,i,0),high=paletteAt(base,i,100)
+    assert.equal(low.contrast,6)
+    assert.equal(high.sharpen,45)
+    assert.equal(high.grain,20)
+  }
+  assert.equal(paletteAt(base,4,50).saturation,-50)
+  assert.equal(blendColors({}, {hue:30},20).hue,6)
+  assert.equal(base.saturation,undefined)
 })

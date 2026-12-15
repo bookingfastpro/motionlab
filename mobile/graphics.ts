@@ -109,6 +109,12 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
   return JSON.stringify({...plan,workspace:cache.uri,root:root.uri})
 }
 
+export function titleStill(item:any,clip:any,time:number){
+  const n=Math.min(item.textureCount-1,Math.max(0,Math.floor((time-clip.start)*item.textureRate)))
+  const name=n?item.texture.replace(/\.png$/,'.'+n+'.png'):item.texture
+  return new File(cache,name).uri
+}
+
 export async function montage(model:any,media:any[]){
   const ratio=aspect(s.aspect),width=Math.round(1080*Math.max(1,ratio)),height=Math.round(1080*Math.max(1,1/ratio))
   const layers=layersOf(model,ratio), start=montageStart(),linkId=newId('model')
