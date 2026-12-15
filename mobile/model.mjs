@@ -6,6 +6,7 @@ import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
 import {iosTransitions} from '../src/movieComposition.js'
 import {TRANS} from '../src/transitions.js'
+import {designKeys,designFrames} from '../src/motionCuts.js'
 import {state,checkpoint,newId} from '../src/state.js'
 import {modelPlacement,modelTracks} from './lanes.mjs'
 
@@ -38,7 +39,7 @@ export function assemble(name,media){
 }
 
 export const formats=['9:16','16:9','1:1','4:5','4:3','3:4','21:9']
-export const transitions=iosTransitions
+export const transitions=[...iosTransitions,...designKeys]
 const androidTransitions=['fade','slideLeft','slideRight','slideUp','slideDown','zoom']
 const supported=platform=>platform==='ios'?transitions:androidTransitions
 export function transitionOptions(platform){
@@ -88,7 +89,8 @@ export function exportSettings(format,short,fps,mbps=0){
 export function buildPlan(s,platform,short=720,settings=null){
   const {width,height}=outputSize(s.aspect,short)
   const sources=new Map(s.media.map(m=>[m.id,m]))
-  const fps=settings?.fps??previewRate(s.clips,sources)
+  const interpolated=platform==='ios'&&s.clips.some(c=>c.retime&&c.speed<1&&!c.audioOnly)
+  const fps=settings?.fps??(interpolated?60:previewRate(s.clips,sources))
   const {incoming}=modelCuts(s)
   const visual=[],audio=[],warnings=new Set()
   let length=0,frames=0
@@ -117,10 +119,16 @@ export function buildPlan(s,platform,short=720,settings=null){
       item.overlap=Math.min(c.start-prev.start,duration,c.trans.dur)
     }
     if(item.transition&&!supported(platform).includes(item.transition))warnings.add('transition')
+    if(item.transition&&platform==='ios')item.design=designFrames(item,width,height,fps)
     const look=mobileLook(c)
     for(const k of ['brightness','contrast','saturation','hue','sepia','blur'])item[k]=look[k]
     const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on
-    if(c.removeBg||platform!=='ios'&&complex||c.mask&&!Object.hasOwn(MASKS,c.mask)||c.blend&&!Object.hasOwn(BLENDS,c.blend))warnings.add('effets avancés')
+    if(platform==='ios'&&!title){
+      if(c.detail2x&&item.imageFile)item.detail2x=true
+      if(c.removeBg){item.personMask=true;item.draftQuality=!settings}
+      if(m.type==='video'&&c.speed<1&&['flow','blend'].includes(c.retime))item.retime=c.retime
+    }
+    if(platform!=='ios'&&(complex||c.removeBg||c.retime)||c.mask&&!Object.hasOwn(MASKS,c.mask)||c.blend&&!Object.hasOwn(BLENDS,c.blend))warnings.add('effets avancés')
     item.blend=c.blend
     item.stroke=rgbHex(c.frame?.bc||'#ffffff')
     item.line=(c.frame?.bw||0)*short/1000

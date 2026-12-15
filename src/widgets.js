@@ -1,5 +1,6 @@
 // Petits calques autonomes : le temps du montage pilote toutes les animations.
 // Chaque modèle garde un identifiant stable et ses propres données dans le projet.
+import {motionArt,drawDesign} from './motionArt.js'
 const collections=[
  ['Messages',[
   ['bubble','Conversation','Tu es là ?','Oui, on y va !'],
@@ -94,7 +95,7 @@ export const widgets=collections.flatMap(([cat,rows],family)=>rows.map(([key,nam
     style:{element:id,color:'#'+palette[(family+i*3)%palette.length],font:fonts[family],animSpeed:1,
       detail:detail||'',extra:extra||'',value,showLabel:true}};
 }));
-const byId=new Map(widgets.map(item=>[item.id,item]));
+const byId=new Map([...widgets,...motionArt].map(item=>[item.id,item]));
 export const widgetOf=c=>byId.get(c.style?.element);
 export const widgetIntro=1.48;
 const {sin,cos,PI}=Math,tau=PI*2;
@@ -103,6 +104,7 @@ const ease=t=>1-(1-clamp(t))**3;
 const decimal=hex=>parseInt(hex,16);
 export function drawWidget(g,c,local,W,H){
   const item=widgetOf(c),{key,variant}=item,st=c.style;
+  if(item.design)return drawDesign(g,c,local,W,H,item)
   const T=c.text,D=st.detail,E=st.extra,A=st.color;
   const dark='#121422',dim='#303349',gray='#b3b8ce',white='#ffffff',gold='#ffd362',pink='#ff6386',mint='#5cf3bc';
   const fg=decimal(A.slice(1,3))*.3+decimal(A.slice(3,5))*.59+decimal(A.slice(5))*.11>148?dark:white;

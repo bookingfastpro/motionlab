@@ -198,7 +198,7 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current,aud
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const data=library[title]
-  const groups=['Tous',...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
+  const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
   const [position]=useState(time)
@@ -211,7 +211,7 @@ export function Gallery({title,ratio,choose,children,media,clip,time,current,aud
     {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
-    <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>(x.cat||x.group)===category)}
+    <FlatList key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
         return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(audition||!motion&&!model)choose(a)}}>

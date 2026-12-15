@@ -56,6 +56,8 @@ private final class Movie {
 }
 
 public final class MotionEngineModule: Module {
+    private let analysis=AnalysisJobs()
+    private let processing=DispatchQueue(label:"motion.native.vision",qos:.userInitiated)
     private let exportLock = NSLock()
     private var running: Progress?
     private var exporting: Progress? {
@@ -64,6 +66,40 @@ public final class MotionEngineModule: Module {
     }
     public func definition() -> ModuleDefinition {
         Name("MotionEngine")
+        Function("narrators") { () -> [[String:String]] in
+            AVSpeechSynthesisVoice.speechVoices().map { ["id":$0.identifier,"label":$0.name,"language":$0.language] }
+        }
+        AsyncFunction("narrate") { (text:String,voice:String,rate:Double,promise:Promise) in
+            DispatchQueue.main.async {
+                Narration().start(text,voice,rate) { result in
+                    switch result {
+                    case .success(let url): promise.resolve(url.absoluteString)
+                    case .failure(let error): promise.reject("VOICE",error.localizedDescription)
+                    }
+                }
+            }
+        }
+        Function("analysisProgress") { (id:String) -> Double in
+            self.analysis.get(id)?.fractionCompleted ?? 0
+        }
+        Function("cancelAnalysis") { (id:String) -> Void in self.analysis.get(id)?.cancel() }
+        AsyncFunction("analyze") { (id:String,uri:String,task:String,from:Double,to:Double,photo:Bool,promise:Promise) in
+            let jobs=self.analysis, token=jobs.start(id)
+            self.processing.async {
+                defer { jobs.finish(id) }
+                do { promise.resolve(try analyzeFrames(uri,task,from,to,photo,token)) }
+                catch { promise.reject("VISION",error.localizedDescription) }
+            }
+        }
+        AsyncFunction("retime") { (id:String,uri:String,dir:String,range:[Double],optical:Bool,promise:Promise) in
+            guard range.count==4 else { promise.reject("RETIME","Durée invalide."); return }
+            let jobs=self.analysis, token=jobs.start(id)
+            self.processing.async {
+                defer { jobs.finish(id) }
+                do { promise.resolve(try retimeFrames(uri,dir,range[0],range[1],range[2],Int(range[3]),optical,token)) }
+                catch { promise.reject("RETIME",error.localizedDescription) }
+            }
+        }
         AsyncFunction("proxy") { (uri:String, cacheUri:String, name:String, fps:Int) throws in
             guard let url = URL(string:uri), url.isFileURL, let folder = URL(string:cacheUri), folder.isFileURL,
                   name.hasPrefix("source-preview-"), (name as NSString).lastPathComponent == name,

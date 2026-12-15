@@ -2,6 +2,9 @@ import React,{useEffect,useRef,useState} from 'react'
 import {View,Text,Image,Pressable,Animated,Platform,ScrollView,ActivityIndicator,Alert} from 'react-native'
 import * as Pick from 'expo-image-picker'
 import {File} from 'expo-file-system'
+import {Skia,SkiaPictureView} from '@shopify/react-native-skia'
+import {cutShapes,paintCut,designKeys} from '../src/motionCuts.js'
+import {painter} from './paint.js'
 import {BLENDS,MASKS} from '../src/effects.js'
 import {clipEnd,linkedClips,mediaOf} from '../src/state.js'
 import {blockRows,adjacentBlock} from '../src/cut.js'
@@ -15,13 +18,43 @@ import {ScrubValue} from './preview'
 import {gold} from './timeline'
 import {Actions,Strip,Toggle,Colors,Position,Motions,kit} from './editorKit'
 import {picture} from './library'
+import {AIControls,RetimeControls} from './intelligence'
+import {retimeEdits} from './smart.mjs'
 import {useStill} from './still'
 
 const transitions=transitionOptions(Platform.OS)
-export const visualPanels=['Masque','Fusion','Fond vert','Animer','Transition','Modèle','Position','Filtres','Effets +']
+export const visualPanels=['IA','Ralenti','Masque','Fusion','Fond vert','Animer','Transition','Modèle','Position','Filtres','Effets +']
 const rowWrap={flexDirection:'row' as const,flexWrap:'wrap' as const,gap:6}
 // La vignette illustre la direction du raccord. Le toucher court fait jouer
 // le vrai compositeur sur les deux rushs, à la coupe de la timeline.
+function DesignCut({type,left,right,held}:any){
+  const [pic,set]=useState<any>()
+  const [second,switchSide]=useState(false)
+  useEffect(()=>{
+    let raf=0
+    const start=performance.now()
+    const draw=()=>{
+      const p=held?((performance.now()-start)/1150)%1:.24
+      const recorder=Skia.PictureRecorder()
+      const canvas=recorder.beginRecording(Skia.XYWHRect(0,0,82,51))
+      const brush=painter(Skia,canvas,new Map())
+      try{
+        paintCut(brush,cutShapes(type,p,82,51),82,51)
+        set(recorder.finishRecordingAsPicture())
+        switchSide(p>=.5)
+      }finally{brush.dispose();recorder.dispose()}
+      if(held)raf=requestAnimationFrame(draw)
+    }
+    draw()
+    return ()=>cancelAnimationFrame(raf)
+  },[held,type])
+  useEffect(()=>()=>pic?.dispose(),[pic])
+  const uri=second?right:left
+  return <View style={{width:82,height:51,borderRadius:10,overflow:'hidden',backgroundColor:second?'#41a698':'#6962c4'}}>
+    {!!uri&&<Image source={{uri}} style={{width:82,height:51,position:'absolute'}}/>}
+    <SkiaPictureView style={{width:82,height:51}} picture={pic}/>
+  </View>
+}
 const CutSample=React.memo(function CutSample({type,left,right,icon,held}:any){
   const [p]=useState(()=>new Animated.Value(.48))
   useEffect(()=>{
@@ -64,13 +97,15 @@ function TransitionIcons({clip,change,all,toggle}:any){
   const pair=React.useMemo(()=>adjacentBlock(s,clip),[clip.id])
   const left=pair&&picture(mediaOf(pair.prev)),right=pair&&picture(mediaOf(pair.block))
   const current=clip.trans?.type||'none'
+  const [tab,switchTab]=useState(designKeys.includes(current)?'design':'usual')
   const symbols:Record<string,string>={none:'close',fade:'blend',circle:'mask',spin:'rotate',zoom:'zoom-in',zoomOut:'zoom-out',black:'shade',white:'sun',pixelate:'tpl',blur:'drop',desat:'contrast',bounce:'anim',split:'cut',luma:'sun',wipeDiag:'move',wipe:'earlier',wipeSoft:'drop',barn:'mask',reveal:'earlier'}
   return <>
+    {Platform.OS==='ios'&&<Strip options={[['usual','Classiques','trans'],['design','Motion design','spark']]} value={tab} choose={switchTab}/>}
     {current!=='none'&&<ScrubValue title="Durée" icon="speed" min={100} max={2000} value={Math.round(clip.trans.dur*1000)} unit="ms" onChange={(v:number)=>change({...clip.trans,dur:Math.round(v/50)*.05})}/>}
     <View style={rowWrap}>
-      {transitions.map(({type,label,dur})=><Pressable accessibilityRole="button" accessibilityState={{selected:current===type}} key={type}
+      {transitions.filter(t=>t.type==='none'||designKeys.includes(t.type)===(tab==='design')).map(({type,label,dur})=><Pressable accessibilityRole="button" accessibilityState={{selected:current===type}} key={type}
         delayLongPress={220} onLongPress={()=>hold(type)} onPressOut={()=>hold('')} onPress={()=>change(type==='none'?null:{type,dur})} style={[kit.card,{width:'31%',paddingHorizontal:3,overflow:'hidden',alignItems:'center',borderWidth:1,borderColor:current===type?gold:'#393947'}]}>
-        <CutSample type={type} left={left} right={right} icon={symbols[type]||(type.endsWith('Left')?'earlier':'later')} held={held===type}/>
+        {designKeys.includes(type)?<DesignCut type={type} left={left} right={right} held={held===type}/>:<CutSample type={type} left={left} right={right} icon={symbols[type]||(type.endsWith('Left')?'earlier':'later')} held={held===type}/>}
         <Text style={{fontSize:12,textAlign:'center',color:current===type?gold:'#e4e3ec'}}>{label}</Text>
       </Pressable>)}
     </View>
@@ -154,6 +189,9 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   const [busy,working]=useState(false)
   const [error,warn]=useState('')
   const [pending,wait]=useState(false)
+  const [status,report]=useState('')
+  const [generation,restart]=useState(0)
+  const [dirty,mark]=useState(panel==='Ralenti')
   const [all,toggle]=useState(false)
   const [time]=useState(()=>position>=clip.start&&position<clipEnd(clip)?position:clip.start)
   const parts=request?.parts||base
@@ -195,6 +233,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
     finally{if(live.current)working(false)}
   }
   const edits=React.useMemo(()=>{
+    if(panel==='Ralenti')return retimeEdits(s.clips,clip,target)
     const map=new Map<string,any>(parts.map((p:any)=>[p.id,p]))
     if(transition&&all)for(const {track,clips} of blockRows(s)){
       if(track.kind!=='video')continue
@@ -211,12 +250,12 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   useEffect(()=>{
     if(!request||!ready){wait(false);return}
     let active=true
-    wait(true);warn('')
+    wait(true);warn('');report('')
     const handle=setTimeout(async()=>{
       try{
         const clips=s.clips.map((c:any)=>edits.get(c.id)||c)
         const plan=buildPlan({...s,clips,media},Platform.OS)
-        const raw=await materialize(plan,clips,()=>active,Platform.OS==='ios',undefined,undefined,media)
+        const raw=await materialize(plan,clips,()=>active,Platform.OS==='ios',undefined,label=>{if(active)report(label)},media)
         if(active&&raw)preview(raw,request.at,request.play,request.end??null)
       }catch(e:any){if(active)warn(e.message||'Aperçu indisponible')}
       finally{if(active)wait(false)}
@@ -242,6 +281,9 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
       </View>
       {motion&&fx&&<ScrubValue icon="speed" title="Vitesse" min={25} max={300} unit="%" value={Math.round((fx.rate||1)*100)} onChange={(v:number)=>patch({motion:{...fx,rate:v/100}},clip.start,true,clipEnd(clip))}/>}
     </Gallery>:<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingBottom:16}}>
+      {panel==='IA'&&<AIControls key={generation} clip={target} update={update} lock={working}/>}
+      {panel==='Ralenti'&&<RetimeControls key={generation} clip={target} update={update} pending={pending} status={status} dirty={mark}
+        cancel={()=>{change(null);warn('');preview('',time,false,null)}}/>}
       {model&&<ModelOptions parts={parts} media={media} update={update} replace={replace} browse={browse} busy={busy}/>}
       {panel==='Animer'&&<Motions clip={target} onChange={(c:any,key:string)=>{const [a,b]=previewSpan(c,key);update([c],a,true,b)}}/>}
       {panel==='Position'&&<Position clip={target} time={time} onChange={(c:any)=>update([c])}/>}
@@ -277,7 +319,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
     </ScrollView>}
     {!!error&&<Text style={{color:gold}}>{error}</Text>}
     {pending&&<ActivityIndicator color={gold} style={{position:'absolute',right:4,top:2}}/>}
-    <Actions disabled={busy||!!error||pending} reset={()=>{change(null);warn('');toggle(false);preview('',time,false,null)}}
-      apply={()=>apply(edits,added.filter(m=>parts.some((c:any)=>c.mediaId===m.id)),request?.at??time)}/>
+    {!busy&&<Actions disabled={busy||!!error||pending||dirty} reset={()=>{restart(v=>v+1);mark(panel==='Ralenti');change(null);warn('');toggle(false);preview('',time,false,null)}}
+      apply={()=>apply(edits,added.filter(m=>parts.some((c:any)=>c.mediaId===m.id)),request?.at??time)}/>}
   </View>
 }

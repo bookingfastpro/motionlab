@@ -119,7 +119,7 @@ test('Son séparé une seule fois et texte calé sur la tête',()=>{
 })
 test('Le sélecteur reprend les noms et durées des raccords pris en charge',()=>{
   const ios=transitionOptions('ios')
-  assert.equal(ios.length,25)
+  assert.equal(ios.length,43)
   assert.equal(transitionOptions('android').length,7)
   assert.deepEqual(ios[0],{type:'none',label:'Aucune',dur:0})
   assert.equal(new Set(ios.map(t=>t.label)).size,ios.length)
@@ -382,4 +382,29 @@ test('Dans un petit espace, on peut passer de l’aimant gauche au droit et rogn
   assert.equal(move(.15,7.15,near.snap).snap,third.start)
   assert.equal(dragPlan(b.id,'left',.05,5.05).trim.start,5.05)
   assert.equal(dragPlan(a.id,'right',-.05,4.95).trim.out,4.95)
+})
+
+test('Le plan iOS applique le ralenti uniquement à la vidéo et garde le son original à la bonne vitesse',()=>{
+  const [a,b]=state.clips
+  state.media[0].fps=30
+  Object.assign(a,{speed:.5,retime:'flow',removeBg:true})
+  b.start=10
+  b.trans={type:'md-silk',dur:.75}
+  for(const settings of [null,{fps:30},{fps:120}]){
+    const plan=buildPlan(state,'ios',720,settings)
+    const [clip,after]=plan.visual
+    assert.deepEqual(plan.warnings,[])
+    assert.equal(clip.retime,'flow')
+    assert.equal(clip.personMask,true)
+    assert.equal(clip.draftQuality,!settings)
+    assert.equal(clip.end,10)
+    assert.equal(plan.fps,settings?.fps??60)
+    assert.equal(plan.audio.length,3)
+    const source=plan.audio.find(track=>track.clipId===a.id)
+    assert.equal(source.speed,.5)
+    assert.equal(source.file,'a.mp4')
+    assert.equal(source.retime,undefined)
+    assert.equal(after.design.frames.length,Math.floor(plan.fps*.75))
+    assert.equal(after.personMask,undefined)
+  }
 })

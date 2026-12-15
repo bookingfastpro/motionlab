@@ -3,7 +3,8 @@ import { TEXT_TEMPLATES as TEMPLATES, drawText, DEFAULT_STYLE } from './text.js'
 import { elements } from './elements.js';
 import { editorial } from './editorial.js';
 import { widgets } from './widgets.js';
-const library=[...widgets,...elements,...editorial];
+import {motionArt} from './motionArt.js'
+const library=[...motionArt,...widgets,...elements,...editorial];
 const fold=str=>str.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 const PW = 320, PH = 180;
@@ -103,7 +104,7 @@ export function renderGallery(pack=false,current='Tous') {
     const search=document.getElementById('elementSearch'),group=document.getElementById('elementGroup');
     if(!group.options.length){
       group.add(new Option('Tous ('+library.length+')','Tous'));
-      group.add(new Option('Nouveaux ('+widgets.length+')','Nouveaux'));
+      group.add(new Option('Motion design ('+motionArt.length+')','Nouveaux'));
       for(const cat of CATS)group.add(new Option(cat,cat));
       group.onchange=()=>{search.value='';renderGallery(true,group.value);chips.closest('.drawer').scrollTop=0;};
       search.oninput=()=>{group.value='Tous';renderGallery(true);chips.closest('.drawer').scrollTop=0;};
@@ -119,7 +120,7 @@ export function renderGallery(pack=false,current='Tous') {
   }
 
   const host = document.getElementById(pack?'elementStyles':'textStyles');
-  const cats = current === 'Tous' ? CATS : current==='Nouveaux' ? [...new Set(widgets.map(t=>t.cat))] : [current];
+  const cats = current === 'Tous' ? CATS : current==='Nouveaux' ? [...new Set(motionArt.map(t=>t.cat))] : [current];
   const sections = cats.flatMap(cat => {
     const items = templates.filter(t=>t.cat===cat && (!query || fold([t.cat,t.name,t.text,t.style.detail,t.style.extra].join(' ')).includes(query)));
     if(!items.length)return [];

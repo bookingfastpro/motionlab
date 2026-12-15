@@ -16,6 +16,7 @@ export function elementOptions(item){
   const editorial=!!item.key&&!item.widget&&!item.accent
   let level
   if(item.widget){
+    if(item.design)colors.push(['secondary','Seconde couleur',item.style.secondary])
     const labels=labelsForWidget(item)
     for(const [i,key] of ['text','detail','extra'].entries()){
       if(!i||item.style[key])fields.push([key,labels[i]||['Texte','Détail','Complément'][i]])

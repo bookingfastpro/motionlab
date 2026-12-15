@@ -1,0 +1,170 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {View,Text,Pressable,Image,ScrollView} from 'react-native'
+import {useAudioPlayer} from 'expo-audio'
+import {File} from 'expo-file-system'
+import {clipEnd,mediaOf} from '../src/state.js'
+import {Icon} from './ui'
+import {gold} from './timeline'
+import {Toggle,Strip,kit} from './editorKit'
+import {ScrubValue} from './preview'
+import {engine,root,s,importAsset} from './projects'
+import {picture} from './library'
+import {aspect} from './model.mjs'
+import {analyze} from './analysisJob'
+import {followFace,stabilizePath} from './smart.mjs'
+
+function Run({icon,label,action,active=false}:any){
+  return <Pressable onPress={action} accessibilityRole="button"
+    style={({pressed})=>[kit.row,{minHeight:46,justifyContent:'center',borderRadius:13,backgroundColor:active?'#514328':'#333342',opacity:pressed?.6:1}]}>
+    <Icon id={icon} color={gold} size={19}/><Text style={kit.label}>{label}</Text>
+  </Pressable>
+}
+export function AIControls({clip,update,lock}:any){
+  const media:any=mediaOf(clip)
+  const photo=media.type==='image'
+  const [message,set]=useState('')
+  const [busy,working]=useState(false)
+  const [strength,amount]=useState(Math.round((clip.stab?.strength??.72)*100))
+  const samples=useRef<number[][]|null>(null)
+  const ticket=useRef(0)
+  useEffect(()=>()=>{ticket.current++},[])
+  function cancel(){
+    ticket.current++;working(false);lock(false);set('')
+  }
+  function test(next:any){
+    update([next],clip.start,!photo,clipEnd(next))
+  }
+  async function run(task:string){
+    const id=++ticket.current
+    const active=()=>ticket.current===id
+    const title=task==='face'?'Recherche du visage principal':'Mesure des mouvements'
+    set(title+'…');working(true);lock(true)
+    try{
+      const data=await analyze<number[][]>(key=>engine.analyze(key,new File(root,media.file).uri,task,clip.in,clip.out,photo),
+        active,(p:number)=>set(title+' · '+p+' %'))
+      if(!active())return
+      if(task==='face'){
+        const next=followFace(clip,media,aspect(s.aspect),data)
+        test(next);set(photo?'Recadrage prêt':'Suivi prêt · '+data.filter(a=>a.length===3).length+' détections')
+      }else{
+        samples.current=data
+        test({...clip,stab:stabilizePath(data,strength/100)})
+        set('Stabilisation prête. Tu peux ajuster l’intensité.')
+      }
+    }catch(e:any){if(active())set(e.message||'Analyse indisponible sur cet appareil.')}
+    finally{if(active()){working(false);lock(false)}}
+  }
+  return <>
+    <View style={kit.row}>
+      <Image source={{uri:picture(media)}} style={{width:64,height:52,borderRadius:12}}/>
+      <View style={{flex:1,gap:4}}>
+        <Text style={kit.label} numberOfLines={1}>{media.name}</Text>
+        <Text style={{color:'#bbbacd'}}>Analyse sur cet appareil</Text>
+      </View>
+    </View>
+    {!!message&&<Text accessibilityLiveRegion="polite" style={{color:gold}}>{message}</Text>}
+    {busy?<Run icon="close" label="Annuler l’analyse" action={cancel}/>:<>
+      <View style={kit.card}>
+        <Toggle icon="mask" label="Détourer les personnes" value={clip.removeBg} change={(v:boolean)=>update([{...clip,removeBg:v}],s.time>=clip.start&&s.time<clipEnd(clip)?s.time:clip.start)}/>
+        <Text style={{color:'#c0bfcd'}}>Une vidéo placée en dessous devient le nouveau fond. Le détourage peut ralentir la lecture.</Text>
+      </View>
+      <View style={kit.card}>
+        <Run icon="spark" label={photo?'Centrer sur le visage':'Suivre le visage principal'} action={()=>run('face')}/>
+        <Text style={{color:'#c0bfcd'}}>Remplit le cadre et adapte la position. Tu peux ensuite modifier les images clés.</Text>
+      </View>
+      {photo&&<View style={kit.card}>
+        <Toggle icon="hd" label="Agrandissement ×2" value={clip.detail2x} change={(v:boolean)=>update([{...clip,detail2x:v}])}/>
+        <Text style={{color:'#c0bfcd'}}>Interpolation Lanczos et renforcement des contours pour les photos recadrées. L’original est conservé.</Text>
+      </View>}
+      {!photo&&<View style={kit.card}>
+        <Run icon="move" label="Stabiliser la vidéo" action={()=>run('stabilize')}/>
+        <ScrubValue title="Stabilisation" icon="sliders" unit="%" min={10} max={100} value={strength} onChange={(v:number)=>{
+          amount(v)
+          if(samples.current)update([{...clip,stab:stabilizePath(samples.current,v/100)}],clip.start,true,clipEnd(clip))
+        }}/>
+        {!!clip.stab&&<Run icon="reset" label="Retirer la stabilisation" action={()=>test({...clip,stab:null})}/>}
+      </View>}
+    </>}
+  </>
+}
+
+export function RetimeControls({clip,update,pending,status,cancel,dirty}:any){
+  const [rate,set]=useState(clip.speed<1?Math.round(100*clip.speed):50)
+  const [mode,pick]=useState(clip.retime||'flow')
+  const duration=(clip.out-clip.in)*100/rate
+  function tryRate(){
+    const next={...clip,speed:rate/100,retime:mode==='plain'||rate===100?null:mode}
+    dirty(false);update([next],clip.start,true,clipEnd(next))
+  }
+  return <>
+    <Strip options={[['flow','Flux optique','spark'],['blend','Fondu','blend'],['plain','Simple','speed']]} value={mode}
+      choose={(v:string)=>{cancel();pick(v);dirty(true)}}/>
+    <View style={kit.card}>
+      <ScrubValue icon="speed" title="Vitesse" min={25} max={100} unit="%" value={rate}
+        onChange={(v:number)=>{if(pending)cancel();set(v);dirty(true)}}/>
+      <Text style={kit.label}>Durée après réglage · {duration.toFixed(2)} s</Text>
+      <Text style={{color:'#c0bfcd'}}>{mode==='flow'?'Vision analyse les déplacements et Metal crée les images intermédiaires. Le calcul peut prendre du temps.':mode==='blend'?'Mélange les images voisines. Un dédoublement est possible sur les mouvements rapides.':'Conserve les images de la source, sans interpolation.'}</Text>
+      <Text style={{color:'#c0bfcd'}}>Le son suit la vitesse du clip. Les blocs suivants se décalent sur la même piste.</Text>
+    </View>
+    {pending?<Run icon="close" label={status||'Annuler le calcul'} action={()=>{cancel();dirty(true)}}/>:
+      <Run icon="play" active label="Calculer et prévisualiser" action={tryRate}/>}
+    {pending&&<Text style={{color:'#c0bfcd'}}>Touche la progression pour annuler.</Text>}
+  </>
+}
+
+
+type Voice={id:string,label:string,language:string}
+export function Narrate({clip,add}:any){
+  const [voices]=useState<Voice[]>(()=>engine.narrators().sort((a:Voice,b:Voice)=>
+    Number(b.language.startsWith('fr'))-Number(a.language.startsWith('fr'))||a.language.localeCompare(b.language)))
+  const languages=[...new Set(voices.map(v=>v.language))]
+  const [id,choose]=useState(voices[0]?.id)
+  const [rate,set]=useState(100)
+  const [busy,work]=useState(false)
+  const [error,warn]=useState('')
+  const player=useAudioPlayer(null)
+  const current=voices.find(v=>v.id===id)
+  const text=clip.text.trim()
+  const live=useRef(false)
+  const sample=useRef<{uri:string,key:string}|null>(null)
+  function discard(){
+    try{if(sample.current)new File(sample.current.uri).delete()}catch{}
+    sample.current=null
+  }
+  useEffect(()=>{live.current=true;return ()=>{live.current=false;discard()}},[])
+  if(!current||!text)return <Text style={kit.label}>{text?'Aucune voix disponible sur cet appareil.':'Saisis le texte à lire dans ton titre.'}</Text>
+  async function speak(insert:boolean){
+    if(busy)return
+    work(true);warn('');player.pause()
+    try{
+      const key=JSON.stringify([id,rate,text])
+      if(key!==sample.current?.key){
+        const uri=await engine.narrate(text,id,rate/100)
+        if(!live.current){new File(uri).delete();return}
+        discard()
+        sample.current={key,uri}
+      }
+      const uri=sample.current!.uri
+      if(insert){
+        const audio=await importAsset({uri,name:'Voix · '+current?.label+'.caf',mimeType:'audio/x-caf'},'audio')
+        if(live.current)add(audio)
+        else new File(root,audio.file).delete()
+      }else{
+        player.replace({uri});player.play()
+      }
+    }catch(e:any){if(live.current)warn(e.message||'Cette voix est indisponible.')}
+    finally{if(live.current)work(false)}
+  }
+  return <ScrollView contentContainerStyle={{gap:14,paddingBottom:16}}>
+    <View style={kit.card}><Text style={kit.label} numberOfLines={4}>{text}</Text>
+      <Text style={{color:'#c0bfcd'}}>La voix commencera en même temps que le titre sur une nouvelle piste audio.</Text></View>
+    <View pointerEvents={busy?'none':'auto'} style={{gap:12,opacity:busy?.6:1}}>
+      <Strip value={current.language} options={languages.map(l=>[l,l,'captions'])} choose={(l:string)=>{player.pause();choose(voices.find(v=>v.language===l)!.id)}}/>
+      <Strip value={id} options={voices.filter(v=>v.language===current.language).map(v=>[v.id,v.label,'voice'])} choose={(id:string)=>{player.pause();choose(id)}}/>
+      <ScrubValue title="Débit de parole" icon="speed" unit="%" min={60} max={150} value={rate} onChange={(v:number)=>{player.pause();set(v)}}/>
+      <Run icon="play" label={busy?'Préparation…':'Écouter la voix'} action={()=>speak(false)}/>
+      <Run icon="plus" active label="Ajouter la voix" action={()=>speak(true)}/>
+    </View>
+    {!!error&&<Text style={{color:gold}}>{error}</Text>}
+  </ScrollView>
+}

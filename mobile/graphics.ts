@@ -15,6 +15,8 @@ import {aspect} from './model.mjs'
 
 import {cubeGrade} from './look.mjs'
 import {scene} from './scene.mjs'
+import {analyze} from './analysisJob'
+import {useRetimedFile} from './smart.mjs'
 const faces=new Map(Object.keys(regular).map(name=>[name+'@hasRegular',true] as [string,any]))
 export async function modelScene(model:any,ratio:number){
   await font('Montserrat')
@@ -91,6 +93,22 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
         }
         if(proxy.exists&&proxy.size>0)item.file=name
       }
+    }
+    if(!active())return ''
+    if(item.retime){
+      const range=[item.from,item.to,item.speed,plan.fps]
+      const optical=item.retime==='flow'
+      const key=JSON.stringify(['slow',item.file,range,optical])
+      let file=prepared.get(key)
+      if(!file||!new File(cache,file).exists){
+        const label=optical?'Flux optique':'Fondu d’images'
+        report?.(label+'…')
+        file=await analyze<string>(id=>engine.retime(id,new File(item.file.startsWith('source-preview-')?cache:root,item.file).uri,cache.uri,range,optical),
+          active,p=>report?.(label+' · '+p+' %'))
+        if(!active())return ''
+        prepared.set(key,file)
+      }
+      Object.assign(item,useRetimedFile(item,file))
     }
     const cube=item.grade&&cubeGrade(item.grade)
     if(cube){

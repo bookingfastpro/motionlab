@@ -1,6 +1,7 @@
 import AVFoundation
 import Capacitor
 import CoreImage
+import Vision
 import Metal
 import UIKit
 import WebKit
@@ -14,7 +15,37 @@ private func ink(_ value: String, _ alpha: CGFloat = 1) -> CIColor {
                    blue: CGFloat(rgb&255)/255, alpha: alpha)
 }
 
+// Une requête par calque pour ne pas partager l'historique de deux personnes
+// entre deux rushs. Le masque est calculé dans le repère orienté du média.
+private final class PersonMatte {
+    private let detector = VNGeneratePersonSegmentationRequest()
+    private let preview: Bool
+    private var photo: CIImage?
+    init(_ preview: Bool) {
+        self.preview = preview
+        detector.qualityLevel = preview ? .fast : .balanced
+        detector.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    }
+    func apply(_ image: CIImage, still: Bool) throws -> CIImage {
+        if still, let photo { return photo }
+        let r = image.extent
+        let scale = min(1, (preview ? CGFloat(384) : CGFloat(896))/max(r.width,r.height))
+        let small = image.transformed(by:CGAffineTransform(translationX:-r.minX,y:-r.minY))
+            .transformed(by:CGAffineTransform(scaleX:scale,y:scale))
+        try VNImageRequestHandler(ciImage:small,options:[:]).perform([detector])
+        guard let buffer = detector.results?.first?.pixelBuffer else { throw badPreview }
+        let raw = CIImage(cvPixelBuffer:buffer,options:[.colorSpace:NSNull()])
+        let matte = raw.transformed(by:CGAffineTransform(translationX:r.minX,y:r.minY)
+            .scaledBy(x:r.width/raw.extent.width,y:r.height/raw.extent.height))
+        let output = image.applyingFilter("CIBlendWithMask",parameters:[
+            "inputMaskImage":matte,"inputBackgroundImage":CIImage(color:ink("#000000",0)).cropped(to:r)])
+        if still { photo = output }
+        return output
+    }
+}
+
 private struct Visual {
+    let matte: PersonMatte?
     let id: CMPersistentTrackID
     let orientation: CGAffineTransform
     let image: CIImage?
@@ -27,6 +58,8 @@ private struct Visual {
     let adjustments: [[CGFloat]]
     let start, end, overlap, fps, cutAt, cutDuration, poseStart: Double
     let transition: String
+    let designStart: Int
+    let designFrames: [[[NSNumber]]]
     let style: JSObject
 
     init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32,
@@ -47,9 +80,13 @@ private struct Visual {
         cutDuration = num(c,"cutDuration")
         poseStart = num(c,"poseStart")
         transition = c["transition"] as? String ?? ""
+        let design = c["design"] as? JSObject
+        designStart = design?["first"] as? Int ?? 0
+        designFrames = design?["frames"] as? [[[NSNumber]]] ?? []
         id = track
         orientation = transform
         style = c
+        matte = c["personMask"] as? Bool == true ? PersonMatte(c["draftQuality"] as? Bool == true) : nil
         if let still = still {
             image = still
         } else if let text = c["data"] as? String {
@@ -73,7 +110,7 @@ private struct Visual {
         return i == 0 ? first : first.deletingPathExtension().appendingPathExtension(String(i)+".png")
     }
 
-    func draw(_ input: CIImage, _ t: Double, _ size: CGSize) -> CIImage? {
+    func draw(_ input: CIImage, _ t: Double, _ size: CGSize) throws -> CIImage? {
         let height = size.height
         let unit = min(size.width, height) / 1000
         let frame = min(poses.count-1, frameIndex(t))
@@ -81,6 +118,11 @@ private struct Visual {
         guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
         // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
         var pic = input.transformed(by: orientation)
+        if let matte { pic = try matte.apply(pic,still:image != nil) }
+        if image != nil, style["detail2x"] as? Bool == true {
+            pic = pic.applyingFilter("CILanczosScaleTransform",parameters:["inputScale":2,"inputAspectRatio":1])
+                .applyingFilter("CIUnsharpMask",parameters:["inputRadius":1.5,"inputIntensity":0.45])
+        }
         let box = pic.extent
         let rect = CGRect(x:p[6], y:-p[7]-p[9], width:p[8], height:p[9])
         pic = pic.transformed(by: CGAffineTransform(translationX:p[11], y:-p[12]-p[14])
@@ -311,7 +353,7 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                 func finishJoin() {
                     guard let effect = join else { return }
                     let p = CGFloat(max(0,min(1,1-(effect.cutAt-t)/effect.cutDuration)))
-                    output = self.mix(output,incoming.cropped(to:bounds),effect.transition,p,bounds)
+                    output = self.mix(output,incoming.cropped(to:bounds),effect,p,bounds,t)
                     join = nil
                 }
                 for (index,l) in slice.layers.enumerated() {
@@ -330,12 +372,15 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                         }
                     } else { source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) } }
                     guard let source = source else { continue }
-                    guard let image = l.draw(source,t,bounds.size) else { continue }
+                    let rendered: CIImage?
+                    do { rendered = try l.draw(source,t,bounds.size) }
+                    catch { request.finish(with:error); return }
+                    guard let image = rendered else { continue }
                     if grouped {
                         incoming = image.composited(over:incoming)
                     } else if t < l.start && l.overlap > 0 && l.cutDuration == 0 {
                         let p = CGFloat(max(0,min(1,1-(l.start-t)/l.overlap)))
-                        output = self.mix(output,image.composited(over:bg).cropped(to:bounds),l.transition,p,bounds)
+                        output = self.mix(output,image.composited(over:bg).cropped(to:bounds),l,p,bounds,t)
                     } else if let blend = l.style["blend"] as? String, let filter = blends[blend] {
                         output = image.applyingFilter(filter,parameters:["inputBackgroundImage":output])
                     } else { output = image.composited(over:output) }
@@ -348,7 +393,30 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
         }
     }
 
-    private func mix(_ a: CIImage, _ b: CIImage, _ kind: String, _ p: CGFloat, _ r: CGRect) -> CIImage {
+    private func mix(_ a: CIImage, _ b: CIImage, _ layer: Visual, _ p: CGFloat, _ r: CGRect, _ time: Double) -> CIImage {
+        let kind = layer.transition
+        if !layer.designFrames.isEmpty {
+            let index = Int((time * layer.fps).rounded()) - layer.designStart
+            var result = p < 0.5 ? a : b
+            guard layer.designFrames.indices.contains(index) else { return result }
+            let k = min(r.width,r.height)
+            for shape in layer.designFrames[index] where shape.count == 7 {
+                let c = shape[0].intValue
+                let color = CIColor(red:CGFloat((c >> 16) & 255)/255, green:CGFloat((c >> 8) & 255)/255, blue:CGFloat(c & 255)/255)
+                let w = CGFloat(shape[3].doubleValue)*k, h = CGFloat(shape[4].doubleValue)*k
+                let box = CGRect(x:-w/2,y:-h/2,width:w,height:h)
+                let radius = CGFloat(shape[6].doubleValue)*k
+                let surface: CIImage
+                if radius > 0, let rounded = CIFilter(name:"CIRoundedRectangleGenerator",parameters:[
+                    "inputExtent":CIVector(cgRect:box),"inputRadius":radius,"inputColor":color])?.outputImage {
+                    surface = rounded.cropped(to:box)
+                } else { surface = CIImage(color:color).cropped(to:box) }
+                let matrix = CGAffineTransform(translationX:r.midX+CGFloat(shape[1].doubleValue)*k,
+                    y:r.midY-CGFloat(shape[2].doubleValue)*k).rotated(by:-CGFloat(shape[5].doubleValue))
+                result = surface.transformed(by:matrix).composited(over:result)
+            }
+            return result.cropped(to:r)
+        }
         let q = p < 0.5 ? 4*p*p*p : 1-4*(1-p)*(1-p)*(1-p)
         let w = r.width, h = r.height
         func shift(_ img: CIImage,_ x: CGFloat,_ y: CGFloat) -> CIImage {

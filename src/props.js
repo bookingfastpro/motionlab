@@ -206,6 +206,7 @@ function elementControls(item) {
       ...(item.style.value!=null?[rng(labels[3]||'Niveau',st('value'),0,100,1,{unit:'%',reset:item.style.value})]:[]),
       card('Style et animation'),
       colr('Couleur',st('color')),
+      ...(item.design?[colr('Seconde couleur',st('secondary')),colr('Texte',st('ink')),colr('Fond',st('panel'))]:[]),
       {type:'font',field:'font',label:'Police'},
       rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
     ];

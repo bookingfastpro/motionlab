@@ -286,3 +286,32 @@ test('Skia · les filtres de netteté préservent les nuances sombres',()=>{
     }
   }
 })
+
+import {motionArt} from '../src/motionArt.js'
+import {designKeys,cutShapes,paintCut} from '../src/motionCuts.js'
+test('50 créations vectorielles en dix familles, chacune animée, stable et modifiable',()=>{
+  assert.equal(motionArt.length,50)
+  assert.equal(new Set(motionArt.map(a=>a.cat)).size,10)
+  const rendered=new Set()
+  for(const item of motionArt){
+    const c=elementClip(item)
+    const frame=t=>Buffer.from(artwork(K,faces,240,136,c,t))
+    assert.equal(elementItem(c),item)
+    const end=frame(1.6)
+    assert.ok(!frame(.18).equals(end),item.id+' statique')
+    assert.ok(frame(3).equals(end),item.id+' instable')
+    rendered.add(end.toString('base64'))
+    assert.ok(texturePlan({width:240,height:136,fps:60},{},c).count>=89)
+  }
+  assert.equal(rendered.size,50)
+})
+test('Les vignettes Skia des 18 volets ont des rendus distincts',()=>{
+  const results=new Set()
+  for(const key of designKeys){
+    const frame=t=>Buffer.from(render(K,faces,160,90,g=>paintCut(g,cutShapes(key,t,160,90),160,90)))
+    const a=frame(.24)
+    assert.ok(!frame(.36).equals(a),key)
+    results.add(a.toString('base64'))
+  }
+  assert.equal(results.size,18)
+})

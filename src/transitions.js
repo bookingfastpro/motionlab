@@ -274,9 +274,11 @@ const whip = (dx, dy) => (ctx, A, B, p, W, H) => {
 // ---------- les transitions ----------
 const B_ = 'Basique', M = 'Mouvement', Z = 'Zoom et rotation', F = 'Formes', D = '3D', LU = 'Lumière', FX = 'Effets';
 
+import {designCuts} from './motionCuts.js'
 export const TRANS = {
   none: { name: 'Aucune', cat: B_, render: (ctx, A, B, p, W, H) => L(ctx, p < 1 ? A : B, W, H) },
 
+  ...designCuts,
   // --- basique ---
   fade: { name: 'Fondu', cat: B_, dur: 0.5, render: (ctx, A, B, p, W, H) => { L(ctx, A, W, H); L(ctx, B, W, H, { a: io(p) }); } },
   black: { name: 'Fondu au noir', cat: B_, dur: 0.8, render: (ctx, A, B, p, W, H) => {

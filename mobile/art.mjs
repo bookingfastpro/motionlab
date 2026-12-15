@@ -7,7 +7,8 @@ import {painter} from './paint.js'
 import {elementPose} from './elementOptions.mjs'
 import {animFx} from '../src/effects.js'
 import {stillTime} from './styling.mjs'
-export const collection={'Texte':TEXT_TEMPLATES,'Éléments':[...elements,...widgets,...editorial,...accents],'Sous-titres':CAPTION_TEMPLATES}
+import {motionArt} from '../src/motionArt.js'
+export const collection={'Texte':TEXT_TEMPLATES,'Éléments':[...motionArt,...elements,...widgets,...editorial,...accents],'Sous-titres':CAPTION_TEMPLATES}
 function surfaceRenderer(K,faces,width,height){
   const surface=K.Surface.Make(width,height)
   if(!surface)throw Error('Mémoire insuffisante pour ce calque')

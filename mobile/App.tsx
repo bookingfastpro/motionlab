@@ -11,6 +11,8 @@ import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPerm
 import {visualAt} from './controls.mjs'
 import {Intro} from './intro'
 import {Adjust} from './adjust'
+import {Narrate} from './intelligence'
+import {retimeEdits} from './smart.mjs'
 import {VisualEditor,visualPanels} from './visualEditor'
 import {TitleEditor,ModelTitles} from './titleEditor'
 import {acceptModel} from './lanes.mjs'
@@ -190,14 +192,15 @@ function Studio(){
   }
   const [plan,setPlan]=useState<any>(null)
   const [waiting,wait]=useState(false)
+  const [loadingLabel,indicate]=useState('')
   useEffect(()=>{
     let live=true
     setPlan(null)
     if(!project||!s.clips.length){wait(false);return}
-    wait(true)
+    wait(true);indicate('')
     async function prepare(){
       const data=buildPlan(s,Platform.OS)
-      const raw=await materialize(data,s.clips,()=>live,ios)
+      const raw=await materialize(data,s.clips,()=>live,ios,undefined,label=>{if(live&&label.includes('%'))indicate(label)})
       if(live)setPlan({raw,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
     }
     prepare().catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)wait(false)})
@@ -460,9 +463,9 @@ function Studio(){
   function applyAdjust(next:any){
     commit(()=>{
       if(panel==='Vitesse'&&next.speed!==c.speed){
-        const end=edit.clipEnd(c),sound:any=edit.syncedSound(c)
-        if(sound)sound.speed=next.speed
-        for(const x of s.clips)if(x.track===c.track&&x.start>=end-.001&&x!==c)x.start+=edit.clipEnd(next)-end
+        if(next.speed>=1)next.retime=null
+        const changes=retimeEdits(s.clips,c,next)
+        for(const x of s.clips)if(changes.has(x.id))Object.assign(x,changes.get(x.id))
         s.time=c.start
       }
       Object.assign(c,next)
@@ -507,7 +510,7 @@ function Studio(){
       <View style={[css.stage,{backgroundColor:'transparent'}]} onLayout={e=>size(e.nativeEvent.layout)}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,css.stage,{transform:[{translateY:anim.center},{scaleY:anim.shrink}]}]}/>
         <Animated.View style={{alignItems:'center',justifyContent:'center',transform:[{translateY:anim.center},{scale:anim.scale}]}}>
-        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>Préparation de l’aperçu…</Text></>:(plan?.raw||sample)&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw} command={command}
+        {waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>{loadingLabel||'Préparation de l’aperçu…'}</Text></>:(plan?.raw||sample)&&w>0?<Monitor style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw} command={command}
           onTick={({nativeEvent:e}:any)=>{
             if(!s.playing)return
             if(e.ended||stopAt.current!=null&&e.time>=stopAt.current){
@@ -553,7 +556,10 @@ function Studio(){
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{parts.some((p:any)=>p.frame)&&<Tap id="tpl" label="Modifier" run={()=>show('Modèle')}/>}{modelTitles.length>0&&<Tap id="type" label="Textes" run={()=>show('Textes du modèle')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>editElement('Contenu')}/>}
             {['image','video'].includes(kind)&&<><Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
+            {ios&&['image','video'].includes(kind)&&<Tap id="spark" label="IA" run={()=>show('IA')}/>}
+            {ios&&kind==='video'&&<Tap id="speed" label="Ralenti" run={()=>show('Ralenti')}/>}
             {kind==='text'&&<Tap id={item?'palette':'type'} label="Style" run={()=>editElement('Style')}/>}
+            {ios&&kind==='text'&&<Tap id="voice" label="Voix off" run={()=>show('Voix off')}/>}
             {kind!=='audio'&&<Tap id="anim" label="Animer" run={()=>kind==='text'?editElement('Animation'):show('Animer')}/>}
             {['image','video'].includes(kind)&&<Tap id="palette" label="Couleur" run={()=>show('Couleur')}/>}
             <Tap id="cut" label="Couper" disabled={!canCut} run={()=>commit(edit.splitSelected)}/>
@@ -609,6 +615,9 @@ function Studio(){
             add={(items:any[])=>panel==='Médias'?addExisting(items):run('Assemblage des calques…',()=>tryModel(model,items))}
             files={importSound} photos={(items:any[])=>run('Choisis les médias',()=>pick(false,panel==='Médias'?undefined:model,undefined,items))}/>:
           panel==='Son'||panel==='Audio'?<SoundBrowser audio={panel==='Audio'} add={choose} files={importSound} voice={ios?()=>run('Micro',voice):undefined}/>:
+          panel==='Voix off'?<Narrate clip={c} add={(audio:any)=>commit(()=>{
+            s.media.push(audio);edit.addClip(audio.id,edit.createTrack('audio').id,c.start)
+          })}/>:
           panel==='Textes du modèle'?<ModelTitles clips={modelTitles} choose={(source:any)=>editElement('Contenu',source)}/>:
           editing?titlePanel:
           mode?targetClip?visualPanel:<Text style={css.muted}>Ajoute une vidéo ou une photo pour essayer cet effet.</Text>:
