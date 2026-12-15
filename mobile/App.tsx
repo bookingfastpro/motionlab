@@ -14,6 +14,7 @@ import {Adjust} from './adjust'
 import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
 import {materialize,montage,clearOverlays} from './graphics'
+import {overlayCache} from './textures.mjs'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
 import {sounds} from './generated/library'
@@ -102,6 +103,9 @@ function Studio(){
   const [error,setError]=useState('')
   const [output,resultTo]=useState('')
   const abort=useRef(false)
+  const preparation=useRef('')
+  const overlays=useMemo(()=>overlayCache(clearOverlays),[project?.id])
+  useEffect(()=>()=>overlays.clear(),[overlays])
   const [encoding,encode]=useState(false)
   const seq=useRef(0)
   function transport(t=s.time,go=false){
@@ -174,15 +178,19 @@ function Studio(){
   function exportFile(opt:any){
     return run('Export natif en cours…',async()=>{
       abort.current=false
-      const temporary:File[]=[]
+      preparation.current='Analyse de la timeline…'
       try{
-        const raw=await materialize(buildPlan(s,Platform.OS,opt.short,opt),s.clips,()=>!abort.current,false,temporary)
+        // Afficher l'indicateur natif avant de calculer les poses du montage.
+        await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+        if(abort.current)return
+        const raw=await materialize(buildPlan(s,Platform.OS,opt.short,opt),s.clips,()=>!abort.current,false,overlays,
+          label=>{preparation.current=label})
         if(!raw||abort.current)return
         encode(true)
         const uri=await engine.render(raw)
         if(!abort.current)resultTo(uri)
       }catch(e){if(!abort.current)throw e}
-      finally{encode(false);clearOverlays(temporary)}
+      finally{encode(false);overlays.finish()}
     })
   }
   async function importProject(){
@@ -391,7 +399,7 @@ function Studio(){
       </Animated.View>
       <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
       <Timeline commit={commit} join={join} sound={sound} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
-      <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
+      <View><ScrollView key={c?[c.id,s.soundSel?'sound':c.linkId?'model':kind].join(':'):'tools'} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{frames.length>0&&<Tap id="palette" label="Bordures" run={()=>show('Bordures')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
@@ -513,7 +521,7 @@ function Studio(){
         </View>}
     </Sheet>
     {recording&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#111119ed',gap:20}]}><Icon id="mic" size={40} color="#ff617a"/><Text style={css.h}>Enregistrement en cours</Text><Button label="Arrêter et ajouter" primary run={()=>run('Ajout de la voix',voice)}/></View>}
-    {busy==='Export natif en cours…'||output?<Exporting encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>resultTo('')} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button label="Annuler" run={cancelPick}/>}</View>}
+    {busy==='Export natif en cours…'||output?<Exporting preparation={preparation} encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>resultTo('')} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button label="Annuler" run={cancelPick}/>}</View>}
   </View>
 }
 const css=StyleSheet.create({

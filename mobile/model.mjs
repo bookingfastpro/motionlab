@@ -6,7 +6,8 @@ import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
 import {iosTransitions} from '../src/movieComposition.js'
 import {TRANS} from '../src/transitions.js'
-import {state,checkpoint,montageStart,createTrack,newId,mainVideoTrackId} from '../src/state.js'
+import {state,checkpoint,newId} from '../src/state.js'
+import {modelPlacement,modelTracks} from './lanes.mjs'
 
 // Coordonnées normalisées des cadres, de gauche à droite puis de haut en bas.
 export const layouts={
@@ -20,12 +21,13 @@ export const layouts={
 export function assemble(name,media){
   const cells=layouts[name]
   if(media.length!==cells.length)throw Error('Choisis '+cells.length+' médias dans l’ordre des cadres')
-  const start=montageStart(),linkId=newId('model')
+  const {start,track:base}=modelPlacement(),linkId=newId('model')
   const out=Math.min(6,...media.map(m=>m.type==='image'?6:m.duration))
   checkpoint()
   state.media.push(...media)
+  const tracks=modelTracks(start,start+out,cells.length,base)
   cells.forEach(([x,y,w,h],i)=>{
-    const track=i?createTrack('video').id:mainVideoTrackId()
+    const track=tracks[i]
     const c={id:newId('c'),mediaId:media[i].id,track,linkId,modelId:linkId,modelName:name,
       start,in:0,out,speed:1,volume:0,scale:1,x:x+w/2-.5,y:y+h/2-.5,opacity:1,
       frame:{w,h,r:.035,z0:i%2?1.12:1,z1:i%2?1:1.12},animIn:{type:'fade',dur:.2+i*.08}}
@@ -129,7 +131,10 @@ export function buildPlan(s,platform,short=720,settings=null){
       item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
     }
-    const animated=c.stab?.samples?.length||c.motion||c.frame||c.keys?.length||[c.animIn,c.animOut,c.animLoop].some(a=>a&&a.type!=='none')
+    const f=c.frame
+    // Un cadre fixe se compose avec la même pose même si son rush défile à 120 i/s.
+    const pan=f&&((f.z1??f.z0??1)!==(f.z0??1)||(f.px1??f.px0??0)!==(f.px0??0)||(f.py1??f.py0??0)!==(f.py0??0))
+    const animated=c.stab?.samples?.length||c.motion||pan||c.keys?.length||[c.animIn,c.animOut,c.animLoop].some(a=>a&&a.type!=='none')
     const grid=platform==='ios'?layerFrames(item,fps):null
     if(grid)item.firstFrame=grid.first
     const timeAt=grid?.at??(i=>c.start+i/fps)

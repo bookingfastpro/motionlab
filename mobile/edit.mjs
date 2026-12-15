@@ -1,5 +1,6 @@
 import {clipEnd,clipGroup,closeFirstTrim,sourceDuration,state,timelineRows} from '../src/state.js'
 import {insertionPlan} from '../src/reorder.js'
+import {assignModelRow} from './lanes.mjs'
 // Une tolérance en points garde le même toucher à chaque niveau de zoom.
 // Une fois collé, il faut s'éloigner un peu plus pour libérer le bord.
 function magnet(value,targets,previous,pps){
@@ -17,8 +18,8 @@ function magnet(value,targets,previous,pps){
 }
 
 // Pendant le glissement les pistes et les points d'insertion sont immuables.
-export function beginDrag(id,handle){
-  const blocks=timelineRows().find(r=>r.clips.some(x=>x.id===id))?.clips
+export function beginDrag(id,handle,rows=timelineRows()){
+  const blocks=rows.find(r=>r.clips.some(x=>x.id===id))?.clips
   if(!blocks)return ()=>undefined
   const sorted=blocks.map(c=>({id:c.id,start:c.start,end:clipEnd(c)})).sort((a,b)=>a.start-b.start)
   const c=state.clips.find(x=>x.id===id)
@@ -36,8 +37,36 @@ export function beginDrag(id,handle){
       targets.push({at:lo,edge:lo})
       if(Number.isFinite(hi))targets.push({at:hi-duration,edge:hi})
     }
-    return (seconds,pointer,previous)=>{
+    const gaps=new Map()
+    if(c.linkId)for(const {track,clips} of rows){
+      if(track.kind!=='video'||clips===blocks||clips.some(x=>x.caption))continue
+      // Respecter les calques qui sont masqués dans un autre bloc lié.
+      const taken=[...clips,...state.clips.filter(x=>x.track===track.id&&x.linkId&&x.linkId!==c.linkId)]
+      const spaces=[]
+      let end=0
+      for(const x of taken.sort((a,b)=>a.start-b.start)){
+        if(x.start-end>=duration-1e-7)spaces.push([end,x.start-duration])
+        end=Math.max(end,clipEnd(x))
+      }
+      spaces.push([end,Infinity])
+      gaps.set(track.id,spaces)
+    }
+    return (seconds,pointer,previous,lane)=>{
       const proposed=Math.max(0,b.start+seconds)
+      const spaces=lane&&gaps.get(lane.track)
+      if(spaces){
+        // Un changement de piste ne décale jamais les blocs de la piste d'arrivée.
+        let closest=Infinity
+        const edges=[]
+        for(const [lo,hi] of spaces){
+          const pos=Math.max(lo,Math.min(proposed,hi))
+          if(Math.abs(pos-proposed)<Math.abs(closest-proposed))closest=pos
+          edges.push({at:lo,edge:lo},{at:hi,edge:hi+duration})
+        }
+        const hit=magnet(closest,edges,previous,px)
+        const time=hit?.at??closest
+        return {positions:new Map([[id,time]]),time,snap:hit?.edge,lane}
+      }
       const insert=insertionPlan(sorted,id,pointer,proposed,0)
       if(insert&&insert.to!==index)return {positions:insert.positions,time:insert.start}
       // Un petit dépassement ne doit pas ramener le bloc à sa position initiale.
@@ -78,6 +107,7 @@ export function applyDrag(id,plan){
     closeFirstTrim(c,original)
   }else{
     plan.positions.forEach((start,id)=>clipGroup(state.clips.find(x=>x.id===id)).moveTo(start))
+    if(plan.lane)assignModelRow(clipGroup(state.clips.find(x=>x.id===id)),plan.lane.track)
     state.time=plan.time
   }
   state.selectedId=id

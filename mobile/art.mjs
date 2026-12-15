@@ -5,18 +5,35 @@ import {editorial} from '../src/editorial.js'
 import {accents} from '../src/accents.js'
 import {painter} from './paint.js'
 export const collection={'Texte':TEXT_TEMPLATES,'Éléments':[...elements,...widgets,...editorial,...accents],'Sous-titres':CAPTION_TEMPLATES}
-export function render(K,faces,width,height,draw){
+function surfaceRenderer(K,faces,width,height){
   const surface=K.Surface.Make(width,height)
   if(!surface)throw Error('Mémoire insuffisante pour ce calque')
   const canvas=surface.getCanvas()
-  canvas.clear(K.Color('transparent'))
-  const g=painter(K,canvas,faces)
-  try{
-    draw(g,width,height,surface)
-    surface.flush()
-    const img=surface.makeImageSnapshot()
-    try{return img.encodeToBytes()}finally{img.dispose()}
-  }finally{g.dispose();surface.dispose()}
+  const clear=K.Color('transparent')
+  return {
+    frame(draw){
+      canvas.clear(clear)
+      const g=painter(K,canvas,faces)
+      canvas.save()
+      try{
+        draw(g,width,height,surface)
+        surface.flush()
+        const img=surface.makeImageSnapshot()
+        try{return img.encodeToBytes()}finally{img.dispose()}
+      }finally{canvas.restore();g.dispose()}
+    },
+    dispose(){surface.dispose()}
+  }
+}
+export function render(K,faces,width,height,draw){
+  const renderer=surfaceRenderer(K,faces,width,height)
+  try{return renderer.frame(draw)}finally{renderer.dispose()}
+}
+// Garder une seule surface pleine résolution par séquence, sans garder ses images en mémoire.
+export function artworkSequence(K,faces,w,h,c){
+  const renderer=surfaceRenderer(K,faces,w,h)
+  const centered={...c,x:0,y:0,scale:1,opacity:1,rot:0}
+  return {frame:t=>renderer.frame(g=>drawText(g,centered,t,w,h)),dispose:renderer.dispose}
 }
 export const artwork=(K,faces,w,h,c,t)=>render(K,faces,w,h,g=>drawText(g,{...c,x:0,y:0,scale:1,opacity:1,rot:0},t,w,h))
 

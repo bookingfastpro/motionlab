@@ -6,6 +6,9 @@ import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from 
 import {exportSettings,rgbHex} from './model.mjs'
 import {texturePlan,textureIndex} from './textures.mjs'
 import {modelPose} from '../src/modelpreview.js'
+import {insertModel,modelPlacement} from './lanes.mjs'
+import {trackLayout,modelLane,videoHeight} from './controls.mjs'
+import {checkpoint,createTrack} from '../src/state.js'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -160,6 +163,74 @@ test('Les archives tronquées, dupliquées et incohérentes sont refusées',()=>
 import {beginDrag,dragPlan,applyDrag} from './edit.mjs'
 import {parseCaptions} from './model.mjs'
 import {MONTAGES,layersOf,clipOf} from '../src/montages.js'
+function insertPreset(model){
+  const layers=layersOf(model,9/16)
+  const inputs=Array.from({length:Math.max(...layers.map(l=>l.slot??0))+1},(_,i)=>media('rush'+i,'video',1.123))
+  const decos=layers.map((l,i)=>l.kind==='deco'?media('deco'+model.id+i,'image'):null)
+  insertModel(model,layers,inputs,decos)
+}
+test('Les 60 modèles successifs restent sur V1 sous un titre et des sous-titres plus longs',()=>{
+  state.clips.push({track:'V2',id:'intro',text:'intro',start:0,in:0,out:800,speed:1},
+    {track:createTrack('video').id,id:'captions',caption:true,text:'parole',start:0,in:0,out:800,speed:1})
+  let start=10
+  for(const model of MONTAGES){
+    insertPreset(model)
+    assert.ok(Math.abs(state.time-start)<1e-6,model.name)
+    start+=model.dur
+  }
+  const {rows}=trackLayout(state)
+  const row=rows.find(r=>r.track.id==='V1')
+  assert.equal(row.height,videoHeight)
+  assert.equal(row.clips.filter(c=>c.linkId).length,60)
+  assert.equal(rows.length,4)
+  assert.ok(state.tracks.length<20)
+  for(const layer of state.clips.filter(c=>c.linkId)){
+    assert.ok(state.tracks.findIndex(t=>t.id===layer.track)>state.tracks.findIndex(t=>t.id==='V2'))
+  }
+})
+test('Deux modèles sur des pistes séparées peuvent se rejoindre sans perdre leurs calques',()=>{
+  insertPreset(MONTAGES.find(m=>m.id==='split'))
+  const first=timelineRows().find(r=>r.track.id==='V1').clips.find(c=>c.linkId)
+  const upper=createTrack('video')
+  const higher=createTrack('video')
+  const template={linkId:'old',modelName:'Autre',volume:0,mediaId:'b',in:0,out:4,speed:1}
+  const start=clipEnd(first)
+  state.clips.push({...template,id:'low',frame:{w:1,h:1},track:upper.id,start},
+    {...template,id:'high',track:higher.id,start:start+.5})
+  const {rows}=trackLayout(state)
+  const target=modelLane(rows,'low')
+  assert.equal(target(12),null)
+  const lane=target(67)
+  assert.equal(lane.track,'V1')
+  assert.equal(lane.shift,67)
+  const plan=beginDrag('low','move',rows)(-.1,start,null,lane)
+  assert.equal(plan.time,start)
+  assert.equal(plan.snap,start)
+  checkpoint()
+  applyDrag('low',plan)
+  const parts=state.clips.filter(c=>c.linkId==='old')
+  assert.equal(parts[0].track,'V1')
+  assert.notEqual(parts[0].track,parts[1].track)
+  assert.equal(parts[1].start-parts[0].start,.5)
+  assert.equal(timelineRows().filter(r=>r.track.kind==='video').length,1)
+  assert.equal(modelPlacement().start,start+4.5)
+  parts[0].trans={type:'fade',dur:.4}
+  assert.equal(buildPlan(state,'ios').visual.find(x=>x.clipId==='low').cutAt,start)
+  undo()
+  assert.equal(state.clips.find(x=>x.id==='low').track,upper.id)
+  assert.equal(modelPlacement().track,upper.id)
+  insertPreset(MONTAGES[0])
+  assert.equal(timelineRows().find(r=>r.track.id===upper.id).clips.length,2)
+})
+test('Une fin de titre liée réserve toute la durée du modèle, avec une seule pose pour un cadre fixe',()=>{
+  state.clips[1].linkId='group'
+  state.clips[1].frame={w:.5,h:1}
+  state.clips.push({track:'V2',id:'end',linkId:'group',text:'fin',start:7,in:0,out:4,speed:1})
+  assert.equal(modelPlacement().start,11)
+  assert.equal(buildPlan(state,'ios',720,{fps:120}).visual[1].poses.length,1)
+  state.clips[1].frame.px1=.8
+  assert.equal(buildPlan(state,'ios',720,{fps:120}).visual[1].poses.length,600)
+})
 test('Poignées puis insertion de la deuxième vidéo au début',()=>{
   const [a,b,music]=state.clips
   applyDrag(a.id,dragPlan(a.id,'left',3,3))

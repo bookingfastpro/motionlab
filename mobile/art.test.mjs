@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs'
 import CanvasKitInit from 'canvaskit-wasm'
 import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'
 import {scene} from './scene.mjs'
-import {texturePlan,textureIndex} from './textures.mjs'
-import {collection,artwork,render,titleSample} from './art.mjs'
+import {texturePlan,textureIndex,writeFrames,overlayCache} from './textures.mjs'
+import {collection,artwork,artworkSequence,render,titleSample} from './art.mjs'
 import {MONTAGES,layersOf} from '../src/montages.js'
 import {samplePixels,swatch} from './swatches.mjs'
 import {FILTERS} from '../src/filters.js'
@@ -31,6 +31,69 @@ test('Skia · une seconde de raccord à 60 et 120 i/s produit autant de PNG dist
     }
     assert.equal(images.size,fps)
   }
+})
+test('Skia · la surface réutilisée ne garde aucune trace des images précédentes',()=>{
+  for(const style of [{textAnim:'wave'},{element:'accent-pulse',animSpeed:1,color:'#ffffff'},collection['Éléments'][0].style]){
+    const c={start:0,in:0,out:4,speed:1,text:'Essai',style}
+    const group=artworkSequence(K,faces,180,320,c)
+    try{
+      for(const fps of [60,120])for(const i of [25,26,27,90,1,0]){
+        assert.deepEqual(group.frame(i/fps),artwork(K,faces,180,320,c,i/fps))
+      }
+    }finally{group.dispose()}
+  }
+})
+test('Préparation · écritures limitées, progression réelle et nettoyage après annulation ou erreur',async()=>{
+  let busy=0,peak=0,live=true
+  const saved=[],reports=[]
+  const write=async i=>{
+    peak=Math.max(peak,++busy)
+    await Promise.resolve()
+    saved.push(i)
+    busy--
+  }
+  const ok=await writeFrames(7,[0,0,2,3,3,3,6],write,()=>live,(i,n)=>reports.push([i,n]))
+  assert.ok(ok)
+  assert.equal(peak,3)
+  assert.deepEqual(saved,[0,2,3,6])
+  assert.deepEqual(reports,[[4,7],[7,7]])
+  saved.length=0
+  assert.equal(await writeFrames(20,null,write,()=>live,()=>{live=false}),false)
+  assert.deepEqual(saved,[0,1,2])
+  await assert.rejects(writeFrames(6,null,async i=>{
+    if(i===1)throw Error('Plus de place')
+    await write(i)
+  },()=>true),/Plus de place/)
+  assert.equal(busy,0)
+})
+test('Un nouvel export peut reprendre les calques identiques du projet sans recalcul',()=>{
+  const c={start:0,in:0,out:2,speed:1,text:'Intro',style:{textAnim:'wave'}}
+  const key=(fps=60,width=1080,clip=c)=>texturePlan({width,height:1920,fps},{start:0,end:2,firstFrame:0},clip).key
+  const discarded=[]
+  const cache=overlayCache(files=>discarded.push(files),100,4)
+  const frames=[{exists:true},{exists:true},{exists:true}]
+  cache.add(key(),'suite',frames,60)
+  assert.equal(cache.find(key()),'suite')
+  cache.finish()
+  assert.equal(cache.find(key()),'suite')
+  assert.equal(cache.find(key(120)),undefined)
+  assert.equal(cache.find(key(60,720)),undefined)
+  assert.equal(cache.find(key(60,1080,{...c,text:'Fin'})),undefined)
+  const tooLarge=[{exists:true}],tooMany=[{exists:true},{exists:true}]
+  cache.add('large','large',tooLarge,41)
+  cache.add('many','many',tooMany,20)
+  assert.equal(discarded.length,0)
+  cache.finish()
+  assert.deepEqual(discarded,[tooLarge,tooMany])
+  frames[1].exists=false
+  assert.equal(cache.find(key()),undefined)
+  cache.add(key(),'réparé',tooMany,20)
+  cache.finish()
+  assert.equal(discarded.at(-1),frames)
+  assert.equal(cache.find(key()),'réparé')
+  cache.clear()
+  assert.equal(cache.find(key()),undefined)
+  assert.equal(discarded.length,4)
 })
 test('Skia · les filtres produisent des vignettes distinctes sans altérer la source',()=>{
   const image=samplePixels(K),original=image.slice()

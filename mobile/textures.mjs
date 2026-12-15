@@ -34,8 +34,9 @@ export function texturePlan(plan,item,c){
   }
   // Un déplacement d'un nombre entier d'images conserve les mêmes dessins.
   const phase=grid?Math.round((grid.first-c.start*fps)*1e7):0
-  const key=JSON.stringify([width,height,c.text,c.style,c.words,c.speed,c.in,c.out,
-    fps,count,phase,item.cutAt!=null?item.cutAt-c.start:null,item.cutDuration,item.overlap])
+  const timing=intro===0&&!timed?null:[c.speed,c.in,c.out,fps,count,phase,
+    item.cutAt!=null?item.cutAt-c.start:null,item.cutDuration,item.overlap]
+  const key=JSON.stringify([width,height,c.text,c.style,c.words,timing])
   return {count,at,key,frames}
 }
 
@@ -44,4 +45,64 @@ export function textureIndex(item,clip,time){
     Math.floor((time-clip.start)*item.textureRate)
   const i=Math.min(item.textureCount-1,Math.max(0,index))
   return item.textureFrames?.[i]??i
+}
+
+// Recouvrir l'écriture d'un PNG par le dessin du suivant. Attendre toutes
+// les écritures lancées avant de nettoyer après une erreur ou une annulation.
+export async function writeFrames(count,frames,write,active,report){
+  let last=performance.now()
+  for(let i=0;i<count;){
+    if(!active())return false
+    const pending=[]
+    while(i<count&&pending.length<3){
+      const index=i++
+      if(!frames||frames[index]===index)pending.push(write(index))
+    }
+    const results=await Promise.allSettled(pending)
+    for(const result of results)if(result.status==='rejected')throw result.reason
+    report?.(i,count)
+    // Les écritures asynchrones rendent déjà la main au thread d'interface.
+    if(i<count&&performance.now()-last>80){
+      await new Promise(resolve=>setTimeout(resolve,0))
+      last=performance.now()
+    }
+  }
+  return active()
+}
+
+// Propriétaire uniquement des PNG d'export. Le projet et les textures de
+// l'aperçu ont une durée de vie indépendante. Aucune éviction pendant le rendu.
+export function overlayCache(discard,maxBytes=64*1024*1024,maxFiles=1200){
+  const saved=new Map(),used=new Map()
+  return {
+    find(key){
+      const current=used.get(key)
+      if(current)return current.name
+      const item=saved.get(key)
+      if(!item||!item.files.every(file=>file.exists))return
+      used.set(key,item)
+      return item.name
+    },
+    add(key,name,files,bytes){used.set(key,{name,files,bytes})},
+    finish(){
+      for(const [key,item] of saved)if(used.get(key)!==item)discard(item.files)
+      saved.clear()
+      let bytes=0,count=0
+      for(const [key,item] of used){
+        if(bytes+item.bytes>maxBytes||count+item.files.length>maxFiles){
+          discard(item.files)
+          continue
+        }
+        saved.set(key,item)
+        bytes+=item.bytes
+        count+=item.files.length
+      }
+      used.clear()
+    },
+    clear(){
+      for(const item of new Set([...saved.values(),...used.values()]))discard(item.files)
+      saved.clear()
+      used.clear()
+    }
+  }
 }

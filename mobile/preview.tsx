@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {Animated,View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
+import {ActivityIndicator,Animated,View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
 import Svg,{Rect} from 'react-native-svg'
 import {setKeyed,propsAt} from '../src/effects.js'
 import {mediaOf,isActive} from '../src/state.js'
@@ -154,7 +154,24 @@ const styles=StyleSheet.create({
 })
 
 const Outline=Animated.createAnimatedComponent(Rect)
-export function Exporting({cover,done,close,share,cancel,encoding}:any){
+function Preparation({status,encoding}:any){
+  const [detail,update]=useState(status.current)
+  useEffect(()=>{
+    if(encoding)return
+    const timer=setInterval(()=>update(status.current),100)
+    return ()=>clearInterval(timer)
+  },[encoding,status])
+  return <View style={{alignItems:'center',gap:9}} accessibilityRole="progressbar">
+    <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+      <ActivityIndicator size="small" color={gold}/>
+      <Text style={{color:gold,fontSize:17,fontWeight:'700'}}>{encoding?'Encodage de la vidéo':'Préparation des calques'}</Text>
+    </View>
+    <Text style={{color:'#b8b8cb',fontSize:14,fontVariant:['tabular-nums']}}>
+      {encoding?'Création du fichier MP4…':detail}
+    </Text>
+  </View>
+}
+export function Exporting({cover,done,close,share,cancel,encoding,preparation}:any){
   const [progress]=useState(()=>new Animated.Value(0))
   const current=useRef(0)
   const [percent,set]=useState(0)
@@ -191,7 +208,10 @@ export function Exporting({cover,done,close,share,cancel,encoding}:any){
       </Svg>
       {percent===100&&<View style={{borderRadius:28,padding:12,backgroundColor:'#69e7af'}}><Icon id="check" color="#15151d" size={30}/></View>}
     </View>
-    <Text style={{color:gold,fontSize:19,fontWeight:'700',fontVariant:['tabular-nums']}}>{percent||encoding||done?percent+' %':'Préparation des calques…'}</Text>
+    <View style={{height:52,justifyContent:'center'}}>
+      {!done&&!percent?<Preparation status={preparation} encoding={encoding}/>:
+        <Text style={{color:gold,fontSize:19,fontWeight:'700',fontVariant:['tabular-nums']}}>{percent} %</Text>}
+    </View>
     {done?<><Button primary label="Enregistrer ou partager" run={share}/><Button label="Retour au montage" run={close}/></>:Platform.OS==='ios'&&<Pressable onPress={cancel}><Text style={{color:'white',padding:12}}>Annuler</Text></Pressable>}
   </View>
 }

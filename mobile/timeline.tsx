@@ -7,7 +7,7 @@ import {edgeSpeed} from '../src/reorder.js'
 import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 export const gold='#ffda52'
-import {clock,trackLayout,ruler,gap,soundHeight} from './controls.mjs'
+import {clock,trackLayout,ruler,gap,soundHeight,videoHeight,modelLane} from './controls.mjs'
 export {clock}
 
 export function Button({label,run,primary=false,active=false,disabled=false,icon,access}:any){
@@ -34,12 +34,14 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
     </Pressable>
     {rows.map(({track,clips,height,sound:voices}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
-      style={{marginBottom:gap,height,backgroundColor:'#22222e',borderRadius:9}}>
+      style={{marginBottom:gap,height,backgroundColor:'#22222e',borderRadius:9,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>
       {clips.map((c:any)=>{
-        const kind=clipType(c),thumb=(mediaOf(c) as any)?.thumb
+        const kind=c.linkId?'video':clipType(c),thumb=(mediaOf(c) as any)?.thumb
         const {start,duration}=placement(c,gesture)
         const selected=s.selectedId===c.id&&!s.soundSel
+        const shift=gesture?.id===c.id?gesture.plan?.lane?.shift:0
         return <Pressable key={c.id} hitSlop={kind==='audio'?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c.id)}} style={[css.block,{
+          height:kind==='video'||kind==='image'?videoHeight:height,top:shift||0,
           left:start*px,width:Math.max(3,duration*px-1),zIndex:selected?2:0,opacity:gesture?.id===c.id?.78:1,borderColor:selected?gold:'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
           {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44}]} resizeMode="repeat" source={{uri:thumb}}/>}
@@ -53,7 +55,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
           </View>)}
         </Pressable>
       })}
-      {gesture?.plan?.snap!=null&&clips.some((x:any)=>x.id===gesture.id)&&
+      {gesture?.plan?.snap!=null&&(gesture.plan.lane?gesture.plan.lane.track===track.id:clips.some((x:any)=>x.id===gesture.id))&&
         <View pointerEvents="none" style={{position:'absolute',zIndex:4,top:-2,bottom:-2,left:gesture.plan.snap*px-1.5,width:3,borderRadius:2,backgroundColor:gold}}/>}
       {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
     </Pressable>
@@ -82,10 +84,11 @@ export function Timeline({time,length,version,select,seek,playing,add,join,commi
     drag.current=false
     select(id)
     const x=e.nativeEvent.pageX
-    const a=active.current={id,handle,origin:x,x,offset:s.time*s.pps,base:s.time*s.pps,plan:null as any}
+    const a=active.current={id,handle,origin:x,x,originY:e.nativeEvent.pageY,dy:0,offset:s.time*s.pps,base:s.time*s.pps,plan:null as any}
     preview({...a})
-    const compute=beginDrag(id,handle)
-    let last=Date.now(),previousX=x
+    const compute=beginDrag(id,handle,rows)
+    const lane=modelLane(rows,id)
+    let last=Date.now(),previousX=x,previousTrack:string|undefined
     const step=()=>{
       if(active.current!==a)return
       const now=Date.now()
@@ -93,17 +96,20 @@ export function Timeline({time,length,version,select,seek,playing,add,join,commi
       last=now
       const offset=Math.max(0,Math.min(length*s.pps,a.offset+delta))
       // Un appui immobile près du bord ne doit ni déplacer ni raccourcir un clip.
-      if((a.plan||Math.abs(a.x-a.origin)>=2)&&(a.x!==previousX||offset!==a.offset)){
+      const target=lane(a.dy)
+      const changed=target?.track!==previousTrack
+      if(changed||((a.plan||Math.abs(a.x-a.origin)>=2)&&(a.x!==previousX||offset!==a.offset))){
         if(offset!==a.offset)ref.current?.scrollTo({x:offset,animated:false})
         a.offset=offset
         previousX=a.x
-        a.plan=compute((a.x-a.origin+offset-a.base)/s.pps,(offset+a.x-9-width/2)/s.pps,a.plan?.snap)
+        previousTrack=target?.track
+        a.plan=compute((a.x-a.origin+offset-a.base)/s.pps,(offset+a.x-9-width/2)/s.pps,changed?undefined:a.plan?.snap,target)
         preview({...a})
       }
       frame.current=requestAnimationFrame(step)
     }
     frame.current=requestAnimationFrame(step)
-  },[width,length,select])
+  },[width,length,select,rows])
   function finish(ok:boolean){
     const a=active.current
     if(!a)return
@@ -125,7 +131,10 @@ export function Timeline({time,length,version,select,seek,playing,add,join,commi
         preview(active.current)
       }
       if(active.current.handle==='zoom')zoom(active.current.ratio*dist)
-    }else if(active.current&&a)active.current.x=a.pageX
+    }else if(active.current&&a){
+      active.current.x=a.pageX
+      active.current.dy=a.pageY-active.current.originY
+    }
   }
   const stable=useCallback((id:string|null)=>select(id),[select])
   useEffect(()=>{

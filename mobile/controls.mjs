@@ -19,7 +19,8 @@ export function trackLayout(state){
   let top=ruler,addTop=ruler,viewport=ruler
   for(const row of rows){
     const video=row.track.kind==='video'
-    const titles=row.clips.length>0&&row.clips.every(c=>c.text!=null)
+    const titles=row.clips.length>0&&row.clips.every(c=>!c.linkId&&c.text!=null)
+    row.top=top
     row.height=video?(titles?70:videoHeight):soundHeight
     row.sound=video?row.clips.filter(c=>!c.linkId&&sources.has(c.mediaId)):[]
     if(row.track===main)addTop=top+(row.height-44)/2
@@ -29,6 +30,21 @@ export function trackLayout(state){
     viewport+=(video?70:56)+spacing
   }
   return {rows,addTop,viewport}
+}
+
+// Les lignes de son ne sont jamais des destinations, mais leur hauteur
+// compte dans le trajet. Le seuil part du centre du bloc saisi.
+export function modelLane(rows,id){
+  const origin=rows.find(r=>r.clips.some(c=>c.id===id&&c.linkId))
+  if(!origin)return ()=>null
+  const lanes=rows.filter(r=>r.track.kind==='video'&&!r.clips.some(c=>c.caption)&&
+    (r===origin||r.track.id==='V1'||!r.clips.length||r.clips.some(c=>c.linkId||c.text==null)))
+  if(!lanes.includes(origin)||lanes.length<2)return ()=>null
+  return dy=>{
+    const y=Math.min(lanes.at(-1).top+lanes.at(-1).height,Math.max(lanes[0].top,origin.top+origin.height/2+dy))
+    const target=lanes.find(r=>y>=r.top-gap/2&&y<r.top+r.height+gap/2)
+    return target&&target!==origin?{track:target.track.id,shift:target.top-origin.top}:null
+  }
 }
 
 // Les clés de la copie restent indépendantes du projet jusqu'à la validation.

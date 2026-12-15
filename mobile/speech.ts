@@ -56,11 +56,11 @@ export async function captions(clips:any[],notify:(s:string)=>void){
   return groupWords(words.sort((a,b)=>a.start-b.start))
 }
 
-export async function cleaned(c:any,out:File){
+export async function cleaned(c:any,out:File,progress?:(p:number)=>void){
   const sr=48000
   const samples=new Int16Array(await pcm(c,sr))
   const audio=Float32Array.from(samples,v=>v/32768)
-  const [ch]=await processVoice([audio],sr,{nr:c.denoise||0,iso:!!c.isolate},()=>{})
+  const [ch]=await processVoice([audio],sr,{nr:c.denoise||0,iso:!!c.isolate},progress)
   const data=new Uint8Array(44+ch.length*2)
   const view=new DataView(data.buffer)
   data.set(new TextEncoder().encode('RIFF    WAVEfmt '));data.set(new TextEncoder().encode('data'),36)
