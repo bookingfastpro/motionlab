@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react'
 import {View,Text,Image,Pressable,StyleSheet,FlatList,ScrollView,TextInput,useWindowDimensions,ActivityIndicator,Alert} from 'react-native'
-import {useAudioPlayer,useAudioPlayerStatus} from 'expo-audio'
+import {useAudioPlayer,useAudioPlayerStatus,type AudioPlayer} from 'expo-audio'
 import {File} from 'expo-file-system'
 import {posters,sounds,fonts} from './generated/library'
 import {useFonts} from 'expo-font'
@@ -80,25 +80,28 @@ export function MediaGrid({model,add,photos,files}:any){
   </>
 }
 
-function Listen({item,stop}:any){
-  const player=useAudioPlayer(item.url||item.local||(sounds as any)[item.id],{updateInterval:180})
+// Seule la ligne en écoute reçoit les mises à jour de la position.
+function Listening({item,player}:{item:any,player:AudioPlayer}){
   const status=useAudioPlayerStatus(player)
-  useEffect(()=>{
-    player.play()
-    const timer=setTimeout(()=>{if(!player.isLoaded){stop();Alert.alert('Écoute indisponible','Vérifie ta connexion puis réessaie.')}},15000)
-    return ()=>clearTimeout(timer)
-  },[player])
-  useEffect(()=>{if(status.didJustFinish)stop()},[status.didJustFinish])
-  return <View style={st.row}>
-    <Pressable accessibilityLabel="Arrêter l’écoute" onPress={stop} style={st.round}>
-      {status.isBuffering||!status.isLoaded?<ActivityIndicator color={gold}/>:<Icon id="pause" color={gold} size={19}/>}
-    </Pressable>
-    <View style={{gap:6,flex:1}}>
-      <Text style={st.title} numberOfLines={1}>{item.title}</Text>
-      <View style={{height:3,backgroundColor:'#3c3b4b',borderRadius:3}}><View style={{height:3,backgroundColor:gold,width:(100*status.currentTime/(status.duration||1)||0)+'%' as any}}/></View>
+  const elapsed=Math.max(0,status.currentTime||0)
+  const duration=status.duration||item.seconds||0
+  const progress=duration>0?Math.min(1,elapsed/duration):0
+  const short=duration>0&&duration<10
+  const clock=(n:number)=>short?n.toFixed(1).replace('.',','):time(n)
+  return <>
+    <View style={[st.round,{backgroundColor:'#49412b'}]}>
+      {status.isBuffering||!status.isLoaded?<ActivityIndicator color={gold}/>:<Icon id="pause" color={gold} size={17}/>}
     </View>
-    <Text style={st.small}>{time(status.currentTime||0)} / {time(status.duration||0)}</Text>
-  </View>
+    <View style={st.soundInfo}>
+      <Text numberOfLines={1} style={[st.title,{color:gold}]}>{item.title}</Text>
+      <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+        <View style={{flex:1,height:3,backgroundColor:'#3c3b4b',borderRadius:3}}>
+          <View style={{height:3,backgroundColor:gold,width:`${progress*100}%`,borderRadius:3}}/>
+        </View>
+        <Text numberOfLines={1} style={[st.soundDetail,{fontVariant:['tabular-nums']}]}>{clock(elapsed)} / {duration?clock(duration):'–:––'}{short?' s':''}</Text>
+      </View>
+    </View>
+  </>
 }
 export function SoundBrowser({audio,add,files,voice}:any){
   const [tab,change]=useState(audio?'Mes fichiers':'Musique')
@@ -108,23 +111,40 @@ export function SoundBrowser({audio,add,files,voice}:any){
   const local=tab==='Mes fichiers'
   const all=local?s.media.filter((m:any)=>m.type==='audio').map((m:any)=>({...m,title:m.name,seconds:m.duration,local:new File(root,m.file).uri})):tab==='Musique'?music:fx
   const filtered=all.filter((m:any)=>(group==='Tous'||group===m.group)&&(m.title+' '+(m.group||'')).toLowerCase().includes(q.trim().toLowerCase()))
+  // Le lecteur reste monté si FlatList recycle la ligne pendant le défilement.
+  const activeId=current&&filtered.some((a:any)=>a.id===current.id)?current.id:null
+  const player=useAudioPlayer(activeId?(current.url||current.local||(sounds as any)[activeId]):null,{updateInterval:100})
+  useEffect(()=>{
+    if(!current)return
+    if(!activeId){listen(null);return}
+    const stop=()=>listen((track:any)=>track===current?null:track)
+    const listener=player.addListener('playbackStatusUpdate',status=>{if(status.didJustFinish)stop()})
+    const timer=setTimeout(()=>{
+      if(!player.isLoaded){stop();Alert.alert('Écoute indisponible','Vérifie ta connexion puis réessaie.')}
+    },15000)
+    player.play()
+    return ()=>{clearTimeout(timer);listener.remove()}
+  },[player,current,activeId])
   return <>
     <Chips values={['Musique','Bruitages','Mes fichiers']} selected={tab} onPick={(t:string)=>{change(t);select('Tous');query('');listen(null)}}/>
     {local?<View style={st.row}><Action icon="upload" text="Importer" press={()=>{listen(null);files()}}/>{voice&&<Action icon="mic" text="Voix off" press={()=>{listen(null);voice()}}/>}</View>:<>
       <TextInput value={q} placeholder="Rechercher un son ou un genre" placeholderTextColor="#9796a8" onChangeText={query} style={st.input} clearButtonMode="while-editing"/>
       <Chips values={['Tous',...new Set(all.map((m:any)=>m.group))]} selected={group} onPick={select}/>
     </>}
-    {current&&<Listen key={current.id} item={current} stop={()=>listen(null)}/>}
     <FlatList key={tab+group+q} data={filtered} keyboardShouldPersistTaps="handled" initialNumToRender={8} windowSize={4} keyExtractor={(a:any)=>a.id}
       ListEmptyComponent={<Text style={st.small}>{local?'Tes fichiers audio importés apparaîtront ici.':'Aucun résultat'}</Text>}
       renderItem={({item:a}:any)=>{
-        const active=current?.id===a.id
+        const active=activeId===a.id
         const caption=a.seconds?(a.seconds<10?Number(a.seconds.toFixed(2))+' s':time(a.seconds)):(a.bytes/1e6).toFixed(1)+' Mo'
         return <View style={[st.row,{paddingVertical:8,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:'#363640'}]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={'Écouter '+a.title} style={[st.row,{flex:1}]} onPress={()=>listen(active?null:a)}>
-            <View style={[st.round,active&&{backgroundColor:'#49412b'}]}><Icon size={17} id={active?'pause':'play'} color={active?gold:'#ddddea'}/></View>
-            <View style={{flex:1,gap:4}}><Text numberOfLines={1} style={[st.title,active&&{color:gold}]}>{a.title}</Text>
-              <Text style={st.small}>{a.group||'Audio'}  ·  {caption}{a.url?'  ·  CC0':''}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={(active?'Arrêter l’écoute de ':'Écouter ')+a.title} style={[st.row,{flex:1}]} onPress={()=>listen(active?null:a)}>
+            {active?<Listening item={a} player={player}/>:<>
+              <View style={st.round}><Icon size={17} id="play" color="#ddddea"/></View>
+              <View style={st.soundInfo}>
+                <Text numberOfLines={1} style={st.title}>{a.title}</Text>
+                <Text numberOfLines={1} style={st.soundDetail}>{a.group||'Audio'}  ·  {caption}{a.url?'  ·  CC0':''}</Text>
+              </View>
+            </>}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={'Ajouter '+a.title} style={[st.round,{backgroundColor:gold,width:35,height:35}]} hitSlop={5} onPress={()=>{listen(null);add(a)}}><Icon id="plus" color="#15151b" size={18}/></Pressable>
         </View>
@@ -133,6 +153,8 @@ export function SoundBrowser({audio,add,files,voice}:any){
 }
 const st=StyleSheet.create({
   row:{flexDirection:'row',gap:10,alignItems:'center'},
+  soundInfo:{flex:1,gap:4},
+  soundDetail:{color:'#acabbc',fontSize:12,lineHeight:16},
   tile:{aspectRatio:1,borderRadius:13,borderWidth:2,borderColor:'transparent',overflow:'hidden',alignItems:'center',justifyContent:'center',gap:5,backgroundColor:'#333340'},
   badge:{position:'absolute',top:5,right:5,borderRadius:14,width:24,height:24,backgroundColor:'#11111cbd',alignItems:'center',justifyContent:'center'},
   tag:{position:'absolute',bottom:5,left:5,paddingHorizontal:6,paddingVertical:3,maxWidth:'90%',backgroundColor:'#0e0e17aa',borderRadius:6},
