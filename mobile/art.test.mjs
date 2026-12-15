@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import CanvasKitInit from 'canvaskit-wasm'
 import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'
 import {scene} from './scene.mjs'
+import {texturePlan,textureIndex} from './textures.mjs'
 import {collection,artwork,render,titleSample} from './art.mjs'
 import {MONTAGES,layersOf} from '../src/montages.js'
 import {samplePixels,swatch} from './swatches.mjs'
@@ -14,6 +15,21 @@ for(const [kind,items] of Object.entries(collection))test('Skia · '+kind,()=>{
   for(const a of items){
     const c={in:0,out:4,speed:1,...a.clip,style:a.style,text:a.text||a.name}
     for(const t of [.4,1.8])assert.ok(artwork(K,faces,216,384,c,t).length>100,a.name)
+  }
+})
+test('Skia · une seconde de raccord à 60 et 120 i/s produit autant de PNG distincts',()=>{
+  const c={start:2,in:0,out:4,speed:1,text:'Onde',style:{element:'accent-pulse',animSpeed:1,color:'#ffffff'}}
+  for(const fps of [60,120]){
+    const item={start:2,end:6,overlap:1,firstFrame:fps,cutAt:2,cutDuration:1,textureRate:fps}
+    const {at,count}=texturePlan({width:180,height:320,fps},item,c)
+    item.textureCount=count
+    const images=new Set()
+    for(let i=0;i<fps;i++){
+      const index=textureIndex(item,c,1+i/fps)
+      assert.equal(index,i)
+      images.add(Buffer.from(artwork(K,faces,180,320,c,at(index))).toString('base64'))
+    }
+    assert.equal(images.size,fps)
   }
 })
 test('Skia · les filtres produisent des vignettes distinctes sans altérer la source',()=>{

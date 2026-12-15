@@ -19,6 +19,9 @@ private struct Visual {
     let orientation: CGAffineTransform
     let image: CIImage?
     let texture: URL?
+    let firstFrame: Int?
+    let textureCount: Int
+    let textureFrames: [Int]
     let cube: Data?
     let poses: [[CGFloat]]
     let adjustments: [[CGFloat]]
@@ -30,6 +33,9 @@ private struct Visual {
          still: CIImage? = nil, texture: URL? = nil, cube: Data? = nil) throws {
         self.cube = cube
         self.texture = texture
+        firstFrame = (c["firstFrame"] as? NSNumber)?.intValue
+        textureCount = (c["textureCount"] as? NSNumber)?.intValue ?? 1
+        textureFrames = c["textureFrames"] as? [Int] ?? []
         self.fps = Double(fps)
         guard let frames = c["poses"] as? [[NSNumber]], !frames.isEmpty else { throw badPreview }
         poses = frames.map { $0.map { CGFloat($0.doubleValue) } }
@@ -52,12 +58,25 @@ private struct Visual {
         } else { image = nil }
     }
 
+    private func frameIndex(_ t: Double) -> Int {
+        // Les calques échantillonnés sur la grille de sortie incluent déjà le raccord.
+        if let first = firstFrame { return max(0, Int((t * fps).rounded()) - first) }
+        let boundary = cutAt + cutDuration
+        let local = cutDuration > 0 ? (t < boundary ? (t+boundary)/2 : t) - poseStart : t-start
+        return max(0, Int(local * fps + 0.0001))
+    }
+
+    func textureURL(at t: Double) -> URL? {
+        guard let first = texture, textureCount > 1 else { return texture }
+        let frame = min(textureCount - 1, frameIndex(t))
+        let i = frame < textureFrames.count ? textureFrames[frame] : frame
+        return i == 0 ? first : first.deletingPathExtension().appendingPathExtension(String(i)+".png")
+    }
+
     func draw(_ input: CIImage, _ t: Double, _ size: CGSize) -> CIImage? {
         let height = size.height
         let unit = min(size.width, height) / 1000
-        let boundary = cutAt + cutDuration
-        let local = cutDuration > 0 ? (t < boundary ? (t+boundary)/2 : t) - poseStart : t-start
-        let frame = min(poses.count-1, max(0,Int(local*fps+0.0001)))
+        let frame = min(poses.count-1, frameIndex(t))
         let p = poses[frame]
         guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
         // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
@@ -300,7 +319,7 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                     let grouped = t < l.cutAt
                     if grouped { join = l }
                     let source: CIImage?
-                    if let file = l.texture {
+                    if let file = l.textureURL(at:t) {
                         if let cached = textures.object(forKey:file as NSURL) { source = cached }
                         else {
                             guard let png = CIImage(contentsOf:file) else { request.finish(with:badPreview); return }

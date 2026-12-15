@@ -140,7 +140,7 @@ export function ExportOptions({start,duration,sourceFps}:any){
     </View>
     {options('Résolution',[720,1080,1440,2160],short,resize,'p')}
     {options('Images par seconde',[24,25,30,50,60,120],fps,rate,'')}
-    {fps>sourceFps&&<Text style={styles.hint}>Les sources de cadence inférieure peuvent répéter des images.</Text>}
+    {fps>sourceFps&&<Text style={styles.hint}>Animations et transitions à {fps} i/s. Les rushs filmés à une cadence inférieure conservent leurs images d’origine.</Text>}
     <View>
       <ScrubValue title="Débit vidéo" value={speed} min={1} max={120} unit="Mb/s" onChange={adjust}/>
       <Pressable hitSlop={8} onPress={()=>adjust(0)}><Text style={{color:mbps?'#c3c3cf':gold,fontSize:13}}>Auto · {opt.recommended} Mb/s{mbps?'   ↺  Rétablir le débit conseillé':''}</Text></Pressable>

@@ -1,4 +1,5 @@
 import {modelPose} from '../src/modelpreview.js'
+import {layerFrames} from '../src/frameTiming.js'
 import {mobileLook} from './look.mjs'
 import {animFx,BLENDS,MASKS} from '../src/effects.js'
 import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
@@ -129,9 +130,12 @@ export function buildPlan(s,platform,short=720,settings=null){
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
     }
     const animated=c.stab?.samples?.length||c.motion||c.frame||c.keys?.length||[c.animIn,c.animOut,c.animLoop].some(a=>a&&a.type!=='none')
-    const count=animated?Math.max(1,Math.ceil(duration*fps-1e-7)):1
+    const grid=platform==='ios'?layerFrames(item,fps):null
+    if(grid)item.firstFrame=grid.first
+    const timeAt=grid?.at??(i=>c.start+i/fps)
+    const count=animated?(grid?.count??Math.max(1,Math.ceil(duration*fps-1e-7))):1
     if((frames+=count)>36000)throw Error('Montage animé trop long pour cette version')
-    item.poses=Array.from({length:count},(_,i)=>modelPose(c,c.start+i/fps,width,height,title?width:m.width||width,title?height:m.height||height,true))
+    item.poses=Array.from({length:count},(_,i)=>modelPose(c,timeAt(i),width,height,title?width:m.width||width,title?height:m.height||height,true))
     if(c.mask&&c.mask!=='none')for(const p of item.poses){
       const size=Math.min(p[8],p[9])
       if(c.mask!=='rounded'){
@@ -145,9 +149,10 @@ export function buildPlan(s,platform,short=720,settings=null){
     if(samples?.length||[c.animIn,c.animOut].some(x=>x?.type==='blur')){
       let j=0
       item.adjustments=item.poses.map((_,i)=>{
-        const blur=animFx(c,c.start+i/fps).blur||0
+        const t=timeAt(i)
+        const blur=animFx(c,t).blur||0
         if(!samples?.length)return [blur]
-        const at=c.in+i*c.speed/fps
+        const at=c.in+(t-c.start)*c.speed
         while(j+1<samples.length&&samples[j+1].t<=at)j++
         const a=samples[j],b=samples[j+1]||a
         const k=Math.max(0,Math.min(1,(at-a.t)/(b.t-a.t||1)))

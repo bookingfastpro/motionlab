@@ -1,3 +1,5 @@
+import { incomingTime } from './frameTiming.js';
+
 // Même tolérance que le bouton de raccord de la timeline. Une transition
 // conservée après un rognage reste inactive tant que les plans sont séparés.
 export function transitionSource(clips, clip) {
@@ -80,7 +82,7 @@ export function modelOverlap(c, cut) {
   return Math.max(0, cut.at + cut.d - c.start);
 }
 export function modelTime(cut, t) {
-  return t < cut.at + cut.d ? (t + cut.at + cut.d) / 2 : t;
+  return incomingTime(t, cut.at, cut.d);
 }
 export function modelTiming(item, cut) {
   const overlap = modelOverlap(item,cut);

@@ -1,3 +1,4 @@
+import { incomingTime } from './frameTiming.js';
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame, livePreview } from './native.js';
@@ -887,14 +888,13 @@ function drawBlurFill(c, e, alpha) {
 
 /**
  * Dessine un clip visuel à l'instant t avec ses images clés, animations et un effet de transition `extra`.
- * `frozen` : dessiné en dehors de sa plage (plan entrant d'une transition), sans animation d'entrée.
  */
-function drawClip(c, t, extra = null, clipIn = null, frozen = false) {
+function drawClip(c, t, extra = null, clipIn = null) {
   const W = canvas.width, H = canvas.height;
   const v = propsAt(c, t);
-  let f = frozen ? animFx({ ...c, animIn: null }, t) : animFx(c, t);
+  let f = animFx(c, t);
   // Garder les photos visibles à l’arrêt au début d’une entrée animée.
-  if(c.motion && !frozen && !state.playing && !exporting && !precise && t===c.start && f.alpha<1)
+  if(c.motion && !state.playing && !exporting && !precise && t===c.start && f.alpha<1)
     f=animFx({...c,motion:null},t);
   if (extra) f = { alpha: f.alpha * extra.alpha, dx: f.dx + extra.dx, dy: f.dy + extra.dy, scale: f.scale * extra.scale, rot: f.rot + extra.rot, blur: f.blur + extra.blur };
   const alpha = Math.max(0, Math.min(1, v.opacity * f.alpha));
@@ -990,12 +990,14 @@ function canMixDirect(c, n, type) {
     (n.fit !== 'cover' && Math.abs(ratio - b.el.videoWidth / b.el.videoHeight) < 0.001);
 }
 
-function drawTransition(c, t, { n, p }, direct, W, H) {
+function drawTransition(c, t, { n, p, d }, direct, W, H) {
   const type = n.trans.type;
+  const incoming = Math.max(n.start, incomingTime(t, n.start, d));
+  const outgoing = incomingTime(t, c.start, introDuration(c, t));
   if (direct && canMixDirect(c, n, type)) {
     const { out, inn, overlay } = transitionFx(type, p);
-    const box = drawClip(c, t, out);
-    drawClip(n, n.start, inn, null, true);
+    const box = drawClip(c, outgoing, out);
+    drawClip(n, incoming, inn);
     if (overlay) {
       ctx2d.save();
       ctx2d.globalAlpha = overlay.alpha;
@@ -1017,15 +1019,17 @@ function drawTransition(c, t, { n, p }, direct, W, H) {
   const k = light ? Math.min(1, 360 / Math.min(W, H)) : 1;
   const w = Math.round(W * k), h = Math.round(H * k);
   const A = layer(0, w, h);
-  const box = onLayer(A, () => drawClip(c, t));
+  const box = onLayer(A, () => drawClip(c, outgoing));
   const e = els.get(n.id);
-  const cacheable = light && e && !n.removeBg && !needsPixels(n) &&
+  const animated = n.motion || n.frame || n.keys?.length ||
+    [n.animIn, n.animOut, n.animLoop].some(a => a && a.type !== 'none');
+  const cacheable = light && !animated && e && !n.removeBg && !needsPixels(n) &&
     (e.kind === 'image' ? e.el.naturalWidth > 0 : e.el.readyState >= 2 && !e.el.seeking && e.el.paused);
   let B = layers[1];
   if (!cacheable || !B || frozenPlan?.clip !== n || frozenPlan.el !== e.el ||
       frozenPlan.time !== e.el.currentTime || B.width !== w || B.height !== h) {
     B = layer(1, w, h);
-    onLayer(B, () => drawClip(n, n.start, null, null, true));
+    onLayer(B, () => drawClip(n, incoming));
     frozenPlan = cacheable ? { clip: n, el: e.el, time: e.el.currentTime } : null;
   }
   ctx2d.save();
@@ -1042,7 +1046,7 @@ function incomingFor(c, trackClips, t) {
   for (const n of trackClips) {
     if (n.linkId || c.linkId || n === c || !n.trans || n.trans.type === 'none' || Math.abs(n.start - end) > 0.05) continue;
     const d = Math.min(n.start - c.start, n.trans.dur, clipLen(c), clipLen(n));
-    if (t >= n.start - d && t < n.start) return { n, p: (t - (n.start - d)) / d };
+    if (t >= n.start - d && t < n.start) return { n, d, p: (t - (n.start - d)) / d };
   }
   return null;
 }
@@ -1401,7 +1405,7 @@ export function draw() {
           ctx2d.fillRect(0,0,W,H);
           for (const part of clips) {
             const cut = joins.incoming.get(part);
-            const local = cut ? modelTime(cut,time) : time;
+            const local = cut ? modelTime(cut,time) : incomingTime(time, part.start, introDuration(part,time));
             if (isActive(part,local)) drawClip(part,local);
           }
         });
@@ -1411,11 +1415,15 @@ export function draw() {
       renderTransition(join.type,ctx2d,a,b,1-(join.at-t)/join.d,W,H,t);
     }
     const trackClips = state.clips.filter(c => c.track === tr.id && !skip?.has(c));
-    const active = trackClips.filter((c) => isActive(c, t)).sort((a, b) => a.start - b.start);
+    // Au sortir d'un raccord, un calque décalé peut déjà avoir commencé dans le modèle.
+    const active = trackClips.filter(c => {
+      const cut = joins.incoming.get(c);
+      return isActive(c, cut ? modelTime(cut,t) : t);
+    }).sort((a, b) => a.start - b.start);
     for (const c of active) {
       const inc = incomingFor(c, trackClips, t);
       const cut = joins.incoming.get(c);
-      const local = cut ? modelTime(cut,t) : t;
+      const local = cut ? modelTime(cut,t) : incomingTime(t, c.start, introDuration(c,t));
       if (!isActive(c,local)) continue;
       const box = inc ? drawTransition(c, t, inc, direct, W, H) : drawClip(c, local);
       if (box) boxes.push({ id: c.id, ...box });

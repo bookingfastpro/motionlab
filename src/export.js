@@ -1,3 +1,4 @@
+import { firstFrameAt, videoFrameTiming } from './frameTiming.js';
 // Export iOS : copie directe, montage simple ou composition native avec les originaux.
 // WebCodecs et MediaRecorder sont réservés au navigateur.
 import { isNative, deliverFile, shareFile, haptic, keepAwake, hasNativeImport, audioBufferToWav, encodeNative, saveMovie, exportWorkspace } from './native.js';
@@ -79,7 +80,8 @@ function renderOptions() {
   const mb = ((opt.rate + 0.2) * dur) / 8;
   $('expInfo').innerHTML = `<span><b>${w} × ${h}</b> px</span><span><b>${opt.fps}</b> i/s</span><span>≈ <b>${mb >= 1000 ? `${(mb / 1000).toFixed(1)} Go` : `${Math.max(1, Math.round(mb))} Mo`}</b></span>`;
   const note = [];
-  if (opt.fps > 60) note.push('À 120 i/s, le mouvement n\'est plus fluide que si tes vidéos ont été filmées en 120 i/s (sinon les images sont répétées).');
+  if (!canEncode() && !hasNativeImport) note.push('Export en temps réel limité à 60 i/s. La fluidité dépend de cet appareil.');
+  else if (opt.fps > 30) note.push(`Animations et transitions calculées à ${opt.fps} i/s. Les rushs filmés à une cadence inférieure conservent leurs images d’origine.`);
   if (opt.res >= 2160) note.push('La 4K demande plus de temps et d’espace de stockage.');
   $('expNote').textContent = note.join(' ');
   $('expNote').hidden = !note.length;
@@ -396,16 +398,16 @@ async function runEncode() {
     encoder = venc;
     venc.configure(video.cfg);
 
-    const total = Math.max(1, Math.ceil(duration * fps));
+    const total = Math.max(1, firstFrameAt(duration, fps));
     const cv = player.canvasEl();
     const gop = Math.max(1, Math.round(fps * 2));
     const tStart = performance.now();
     for (let j = 0; j < total; j++) {
       if (cancelled) break;
       if (verr) throw verr;
-      await player.renderAt(Math.min(duration - 1e-4, j / fps), controller.signal);
+      await player.renderAt(j / fps, controller.signal);
       controller.signal.throwIfAborted();
-      const frame = new VideoFrame(cv, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      const frame = new VideoFrame(cv, videoFrameTiming(j, fps));
       venc.encode(frame, { keyFrame: j % gop === 0 });
       frame.close();
       if (venc.encodeQueueSize > 4) await waitForCapacity(venc, controller.signal);
@@ -451,7 +453,8 @@ async function runRealtime() {
   const type = TYPES.find(([t]) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type) throw new Error('Aucun encodeur compatible sur cet appareil.');
   const [mime, ext] = type;
-  const res = Math.min(opt.res, 1080), fps = Math.min(opt.fps, 60);
+  if (opt.fps > 60) throw new Error('Ce navigateur enregistre en temps réel. Choisis 60 i/s ou moins, ou utilise un navigateur avec WebCodecs.');
+  const res = Math.min(opt.res, 1080), fps = opt.fps;
   const duration = projectDuration();
   usingCanvas = true;
   $('exportEngine').textContent = 'Temps réel · ' + ext.toUpperCase();

@@ -8,6 +8,7 @@ import {newId,state,checkpoint,montageStart} from '../src/state.js'
 import {gradeValues} from '../src/movieComposition.js'
 import {layersOf,clipOf,tracksFor} from '../src/montages.js'
 import {engine,root,s} from './projects'
+import {texturePlan,textureIndex} from './textures.mjs'
 import {aspect} from './model.mjs'
 
 import {cubeGrade} from './look.mjs'
@@ -41,7 +42,7 @@ export async function thumbnail(item:any){
   return f.uri
 }
 const jobs=new Map<string,Promise<void>>()
-export async function materialize(plan:any,clips:any[],active=()=>true,preview=false){
+export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,temporary?:File[]){
   const {width,height}=plan
   for(const part of plan.audio){
     const c=clips.find(x=>x.id===part.clipId)
@@ -84,33 +85,41 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
     if(item.title==null)continue
     const c=clips.find(x=>x.id===item.clipId)
     await loadStyle(c)
-    const style=c.style||{}
-    const rate=24
-    const duration=(c.out-c.in)/c.speed
-    const dynamic=style.element||c.words?.length||style.textAnim&&style.textAnim!=='none'
-    const count=dynamic?Math.ceil(Math.min(duration,style.element||c.words?.length?duration:4)*rate):1
-    if(count>1440)throw Error('Découpe les titres animés de plus de 60 secondes.')
-    const key=JSON.stringify([width,height,c.text,style,c.words,c.speed,c.in,c.out])
+    const {count,at,key,frames}=texturePlan(plan,item,c)
     let name=prepared.get(key)
     if(!name||!new File(cache,name+'.png').exists){
       name=newId('overlay-')
-      for(let i=0;i<count;i++){
-        if(!active())return ''
-        const bytes=artwork(Skia,faces,width,height,c,c.in+i*c.speed/rate)
-        await new File(cache,name+(i?'.'+i:'')+'.png').write(bytes)
-        if(i%3===0)await new Promise(r=>setTimeout(r,0))
-      }
-      prepared.set(key,name)
+      const pending:File[]=[]
+      let complete=false
+      try{
+        for(let i=0;i<count;i++){
+          if(!active())return ''
+          if(frames&&frames[i]!==i)continue
+          const bytes=artwork(Skia,faces,width,height,c,at(i))
+          const file=new File(cache,name+(i?'.'+i:'')+'.png')
+          pending.push(file)
+          await file.write(bytes)
+          if(pending.length%3===0)await new Promise(r=>setTimeout(r,0))
+        }
+        if(temporary)temporary.push(...pending)
+        else prepared.set(key,name)
+        complete=true
+      }finally{if(!complete)clearOverlays(pending)}
     }
     item.texture=name+'.png'
-    item.textureRate=rate
+    item.textureRate=plan.fps
+    item.textureFrames=frames
     item.textureCount=count
   }
   return JSON.stringify({...plan,workspace:cache.uri,root:root.uri})
 }
 
+export function clearOverlays(files:File[]){
+  for(const file of files)try{file.delete()}catch{ /* cache déjà purgé par iOS */ }
+}
+
 export function titleStill(item:any,clip:any,time:number){
-  const n=Math.min(item.textureCount-1,Math.max(0,Math.floor((time-clip.start)*item.textureRate)))
+  const n=textureIndex(item,clip,time)
   const name=n?item.texture.replace(/\.png$/,'.'+n+'.png'):item.texture
   return new File(cache,name).uri
 }

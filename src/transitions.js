@@ -499,7 +499,7 @@ export const TRANS = {
 
   // --- effets ---
   glitch: { name: 'Glitch', cat: FX, dur: 0.6, render: (ctx, A, B, p, W, H, t = 0) => {
-    const img = p < 0.5 ? A : B, g = Math.sin(Math.PI * p), tick = Math.floor(p * 24 + t * 30);
+    const img = p < 0.5 ? A : B, g = Math.sin(Math.PI * p), tick = Math.round((p + t) * 1e6);
     rgbSplit(ctx, img, W, H, g * W * 0.025);
     const n = 9;
     for (let i = 0; i < n; i++) {
@@ -553,7 +553,7 @@ export const TRANS = {
     if (p < 0.5) L(ctx, A, W, H); else L(ctx, B, W, H);
     const g = Math.max(0, 1 - Math.abs(p - 0.5) * 3);
     if (g <= 0) return;
-    const nw = 160, nh = Math.round(160 * H / W), n = tmp(25, nw, nh), id = n.ctx.createImageData(nw, nh), seed = Math.floor(p * 40 + t * 30);
+    const nw = 160, nh = Math.round(160 * H / W), n = tmp(25, nw, nh), id = n.ctx.createImageData(nw, nh), seed = Math.round((p + t) * 1e6);
     for (let i = 0; i < id.data.length; i += 4) { const v = hash(i * 0.13 + seed * 7.1) * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
     n.ctx.putImageData(id, 0, 0);
     ctx.save(); ctx.globalAlpha = g; ctx.imageSmoothingEnabled = false; ctx.drawImage(n, 0, 0, W, H); ctx.restore();

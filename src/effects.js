@@ -360,7 +360,7 @@ export function processPixels(img, c, L = lookOf(c), blurred = null, time = 0) {
   const [d1r, d1g, d1b] = rgbOf(L.duo?.[0]), [d2r, d2g, d2b] = rgbOf(L.duo?.[1]);
   const post = L.posterize > 1 ? L.posterize : 0;
   const cx = w / 2, cy = h / 2, maxD = Math.hypot(cx, cy);
-  let seed = (Math.floor(time * 24) * 9301 + 49297) % 233280 || 1;
+  let seed = (Math.round(time * 1e6) * 9301 + 49297) % 233280 || 1;
   const rand = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
   for (let y = 0, i = 0; y < h; y++) {
     const scanK = scan && (y % 3 === 0) ? 1 - scan * 0.45 : 1;

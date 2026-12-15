@@ -1,6 +1,7 @@
 // Export iOS seulement. Les vidéos restent sur disque. Le pont reçoit les
 // paramètres des calques et les images fixes, jamais les images des rushs.
 import { modelPose } from './modelpreview.js';
+import { layerFrames } from './frameTiming.js';
 import { animFx, lookOf, needsPixels, propsAt, processPixels, BLENDS, MASKS } from './effects.js';
 import { drawText } from './text.js';
 import { motionUnit, introLength } from './kinetic.js';
@@ -27,7 +28,7 @@ export function copyCandidate(plan, customRate) {
 
 // Fin de l'animation interne de drawText, en temps source. Après l'entrée
 // une seule texture suffit, même si le titre reste affiché plusieurs minutes.
-function titleIntro(c) {
+export function titleIntro(c) {
   if (widgetOf(c)) return widgetIntro;
   if (accentOf(c)) return accentIntro;
   if (editorialOf(c)) return editorialIntro;
@@ -51,7 +52,7 @@ export function titleLayer(c, z, fps, cut) {
   const duration = (c.out - c.in) / c.speed;
   const sourceEnd = titleIntro(c);
   if (sourceEnd == null || (sourceEnd && c.words?.length)) return null;
-  const intro = Math.min(duration, Math.max(0, sourceEnd / (c.style?.animSpeed || 1) - c.in) / c.speed);
+  const intro = Math.min(duration, sourceEnd / (c.style?.animSpeed || 1) / c.speed);
   if (intro * fps > 180 || c.keys?.some(k => k.scale !== c.keys[0].scale)) return null;
   return { c, item:{ start:c.start, end:c.start+duration, z }, cut, intro,
     count:animated(c) ? Math.ceil(duration * fps) : 1 };
@@ -112,7 +113,7 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
         shadow: c.frame?.sh || 0, glow: c.frame?.gc || '' });
     }
     const prev = transitionSource(clips, c);
-    const cut = incoming.get(c);
+    let cut = incoming.get(c);
     if (cut) {
       if (!transitions.has(cut.type)) {
         if (!extended) return null;
@@ -126,6 +127,12 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
           !transitions.has(c.trans.type)) {
         if (!extended) return null;
         patches.push([c.start-item.overlap,c.start]);
+      }
+      // Un titre découpé en textures ne doit pas recommencer le raccord à chaque image.
+      if (text) {
+        cut = { at:c.start, d:item.overlap, type:item.transition, z:item.z };
+        delete item.overlap;
+        delete item.transition;
       }
     }
     if (patch) {
@@ -241,9 +248,13 @@ export async function compositionPayload(plan, signal, report = () => {}, stage)
     }
     const cuts = [item.start];
     if (intro) {
-      for (let frame = Math.ceil(item.start * fps) + 1; frame / fps < item.end; frame++) {
-        cuts.push(frame / fps);
-        if (frame / fps >= item.start + intro) break;
+      const timing = { start:item.start, end:item.end };
+      if (cut) modelTiming(timing,cut);
+      const grid = layerFrames(timing,fps);
+      for (let i = 1; i < grid.count; i++) {
+        const time = grid.at(i);
+        cuts.push(time);
+        if (time >= item.start + intro) break;
       }
     }
     if (c.words && ['karaoke', 'mot'].includes(c.style?.mode)) {
@@ -256,8 +267,11 @@ export async function compositionPayload(plan, signal, report = () => {}, stage)
     for (let j = 0; j < cuts.length - 1; j++) {
       signal.throwIfAborted();
       const start = cuts[j], end = cuts[j + 1];
-      const first = Math.ceil(start * fps - 1e-7);
-      const sample = intro ? Math.max(start, first / fps) : (start + end) / 2;
+      const layer = { ...item, start, end };
+      if (cut) modelTiming(layer,cut);
+      const grid = layerFrames(layer,fps);
+      layer.firstFrame = grid.first;
+      const sample = intro ? grid.at(0) : (start + end) / 2;
       const title = c.text != null ? titleBitmap(c, sample, width, height) : null;
       if (c.text != null && !title) continue;
       const data = title?.data ?? (m?.type === 'image' && !item.imageFile ? await still(m) : undefined);
@@ -267,9 +281,9 @@ export async function compositionPayload(plan, signal, report = () => {}, stage)
       const dynamicBlur = c.animIn?.type === 'blur' || c.animOut?.type === 'blur';
       const samples = c.stab?.samples;
       let stabIndex = 0;
-      const frames = count === 1 ? 1 : Math.max(1, Math.ceil(end * fps - 1e-7) - first);
+      const frames = count === 1 ? 1 : grid.count;
       for (let i = 0; i < frames; i++) {
-        const t = Math.max(start, Math.min(end - 1e-8, (first + i) / fps));
+        const t = Math.max(start, Math.min(end - 1e-8, grid.at(i)));
         const pose = title ? titlePose(c, t, width, height, title)
           : modelPose(c, t, width, height, m.width, m.height, !!stage);
         if (stage && (dynamicBlur || samples?.length)) {
@@ -300,13 +314,12 @@ export async function compositionPayload(plan, signal, report = () => {}, stage)
           lastYield = performance.now();
         }
       }
-      const layer = { ...item, start, end, data, poses };
+      Object.assign(layer,{ data, poses });
       if (adjustments.length) layer.adjustments = adjustments;
       if (stage && data) {
         layer.texture = await stage.texture(data);
         delete layer.data;
       }
-      if (cut) modelTiming(layer,cut);
       visual.push(layer);
     }
   }

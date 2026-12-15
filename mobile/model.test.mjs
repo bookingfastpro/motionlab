@@ -4,6 +4,8 @@ import {state,appendClips,undo,splitSelected,resetHistory,deleteSelected,clipEnd
   addText,extractAudio,timelineRows,closeFirstTrim} from '../src/state.js'
 import {assemble,layouts,buildPlan,validate,transitions,transitionOptions} from './model.mjs'
 import {exportSettings,rgbHex} from './model.mjs'
+import {texturePlan,textureIndex} from './textures.mjs'
+import {modelPose} from '../src/modelpreview.js'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -23,6 +25,54 @@ test('Les deux moteurs gardent les originaux, la piste longue et le cadrage',()=
     assert.equal(plan.length,60)
     assert.equal(plan.audio.length,3)
   }
+})
+test('Transitions vers un modèle et un rush à 30 i/s : chaque image de sortie a sa propre pose',()=>{
+  const c=state.clips[1]
+  state.media.forEach(m=>m.fps=30)
+  c.trans={type:'slideLeft',dur:.5}
+  c.frame={w:.5,h:1,z0:1,z1:1.75}
+  c.animIn={type:'blur',dur:1}
+  for(const linked of [true,false]){
+    c.linkId=linked?'model':null
+    for(const fps of [24,25,30,50,60,120]){
+      const plan=buildPlan(state,'ios',720,{fps})
+      const item=plan.visual[1]
+      assert.equal(item.firstFrame,Math.ceil(4.5*fps))
+      assert.equal(item.poses.length,10*fps-item.firstFrame)
+      const segment=item.poses.slice(1,Math.floor(fps*.9))
+      // Le début du zoom cubique peut encore être invisible à 0,0001 pixel près.
+      for(let i=0;i<segment.length;i++){
+        const t=(item.firstFrame+i+1)/fps
+        assert.deepEqual(segment[i],modelPose(c,(t+5.5)/2,plan.width,plan.height,1280,720,true))
+      }
+      assert.equal(new Set(item.adjustments.slice(1,Math.floor(fps*.9)).map(a=>a[0])).size,segment.length)
+      assert.equal(plan.audio.find(a=>a.file==='b.mp4').start,5)
+      assert.equal(plan.audio.find(a=>a.file==='song.mp4').start,0)
+      assert.equal(plan.length,60)
+    }
+  }
+})
+test('Un titre continu ne se fige pas après quatre secondes et son cache dépend de la cadence',()=>{
+  const c={id:'title',start:1.007,in:.2,out:12.2,speed:2,text:'Test',style:{textAnim:'wave'}}
+  const keys=new Set()
+  for(const fps of [24,25,30,50,60,120]){
+    const item={start:c.start,end:c.start+6,firstFrame:Math.ceil(c.start*fps)}
+    const plan=texturePlan({width:720,height:1280,fps},item,c)
+    keys.add(plan.key)
+    assert.equal(plan.count,6*fps)
+    const time=(item.firstFrame+5*fps)/fps
+    assert.ok(Math.abs(plan.at(5*fps)-(.2+(time-c.start)*2))<1e-10)
+    assert.equal(textureIndex({...item,textureRate:fps,textureCount:plan.count},c,time),5*fps)
+  }
+  assert.equal(keys.size,6)
+})
+test('Les calques fixes et les mots inchangés ne dupliquent pas leurs textures',()=>{
+  const c={start:0,in:0,out:60,speed:1,text:'Un deux',style:{mode:'karaoke'}}
+  const plan={width:2160,height:3840,fps:120},item={start:0,end:60,firstFrame:0}
+  assert.equal(texturePlan(plan,item,c).count,1)
+  const {frames,count}=texturePlan(plan,item,{...c,words:[{start:0},{start:.255}]})
+  assert.equal(count,7200)
+  assert.deepEqual([...new Set(frames)],[0,31])
 })
 test('Export 4K à débit réglable, sans changer l’horloge de prévisualisation',()=>{
   state.clips[0].motion={id:'push'}

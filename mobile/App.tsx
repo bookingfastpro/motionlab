@@ -13,7 +13,7 @@ import {Intro} from './intro'
 import {Adjust} from './adjust'
 import {ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,tools,library} from './ui'
-import {materialize,montage} from './graphics'
+import {materialize,montage,clearOverlays} from './graphics'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
 import {sounds} from './generated/library'
@@ -174,12 +174,15 @@ function Studio(){
   function exportFile(opt:any){
     return run('Export natif en cours…',async()=>{
       abort.current=false
-      const raw=await materialize(buildPlan(s,Platform.OS,opt.short,opt),s.clips,()=>!abort.current)
-      if(!raw||abort.current)return
-      encode(true)
-      try{const uri=await engine.render(raw);if(!abort.current)resultTo(uri)}
-      catch(e){if(!abort.current)throw e}
-      finally{encode(false)}
+      const temporary:File[]=[]
+      try{
+        const raw=await materialize(buildPlan(s,Platform.OS,opt.short,opt),s.clips,()=>!abort.current,false,temporary)
+        if(!raw||abort.current)return
+        encode(true)
+        const uri=await engine.render(raw)
+        if(!abort.current)resultTo(uri)
+      }catch(e){if(!abort.current)throw e}
+      finally{encode(false);clearOverlays(temporary)}
     })
   }
   async function importProject(){
