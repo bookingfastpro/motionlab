@@ -784,6 +784,12 @@ function snapshot(e) {
   try { e.snap.getContext('2d').drawImage(el, 0, 0, w, h); e.snapOk = true; } catch { e.snapOk = false; }
 }
 /** Source à dessiner : la vidéo, ou sa dernière image connue pendant une recherche. */
+export function clipFrame(c) {
+  const entry=els.get(c.id);
+  if(!entry || !isActive(c,state.time))return null;
+  const frame=frameSrc(entry);
+  return frame?.videoWidth || frame?.naturalWidth || frame?.getContext ? frame : null;
+}
 const frameSrc = (e) => (e.kind === 'video' && e.el.readyState < 2 && e.snapOk ? e.snap : e.el);
 
 function mediaSize(e) {

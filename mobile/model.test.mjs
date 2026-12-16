@@ -408,3 +408,18 @@ test('Le plan iOS applique le ralenti uniquement à la vidéo et garde le son or
     assert.equal(after.personMask,undefined)
   }
 })
+
+test('LUT iOS · même réglage sur le seul clip ciblé en lecture et à l’export 4K',()=>{
+  const c=state.clips.find(c=>c.mediaId==='a')
+  const lut={id:'fjord',amount:66,contrast:15,chroma:7,skin:32,warmth:-8}
+  c.lut=lut
+  const preview=buildPlan(state,'ios')
+  const movie=buildPlan(state,'ios',2160,{fps:60})
+  for(const plan of [preview,movie]){
+    assert.deepEqual(plan.visual[0].grade.lut,lut)
+    assert.equal(plan.visual[1].grade?.lut,undefined)
+    assert.deepEqual(plan.audio,preview.audio)
+  }
+  c.lut.amount=0
+  assert.equal(buildPlan(state,'ios').visual[0].grade?.lut,undefined)
+})

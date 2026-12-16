@@ -154,7 +154,7 @@ function renderCtxBar() {
         tab('sound', 'Volume');
       }
       action('fxpack','fx','Effets +');
-      tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color');
+      tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color'); tab('lut');
       items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
       tab('fx'); tab('quality'); tab('ai');
       if (type === 'video' && !detached) action('detach', 'audio', 'Séparer le son');
@@ -731,6 +731,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target.matches?.('input, select, textarea') && e.target.type !== 'range') return;
+  if (e.target.matches?.('#propsBody input[type=range]') && /^(Home|End|ArrowLeft|ArrowRight|ArrowUp|ArrowDown)$/.test(e.key)) return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { e.preventDefault(); player.toggle(); }
   else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }

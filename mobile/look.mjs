@@ -24,7 +24,7 @@ export function mobileLook(clip){
 // Seules ces propriétés modifient la table colorimétrique. Netteté, grain,
 // etc. sont déjà appliqués par le compositeur, sans fichier supplémentaire.
 export function cubeGrade(grade){
-  const keys=['temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt']
+  const keys=['lut','temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt']
   if(!keys.some(key=>grade[key]))return null
   return Object.fromEntries([...keys,'shadowColor','highlightColor','duo'].map(key=>[key,grade[key]]))
 }

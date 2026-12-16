@@ -1,3 +1,6 @@
+import {LUTS,lutControls,lutSettings} from './luts.js';
+import {drawDemo} from './demoArt.js';
+import {postProcess} from './effects.js';
 // Panneau « Réglages » du clip sélectionné : en-tête avec aperçu, onglets à icônes, réglages groupés en cartes.
 import { adjacentBlock } from './cut.js';
 import { toast, icon } from './ui.js';
@@ -109,6 +112,14 @@ const TRANSITION = [
   { type: 'button', id: 'transAll', label: 'Appliquer à toutes les coupes' },
 ];
 
+const lutDefaults=Object.fromEntries(lutControls.map(([key,,,,initial])=>[key,initial]));
+const hasLut=(_,c)=>!!lutSettings(c.lut);
+const LUT_PANEL=[
+  {type:'lutGallery'},
+  card('Réglages de la LUT',{when:hasLut}),
+  ...lutControls.map(([key,label,min,max,reset])=>rng(label,sub('lut',key,lutDefaults),min,max,1,{reset,unit:'%',when:hasLut})),
+  {type:'button',id:'lutOriginal',label:'Retirer la LUT',when:hasLut}
+];
 const COLOR = [
   { type: 'filterInfo' },
   card('Lumière'),
@@ -305,6 +316,7 @@ const TABS = [
   { id: 'base', label: 'Base', icon: 'move', when: (t) => isVisual(t), controls: BASE },
   { id: 'anim', label: 'Animer', icon: 'anim', when: (t) => isVisual(t), controls: ANIMATION },
   { id: 'trans', label: 'Transition', icon: 'trans', when: (t, c) => isVisual(t) && !!prevAdjacent(c), controls: TRANSITION },
+  { id: 'lut', label: 'LUT', icon: 'tpl', when: (t) => t==='video'||t==='image', controls:LUT_PANEL },
   { id: 'color', label: 'Couleur', icon: 'filter', when: (t) => t === 'video' || t === 'image', controls: COLOR },
   { id: 'fx', label: 'Effets', icon: 'fx', when: (t) => t === 'video' || t === 'image', controls: EFFECTS },
   { id: 'quality', label: 'Qualité', icon: 'hd', when: (t) => t === 'video' || t === 'image', controls: QUALITY },
@@ -456,6 +468,7 @@ function controlHtml(ctl, i, c, type) {
         <button id="smoothBtn" class="btn-block">Créer le ralenti fluide</button>
         <p class="hint">Calcule les images manquantes pour un ralenti sans saccades. Crée une nouvelle version du clip.</p>`;
     }
+    case 'lutGallery': return '<div id="lutGallery" class="card"></div>';
     case 'filterInfo': {
       const f = c.filter?.id ? filterById(c.filter.id) : null;
       return `<div class="card"><div class="card-head"><span>Filtre</span></div>
@@ -494,7 +507,7 @@ function buildBody(controls, c, type) {
       open = true;
       return;
     }
-    const standalone = ['filterInfo', 'audioTools', 'cleanStatus', 'captionTools', 'textarea', 'templateStrip', 'qstatus', 'status'].includes(ctl.type);
+    const standalone = ['lutGallery','filterInfo', 'audioTools', 'cleanStatus', 'captionTools', 'textarea', 'templateStrip', 'qstatus', 'status'].includes(ctl.type);
     if (standalone && open) { html += '</div>'; open = false; }
     if (!standalone && !open) { html += '<div class="card">'; open = true; }
     html += controlHtml(ctl, i, c, type);
@@ -826,6 +839,7 @@ export function renderProps() {
     emit();
   };
 
+  if ($('lutGallery')) renderLuts($('lutGallery'),c);
   // galerie des transitions
   body.querySelectorAll('[data-tcat]').forEach((b) => { b.onclick = () => { transCat = b.dataset.tcat; renderProps(); }; });
   showTransitions(body);
@@ -978,6 +992,7 @@ export function renderProps() {
       case 'base': Object.assign(c, { x: 0, y: c.caption ? c.y : 0, scale: 1, rot: 0, opacity: 1, keys: null }); if (type === 'video') c.speed = 1; break;
       case 'anim': c.animIn = c.animOut = c.animLoop = c.motion = null; break;
       case 'trans': c.trans = null; break;
+      case 'lut': c.lut=c.lut?{id:c.lut.id}:null; break;
       case 'color': c.color = null; c.filter = null; break;
       case 'ai': c.removeBg = false; break;
       case 'quality': c.quality = null; c.stab = null; break;
@@ -1024,4 +1039,76 @@ export function cleanText(m, c) {
   if (e.state === 'ready') return 'Son nettoyé : c\'est lui que tu entends et qui sera exporté.';
   if (e.state === 'none') return 'Ce clip n\'a pas de son à nettoyer.';
   return 'Nettoyage du son impossible sur ce clip.';
+}
+
+function renderLuts(host,c) {
+  const cats=[...new Set(LUTS.map(p=>p.cat))];
+  const active=LUTS.find(p=>p.id===c.lut?.id);
+  const base=document.createElement('canvas');
+  base.width=184;base.height=136;
+  const g=base.getContext('2d');
+  const apply=id=>{
+    if(id===c.lut?.id)return;
+    player.pause();
+    if(state.time<c.start||state.time>=clipEnd(c))player.seek(c.start);
+    checkpoint();
+    c.lut=id?{...lutSettings(c.lut),id}:null;
+    emit();
+  };
+  if($('lutOriginal'))$('lutOriginal').onclick=()=>apply(null);
+  const title=document.createElement('div');
+  title.className='card-head';
+  title.innerHTML='<span>'+(active?.name||'Choisir une LUT')+'</span><small>36 LUT · SDR</small>';
+  const bar=document.createElement('div'),grid=document.createElement('div');
+  bar.className='cat-chips in-card';grid.className='tile-grid cols-3';
+  host.append(title,bar,grid);
+  function paint(){
+    const tiles=[...grid.querySelectorAll('canvas')];
+    function next(){
+      const canvas=tiles.shift();
+      if(!canvas?.isConnected)return;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(base,0,0);
+      postProcess(ctx,base.width,base.height,{lut:{id:canvas.parentNode.dataset.lut}});
+      if(tiles.length)requestAnimationFrame(next);
+    }
+    requestAnimationFrame(next);
+  }
+  function select(cat){
+    for(const button of bar.children)button.classList.toggle('active',button.textContent===cat);
+    grid.replaceChildren();
+    for(const p of LUTS.filter(p=>p.cat===cat)){
+      const tile=document.createElement('button');
+      tile.className='tile-opt'+(active===p?' on':'');
+      tile.dataset.lut=p.id;tile.title=p.name;
+      tile.setAttribute('aria-pressed',String(active===p));
+      tile.innerHTML='<canvas width="184" height="136"></canvas><span>'+p.name+'</span>';
+      tile.onclick=()=>apply(p.id);
+      grid.append(tile);
+    }
+    paint();
+  }
+  for(const name of cats){
+    const button=document.createElement('button');
+    button.textContent=name;button.onclick=()=>select(name);bar.append(button);
+  }
+  function capture(img){
+    const w=img.videoWidth||img.naturalWidth||img.width,h=img.videoHeight||img.naturalHeight||img.height;
+    if(!w||!h)return false;
+    const k=Math.max(base.width/w,base.height/h);
+    g.drawImage(img,(base.width-w*k)/2,(base.height-h*k)/2,w*k,h*k);
+    return true;
+  }
+  const frame=player.clipFrame(c);
+  if(!frame||!capture(frame)){
+    drawDemo(g,base.width,base.height);
+    const thumb=mediaOf(c)?.thumb;
+    if(thumb){
+      const img=new Image();
+      img.onload=()=>{if(host.isConnected&&capture(img))paint()};
+      img.src=thumb;
+    }
+  }
+  select(active?.cat||cats[0]);
+
 }

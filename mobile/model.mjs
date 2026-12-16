@@ -134,7 +134,7 @@ export function buildPlan(s,platform,short=720,settings=null){
     item.line=(c.frame?.bw||0)*short/1000
     item.shadow=c.frame?.sh||0
     item.glow=rgbHex(c.frame?.gc||'')
-    if(c.filter?.id||c.color||c.chroma?.on||c.quality){
+    if(look.lut||c.filter?.id||c.color||c.chroma?.on||c.quality){
       item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
     }

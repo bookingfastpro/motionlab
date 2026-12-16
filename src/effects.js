@@ -1,3 +1,4 @@
+import {lutSettings,lutCube,sampleLut} from './luts.js';
 // Effets visuels : images clés, animations, transitions, filtres couleur, fond vert, masques.
 import { FILTERS } from './filters.js';
 import { motionPose } from './movements.js';
@@ -180,6 +181,8 @@ export function lookOf(c) {
   const k = f ? (c.filter.amount ?? 100) / 100 : 0;
   const col = c.color || {};
   const L = {};
+  const lut = lutSettings(c.lut);
+  if (lut?.amount) L.lut = lut;
   for (const key of LOOK_NUM) L[key] = (f?.p[key] || 0) * k + (col[key] || 0);
   // onglet Qualité : réduction du bruit et amélioration (netteté + clarté dosées)
   const q = c.quality || {};
@@ -220,7 +223,7 @@ export function cssFilter(col, extraBlur, S) {
 /** Ce clip a-t-il besoin d'un traitement pixel par pixel ? */
 export const needsPixels = (c) => {
   const L = lookOf(c);
-  return !!(L.wb || L.denoise || L.temperature || L.tint || L.vignette || L.sharpen || L.clarity || L.fade || L.grain || L.bloom || L.scanlines
+  return !!(L.lut || L.wb || L.denoise || L.temperature || L.tint || L.vignette || L.sharpen || L.clarity || L.fade || L.grain || L.bloom || L.scanlines
     || L.rgbShift || L.shadowAmt || L.highlightAmt || L.duoAmt || L.leak || L.posterize || c.chroma?.on);
 };
 
@@ -355,6 +358,8 @@ export function processPixels(img, c, L = lookOf(c), blurred = null, time = 0) {
       }
     }
   }
+  const lut = L.lut && lutCube(L.lut);
+  const pixel = lut && [0,0,0];
   const temp = (L.temperature || 0) / 100; // -1..1
   const tr = 1 + 0.18 * temp, tb = 1 - 0.18 * temp, tg = 1 + 0.03 * temp;
   const tint = (L.tint || 0) / 100; // + magenta, − vert
@@ -397,6 +402,10 @@ export function processPixels(img, c, L = lookOf(c), blurred = null, time = 0) {
         if (da) { r += (d1r + (d2r - d1r) * lum - r) * da; g += (d1g + (d2g - d1g) * lum - g) * da; b += (d1b + (d2b - d1b) * lum - b) * da; }
       }
       if (fade) { const lift = 255 * fade * 0.16, k = 1 - fade * 0.22; r = lift + r * k; g = lift + g * k; b = lift + b * k; }
+      if (lut) {
+        sampleLut(lut,r,g,b,pixel);
+        r=pixel[0]; g=pixel[1]; b=pixel[2];
+      }
       if (post) {
         const q = 255 / (post - 1);
         r = Math.round(r / q) * q; g = Math.round(g / q) * q; b = Math.round(b / q) * q;

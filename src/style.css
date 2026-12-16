@@ -1367,3 +1367,9 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
 @media (max-width: 900px) {
   .rail [data-tool="filters"], .rail [data-tool="fxpack"] { display:none; }
 }
+
+#lutGallery .cat-chips { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+#lutGallery .cat-chips button { padding:0 2px; min-width:0; font-size:11px; }
+#lutGallery .tile-opt span { color:var(--muted); font-size:11px; }
+#lutGallery .tile-opt.on span { color:var(--beam); }
+#lutGallery small { color:var(--muted); font-size:11px; }

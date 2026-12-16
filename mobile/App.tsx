@@ -597,7 +597,7 @@ function Studio(){
                 transport(edit.isActive(c,s.time)?s.time:c.start)
                 showKeys(keyClip===c.id?null:c.id)
               }}/>}
-              <Tap id="filter" label="Filtres" run={()=>show('Filtres')}/><Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
+              <Tap id="filter" label="Filtres" run={()=>show('Filtres')}/>{ios&&<Tap id="palette" label="LUT" run={()=>show('LUT')}/>}<Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
             {ios&&['image','video'].includes(kind)&&<Tap id="spark" label="IA" run={()=>show('IA')}/>}
             {ios&&kind==='video'&&<Tap id="speed" label="Ralenti" run={()=>show('Ralenti')}/>}
             {kind==='text'&&<Tap id={item?'palette':'type'} label="Style" run={()=>editElement('Style')}/>}

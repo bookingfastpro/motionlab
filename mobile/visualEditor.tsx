@@ -1,3 +1,4 @@
+import {lutControls,lutSettings,LUTS} from '../src/luts.js'
 import React,{useEffect,useRef,useState} from 'react'
 import {View,Text,Image,Pressable,Platform,ScrollView,ActivityIndicator,Alert} from 'react-native'
 import * as Pick from 'expo-image-picker'
@@ -23,7 +24,7 @@ import {retimeEdits} from './smart.mjs'
 import {useStill} from './still'
 
 const transitions=transitionOptions(Platform.OS)
-export const visualPanels=['IA','Ralenti','Masque','Fusion','Fond vert','Animer','Transition','Modèle','Position','Filtres','Effets +']
+export const visualPanels=['IA','Ralenti','Masque','Fusion','Fond vert','Animer','Transition','Modèle','Position','Filtres','LUT','Effets +']
 const rowWrap={flexDirection:'row' as const,flexWrap:'wrap' as const,gap:6}
 // La vignette illustre la direction du raccord. Le toucher court fait jouer
 // le vrai compositeur sur les deux rushs, à la coupe de la timeline.
@@ -160,7 +161,7 @@ function ModelOptions({parts,media,replace,update,browse,busy}:any){
 }
 
 export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
-  const model=panel==='Modèle',transition=panel==='Transition',motion=panel==='Effets +',gallery=motion||panel==='Filtres'
+  const model=panel==='Modèle',transition=panel==='Transition',motion=panel==='Effets +',lut=panel==='LUT',gallery=motion||lut||panel==='Filtres'
   const [base]=useState<any[]>(()=>model?linkedClips(clip):[clip])
   const [request,change]=useState<any>(null)
   const [added,store]=useState<any[]>([])
@@ -176,7 +177,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   const parts=request?.parts||base
   const target=parts[0]
   const media=[...s.media,...added]
-  const filterPreview=Platform.OS==='ios'&&panel==='Filtres'
+  const filterPreview=Platform.OS==='ios'&&(panel==='Filtres'||lut)
   const frame=useStill(clip,mediaOf(clip),time,420,filterPreview||panel==='Masque'||panel==='Fond vert')
   const source=usePixels(frame,panel==='Fond vert',true)
   const area=useRef({width:1,height:1})
@@ -242,8 +243,10 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
     },145)
     return ()=>{active=false;clearTimeout(handle)}
   },[request,ready,edits])
-  const field=motion?'motion':'filter'
-  const fx=target[field]
+  const field=lut?'lut':motion?'motion':'filter'
+  const fx:any=lut?lutSettings(target.lut):target[field]
+  const [channel,setChannel]=useState('amount')
+  const [key,label,min,max,initial,symbol]:any=lutControls.find(([id])=>id===channel)!
   const mask=panel==='Masque'
   const ck={color:'#00ff00',similarity:40,smooth:20,spill:50,...target.chroma}
   function chroma(values:any){patch({chroma:{...ck,...values}})}
@@ -253,12 +256,21 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   }
   return <View style={{flex:1,gap:8}}>
     {gallery?<Gallery title={panel} filterFrame={filterPreview?frame:undefined} current={fx?.id} audition
-      choose={(a:any)=>patch({[field]:a.id?motion?{id:a.id,amount:1,rate:1}:{id:a.id,amount:100}:null},motion?clip.start:time,motion,Math.min(clipEnd(clip),clip.start+3))}>
-      <View style={kit.row}>
+      choose={(a:any)=>patch({[field]:a.id?lut?{...fx,id:a.id}:motion?{id:a.id,amount:1,rate:1}:{id:a.id,amount:100}:null},motion?clip.start:time,motion,Math.min(clipEnd(clip),clip.start+3))}>
+      {lut&&fx?<View style={{gap:6}}>
+        <View style={kit.row}>
+          <Text style={[kit.label,{flex:1}]}>{LUTS.find(p=>p.id===fx.id)?.name}</Text>
+          <Tap id="reset" access="Rétablir les réglages de la LUT" run={()=>patch({lut:{id:fx.id}})}/>
+          <Tap id="trash" access="Retirer la LUT" run={()=>patch({lut:null})}/>
+        </View>
+        <Strip options={lutControls.map(([id,title,,,,icon])=>[id,title,icon])} value={channel} choose={setChannel}/>
+        <ScrubValue key={key} title={label} icon={symbol} min={min} max={max} value={fx[key]??initial} unit="%"
+          onChange={(v:number)=>patch({lut:{...fx,[key]:v}})}/>
+      </View>:<View style={kit.row}>
         <Tap id="reset" access="Aucun effet" run={()=>patch({[field]:null})}/>
         {fx?<View style={{flex:1}}><ScrubValue icon="sliders" title="Intensité" min={0} max={motion?200:100} value={Math.round(fx.amount*(motion?100:1))} unit="%"
           onChange={(v:number)=>patch({[field]:{...fx,amount:v/(motion?100:1)}},motion?clip.start:time,motion,clipEnd(clip))}/></View>:<Text style={kit.label}>Original</Text>}
-      </View>
+      </View>}
       {motion&&fx&&<ScrubValue icon="speed" title="Vitesse" min={25} max={300} unit="%" value={Math.round((fx.rate||1)*100)} onChange={(v:number)=>patch({motion:{...fx,rate:v/100}},clip.start,true,clipEnd(clip))}/>}
     </Gallery>:<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingBottom:16}}>
       {panel==='IA'&&<AIControls key={generation} clip={target} update={update} lock={working}/>}

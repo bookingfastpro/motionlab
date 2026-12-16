@@ -362,3 +362,11 @@ test('Filtres iOS · une capture centrée remplit la carte en portrait et en pay
     for(const x of [0,.5,1])for(const y of [0,.5,1])assert.equal(pickColor(data,x,y),'#00ff00')
   }
 })
+
+import {LUTS} from '../src/luts.js'
+test('LUT · 36 miniatures Skia différentes sans altérer la capture',()=>{
+  const pixels=samplePixels(K),saved=pixels.slice()
+  const shots=new Set(LUTS.map(p=>swatch(K,pixels,p.id,null,true)))
+  assert.equal(shots.size,36)
+  assert.deepEqual(pixels,saved)
+})

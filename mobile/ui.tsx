@@ -1,3 +1,4 @@
+import {LUTS} from '../src/luts.js'
 import React,{useEffect,useState} from 'react'
 import {Platform,ActivityIndicator,Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
 import {SvgXml} from 'react-native-svg'
@@ -81,7 +82,7 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
       </Pressable>)}</View>
   </ScrollView>
 }
-export const library:Record<string,any[]>={...collection,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements}
+export const library:Record<string,any[]>={...collection,LUT:LUTS,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements}
 const thumbs=new Map()
 function Sample({item}:any){
   const [uri,set]=useState(thumbs.get(item))
@@ -107,20 +108,34 @@ export function usePixels(uri:string|undefined,filters:boolean,full:boolean|'cov
   },[uri,filters,full])
   return full&&source?.uri!==uri?null:source
 }
-export function FilterSample({source,id,color}:any){
+// Étaler le calcul des LUT sur plusieurs images, sans ralentir le défilement.
+const pendingLuts=new Set<()=>void>()
+let lutFrame=0
+function nextLut(){
+  const job=pendingLuts.values().next().value
+  if(job){pendingLuts.delete(job);job()}
+  lutFrame=pendingLuts.size?requestAnimationFrame(nextLut):0
+}
+export function FilterSample({source,id,color,lut=false}:any){
   const [uri,set]=useState('')
   useEffect(()=>{
     if(!source)return
     let live=true
-    const handle=requestAnimationFrame(()=>{
+    const paint=()=>{
       if(!live)return
       try{
-        if(!source.results.has(id))source.results.set(id,swatch(Skia,source.pixels,id,color))
+        if(!source.results.has(id))source.results.set(id,swatch(Skia,source.pixels,id,color,lut))
         set(source.results.get(id))
       }catch{set('')}
-    })
+    }
+    if(lut&&!source.results.has(id)){
+      pendingLuts.add(paint)
+      if(!lutFrame)lutFrame=requestAnimationFrame(nextLut)
+      return ()=>{live=false;pendingLuts.delete(paint)}
+    }
+    const handle=requestAnimationFrame(paint)
     return ()=>{live=false;cancelAnimationFrame(handle)}
-  },[source,id])
+  },[source,id,lut])
   return uri?<Image style={u.full} resizeMode="contain" source={{uri}}/>:<Icon id="filter"/>
 }
 
@@ -214,9 +229,10 @@ function ModelDemo({item,ratio,back,choose}:any){
 export function Gallery({title,ratio,choose,children,current,audition,filterFrame}:any){
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
+  const list=React.useRef<FlatList<any>>(null)
   const data=library[title]
   const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
-  const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'
+  const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'||title==='LUT'
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
   const stillFilters=filters&&Platform.OS==='ios'
   const uri=stillFilters?filterFrame:motion||filters?scene():''
@@ -231,17 +247,17 @@ export function Gallery({title,ratio,choose,children,current,audition,filterFram
     {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
-    <FlatList onViewableItemsChanged={motion||filters?track:undefined} extraData={visible} ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
+    <FlatList ref={list} onViewableItemsChanged={motion||filters?track:undefined} extraData={visible} ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
       key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
-        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(audition||!motion&&!model)choose(a)}}>
+        return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(title==='LUT')list.current?.scrollToOffset({offset:0,animated:true});if(audition||!motion&&!model)choose(a)}}>
           <View style={{backgroundColor:'#2b2b38',borderRadius:13,overflow:'hidden',alignItems:'center',justifyContent:'center',borderWidth:2,borderColor:active||current===a.id&&a.id?gold:'transparent',aspectRatio:model?216/320:filters||motion?1:1.55}}>
             {model?<><Image style={u.full} resizeMode="contain" source={(posters as any)[a.id]}/>
               <View style={{position:'absolute',top:6,right:6,padding:5,backgroundColor:'#10101cbb',borderRadius:20}}><Icon id="play" size={13} color="#fff"/></View>
               <LinearGradient style={[StyleSheet.absoluteFill,{justifyContent:'flex-end',padding:7}]} colors={['transparent','transparent','#070711da']}>
                 <Text style={{fontSize:11,color:'#fff',fontWeight:'700'}}>{a.slots} médias · {a.dur} s</Text></LinearGradient></>:
-              stillFilters?(visible.has(a.id)&&source?<FilterSample source={source} id={a.id}/>:
+              stillFilters?(visible.has(a.id)&&source?<FilterSample source={source} id={a.id} lut={title==='LUT'}/>:
                 uri?<Image style={u.full} resizeMode="cover" source={{uri}}/>:<Icon id="filter"/>):
               filters||motion?visible.has(a.id)?<AnimatedSample id={a.id} kind={filters?'pan':undefined} uri={uri}>
                 {filters?<FilterSample source={source} id={a.id}/>:null}

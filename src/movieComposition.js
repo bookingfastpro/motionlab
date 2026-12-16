@@ -1,3 +1,4 @@
+import {lutCube} from './luts.js';
 // Export iOS seulement. Les vidéos restent sur disque. Le pont reçoit les
 // paramètres des calques et les images fixes, jamais les images des rushs.
 import { modelPose } from './modelpreview.js';
@@ -22,7 +23,7 @@ const animated = c => c.motion || c.frame || c.keys?.length ||
 export function copyCandidate(plan, customRate) {
   if (customRate || plan.video?.length !== 1) return false;
   const [v] = plan.video;
-  return v.start === 0 && v.from === 0 && v.speed === 1 && v.scale === 1 &&
+  return !v.grade && !v.cube && v.start === 0 && v.from === 0 && v.speed === 1 && v.scale === 1 &&
     !v.rot && !v.flip && !v.x && !v.y;
 }
 
@@ -218,6 +219,11 @@ export function gradeCube(grade) {
   return new Blob([gradeValues(grade)]);
 }
 export function gradeValues(grade) {
+  // Si aucune autre correction ne doit être fusionnée, conserver la précision flottante.
+  if (grade.lut && !['temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt'].some(k=>grade[k])) {
+    const cube=lutCube(grade.lut);
+    if(cube)return cube;
+  }
   const n=32, data=new Uint8ClampedArray(n*n*n*4);
   for (let i=0;i<n*n*n;i++) {
     data[i*4]=(i%32)*255/31;
@@ -245,7 +251,7 @@ export async function compositionPayload(plan, signal, report = () => {}, stage)
   for (const [index, { c, m, item, count, intro, cut }] of layers.entries()) {
     signal.throwIfAborted();
     const g = item.grade;
-    if (stage && g && (g.shadowAmt || g.highlightAmt || g.duoAmt || g.chroma)) {
+    if (stage && g && (g.lut || g.shadowAmt || g.highlightAmt || g.duoAmt || g.chroma)) {
       const key = JSON.stringify(g);
       if (!cubes.has(key)) cubes.set(key,await stage.cube(gradeCube(g)));
       item.cube = cubes.get(key);
