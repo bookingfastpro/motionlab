@@ -24,6 +24,7 @@ import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
 import { upscaleImage, autoReframe } from './ai.js';
 import { selectSubject } from './subjectDialog.js';
+import {withoutTracking} from './subject.js';
 import { autoAdjust, stabilize, hasAnalysis, STAB_LEVELS, smoothSlowmo, SMOOTH_MODES } from './quality.js';
 import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
@@ -181,6 +182,7 @@ const AI = [
   card('Supprimer le fond'),
   sw('Détourer la personne', prop('removeBg', false), { hint: 'Garde uniquement les personnes. Mets un décor sur la piste du dessous.' }),
   card('Recadrage auto'),
+  { type:'button', id:'resetTracking', label:'Retirer le suivi', when:(_,c)=>!!c?.tracking },
   { type:'button', id:'subjectBtn', label:'Suivre un sujet', when:t=>t==='video' },
   { type: 'button', id: 'reframeBtn', label: 'Suivre le visage' },
   { type: 'hint', text: 'Remplit l\'écran et garde le visage au centre. Idéal pour passer du 16:9 au 9:16.' },
@@ -968,6 +970,9 @@ export function renderProps() {
     finally { if (btn.isConnected) btn.disabled = false; }
   };
   if ($('subjectBtn')) $('subjectBtn').onclick = () => selectSubject(c);
+  if ($('resetTracking')) $('resetTracking').onclick = () => {
+    checkpoint();Object.assign(c,withoutTracking(c));emit();toast('Cadrage initial restauré');
+  };
   if ($('reframeBtn')) $('reframeBtn').onclick = () => aiRun($('reframeBtn'), (s) => autoReframe(c, (t) => { s(t); setTimeout(() => aiMsg(t), 0); }));
   if ($('upscaleBtn')) $('upscaleBtn').onclick = () => aiRun($('upscaleBtn'), (s) => upscaleImage(c, (t) => { s(t); setTimeout(() => aiMsg(t), 0); }));
   if (c.removeBg && tab.id === 'ai') {

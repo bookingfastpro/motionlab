@@ -1,8 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {subjectBox,followSubject} from '../src/subject.js'
+import {subjectBox,followSubject,withoutTracking} from '../src/subject.js'
+import {followFace} from '../mobile/smart.mjs'
 import {subjectTracker} from '../src/subjectTracker.js'
 import {propsAt} from '../src/effects.js'
+
+test('Retirer les suivis successifs restaure les clés manuelles après réouverture',()=>{
+  const clip={in:0,out:2,start:0,speed:1,fit:'contain',scale:1.2,x:.1,y:-.04,
+    keys:[0,1].map(t=>({t,x:t*.05,y:-.1,scale:1.2,opacity:.8,rot:3}))}
+  const m={width:1920,height:1080},rows=[[0,.3,.4],[.3,.5,.5],[.6,.6,.7]]
+  const face=followFace(clip,m,1,rows)
+  assert.equal(face.tracking.kind,'face')
+  const tracked=followSubject(face,m,1,rows)
+  const restored=withoutTracking(JSON.parse(JSON.stringify({...tracked,volume:.3})))
+  assert.deepEqual(restored,{...clip,tracking:null,volume:.3})
+  assert.equal(withoutTracking(clip),clip)
+})
 
 test('Sélection par toucher, glissement inversé et bords du portrait',()=>{
   const p={x:1,y:0}

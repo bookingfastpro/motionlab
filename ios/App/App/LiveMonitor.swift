@@ -184,7 +184,7 @@ private struct Visual {
     }
 }
 
-// En lecture, limiter les voisinages coûteux. L'export garde le graphe complet.
+// Même traitement pour le pré-rendu et le fichier final.
 private func movieGrade(_ input: CIImage, _ g: JSObject, _ rect: CGRect, _ unit: CGFloat, _ t: Double, _ cube: Data?) -> CIImage {
     func amount(_ key: String) -> CGFloat { CGFloat(num(g,key))/100 }
     let temp = amount("temperature"), tint = amount("tint"), fade = amount("fade")
@@ -202,24 +202,14 @@ private func movieGrade(_ input: CIImage, _ g: JSObject, _ rect: CGRect, _ unit:
             "inputRVector":CIVector(x:red,y:0,z:0,w:0),"inputGVector":CIVector(x:0,y:green,z:0,w:0),
             "inputBVector":CIVector(x:0,y:0,z:blue,w:0),"inputBiasVector":CIVector(x:lift,y:lift,z:lift,w:0)])
     }
-    let preview = g["previewDetail"] as? Bool == true
     if amount("denoise") > 0 {
-        let noise = amount("denoise")*0.08
-        if preview {
-            let small = image.transformed(by:CGAffineTransform(scaleX:0.5,y:0.5))
-                .applyingFilter("CINoiseReduction",parameters:["inputNoiseLevel":noise,"inputSharpness":0])
-                .transformed(by:CGAffineTransform(scaleX:2,y:2))
-            image = image.applyingFilter("CIDissolveTransition",parameters:[
-                "inputTargetImage":small,"inputTime":amount("denoise")*0.62]).cropped(to:rect)
-        } else {
-            image = image.applyingFilter("CINoiseReduction",parameters:["inputNoiseLevel":noise])
-        }
+        image = image.applyingFilter("CINoiseReduction",parameters:["inputNoiseLevel":amount("denoise")*0.08])
     }
     if amount("sharpen") > 0 {
         image = image.applyingFilter("CISharpenLuminance",parameters:["inputSharpness":amount("sharpen")*1.6])
     }
     if amount("clarity") > 0 {
-        image = image.applyingFilter("CIUnsharpMask",parameters:["inputRadius":preview ? min(3,14*unit) : 14*unit,"inputIntensity":amount("clarity")])
+        image = image.applyingFilter("CIUnsharpMask",parameters:["inputRadius":14*unit,"inputIntensity":amount("clarity")])
     }
     if amount("bloom") > 0 {
         image = image.applyingFilter("CIBloom",parameters:["inputRadius":20*unit,"inputIntensity":amount("bloom")])

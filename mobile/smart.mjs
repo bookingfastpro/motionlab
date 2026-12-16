@@ -1,5 +1,6 @@
 import {clipEnd} from '../src/state.js'
 import {propsAt} from '../src/effects.js'
+import {withTracking} from '../src/subject.js'
 import {stabilizeTrajectory,cropFor} from '../src/stabilization.js'
 
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
@@ -26,7 +27,7 @@ export function followFace(clip,media,aspect,observations){
     const x=clamp((.5-average(1))*X,(X-1)/2)
     return {...pose,t,scale,x:clip.flip?-x:x,y:clamp((.5-average(2))*Y-.05,(Y-1)/2)}
   })
-  return {...clip,fit:'cover',scale:keys[0].scale,x:keys[0].x,y:keys[0].y,keys:keys.length===1?null:keys}
+  return withTracking(clip,{fit:'cover',scale:keys[0].scale,x:keys[0].x,y:keys[0].y,keys:keys.length===1?null:keys},'face')
 }
 
 // Un seul extrait en cache. Le déplacement du curseur ne relance ni le

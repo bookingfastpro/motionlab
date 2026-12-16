@@ -137,7 +137,6 @@ export function buildPlan(s,platform,short=720,settings=null){
     item.glow=rgbHex(c.frame?.gc||'')
     if(look.lut||c.filter?.id||c.color||c.chroma?.on||c.quality){
       item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
-      if(platform==='ios'&&!settings&&(look.denoise||look.clarity))item.grade.previewDetail=true
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
     }
     const f=c.frame

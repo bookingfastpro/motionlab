@@ -2,6 +2,20 @@ import {propsAt} from './effects.js';
 
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 
+// Sauvegarde sérialisable du cadrage initial, même après plusieurs essais.
+const framing=['fit','scale','x','y','keys'];
+export function withTracking(clip,changes,kind){
+  const before=clip.tracking?.before??JSON.parse(JSON.stringify(
+    Object.fromEntries(framing.map(k=>[k,clip[k]]))));
+  return {...clip,...changes,tracking:{kind,before}};
+}
+export function withoutTracking(clip){
+  if(!clip.tracking)return clip;
+  const original={...clip,tracking:null};
+  for(const key of framing)original[key]=clip.tracking.before[key];
+  return original;
+}
+
 // Rectangle normalisé sur l'original orienté. Un simple toucher sélectionne
 // une petite zone carrée, un glissement trace la zone exacte.
 export function subjectBox(a,b,ratio){
@@ -44,5 +58,5 @@ export function followSubject(clip,media,aspect,rows,zoom=1.35){
     const y=clamp((.5-sy/sum)*h,(1-h)/2,(h-1)/2);
     return {...pose,t,x,y,scale};
   });
-  return {...clip,fit:'cover',keys};
+  return withTracking(clip,{fit:'cover',keys},'subject');
 }

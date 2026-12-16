@@ -206,6 +206,25 @@ public final class MotionEngineModule: Module {
             }
             return result
         }.runOnQueue(DispatchQueue(label:"motion.native.probe",qos:.userInitiated))
+        AsyncFunction("prepareDetail") { (id:String,plan:String,promise:Promise) in
+            let jobs=self.analysis, token=jobs.start(id)
+            self.processing.async {
+                defer { jobs.finish(id) }
+                let name = "source-cache-"+UUID().uuidString.lowercased().replacingOccurrences(of:"-",with:"")+".mp4"
+                let file = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
+                    .appendingPathComponent("motion-graphics").appendingPathComponent(name)
+                do {
+                    let movie = try Movie(plan,token)
+                    try withExtendedLifetime(movie) {
+                        try encodeMP4(movie.source,file,token,movie.bitrate,preview:true)
+                    }
+                    promise.resolve(name)
+                } catch {
+                    try? FileManager.default.removeItem(at:file)
+                    promise.reject("DETAIL",error.localizedDescription)
+                }
+            }
+        }
         AsyncFunction("render") { [weak self] (plan:String,promise:Promise) in
             let token = Progress(totalUnitCount:1000)
             self?.exporting = token

@@ -16,6 +16,7 @@ import { editorialOf, editorialIntro } from './editorial.js';
 import { widgetOf, widgetIntro } from './widgets.js';
 import { personMask, loadSegmenter } from './vision.js';
 import { stabAt } from './quality.js';
+import {prepareDetails,detailFor,invalidateDetail} from './detailCache.js';
 import { renderTransition, releaseTransitionBuffers } from './transitions.js';
 import { propsAt, animFx, transitionFx, colorOf, cssFilter, needsPixels, postProcess, maskPath, COLOR_DEF, frameGeom, framePath, frameShadow, frameBorder } from './effects.js';
 
@@ -426,7 +427,11 @@ function getEl(clip) {
   const cleanUrl = ce?.state === 'ready' ? ce.url : null;
   if (kind === 'audio' && cleanUrl) src = cleanUrl;
   const separate = !precise && clip.volume > 0 && m.hasAudio !== false && previousAtCut(clip);
-  const auxUrl = kind === 'video' ? cleanUrl || (separate ? src : null) : null;
+  const detail = !exporting && !precise && kind==='video' && detailFor(clip,m);
+  // Ne pas substituer la source sous une lecture déjà lancée.
+  const baked=detail?.url && (!state.playing || !e || e.srcUrl===detail.url);
+  const auxUrl = kind === 'video' ? cleanUrl || (separate || (baked && m.hasAudio!==false) ? src : null) : null;
+  if(baked)src=detail.url;
   if (e && e.mediaId === clip.mediaId && e.kind === kind && e.srcUrl === src && (e.auxUrl || null) === auxUrl) return e;
   if (e) dispose(clip.id);
   let el;
@@ -441,6 +446,9 @@ function getEl(clip) {
     el.playsInline = true;
     el.addEventListener('seeked', requestDraw);
     el.addEventListener('loadeddata', requestDraw);
+    if(baked)el.addEventListener('error',()=>{
+      if(els.get(clip.id)?.el===el){invalidateDetail(detail);refresh();}
+    },{once:true});
     // copie de travail illisible (erreur de décodage) : on la fait vérifier et refaire
     if (kind === 'video' && m.native && src === m.previewUrl) el.addEventListener('error', () => { if (els.get(e.id) === e) repairProxy(m); }, { once: true });
     // défilement : la position demandée pendant une recherche en cours est appliquée dès qu'elle se termine
@@ -469,6 +477,7 @@ function getEl(clip) {
     }, { once: true });
   }
   e = { id: clip.id, el, kind, mediaId: clip.mediaId, srcUrl: src, failedFile }; // (e.src est le nœud audio, voir connect)
+  e.baked=!!baked;
   if (auxUrl) {
     const a = document.createElement('audio');
     a.src = auxUrl;
@@ -830,6 +839,7 @@ export function effectScale(dw, dh, w, h, W, H, playback) {
 }
 
 function drawMediaFx(c, e, v, blurExtra) {
+  if(e.baked)c={...c,quality:null};
   const size = mediaSize(e);
   if (!size) return null;
   const [w, h] = size;
@@ -865,7 +875,7 @@ function drawMediaFx(c, e, v, blurExtra) {
   }
   const gpuLut = (lightPreview() || (desktopLut && precise)) && DESKTOP && col.lut && !e.tile && !c.removeBg &&
     cssFilter(col,0,S)==='none' && !needsPixels({...c,lut:null});
-  const gpuDetail = lightPreview() && !e.tile && !c.removeBg && !c.chroma?.on &&
+  const gpuDetail = lightPreview() && !c.quality?.enhance && !c.quality?.denoise && !e.tile && !c.removeBg && !c.chroma?.on &&
     (col.denoise || col.sharpen || col.clarity || col.wb) &&
     !(col.temperature || col.tint || col.fade || col.vignette || col.grain || col.bloom ||
       col.scanlines || col.rgbShift || col.shadowAmt || col.highlightAmt || col.duoAmt || col.leak || col.posterize);
@@ -876,7 +886,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.filter = cssFilter(col,blurExtra,S);
     ctx2d.drawImage(graded,x,y,dw,dh);
   } else if (needsPixels(c) || c.removeBg) {
-    const k = effectScale(dw, dh, w, h, W, H, lightPreview() && (playShort<=540 || col.denoise || col.clarity));
+    const k = effectScale(dw, dh, w, h, W, H, lightPreview() && playShort<=540);
     const ow = Math.max(1, Math.round(dw * k)), oh = Math.max(1, Math.round(dh * k));
     if (!off) { off = document.createElement('canvas'); offCtx = off.getContext('2d', { willReadFrequently: true }); }
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
@@ -1376,13 +1386,15 @@ function drawSequence(run, W, H) {
 let prepEl = null, prepText = '';
 function showPrep(t) {
   if (exporting || !canvas?.parentElement) return;
+  const detail=state.clips.filter(c=>c.quality&&isActive(c,t)).map(c=>detailFor(c,mediaOf(c))).find(e=>e&&!e.url&&!e.failed);
   let m = null;
   for (const c of state.clips) {
     if (c.text != null || c.audioOnly || !isActive(c, t)) continue;
     const x = mediaOf(c);
     if (x && x.native && x.type === 'video' && (x.proxyState === 'making' || x.proxyState === 'checking')) { m = x; break; }
   }
-  const text = monitorIOS.session?.note && !monitorIOS.session.ready ? 'Préparation de la lecture…' :
+  const text = detail ? 'Pré-rendu de l’image · '+detail.progress+' %' :
+    monitorIOS.session?.note && !monitorIOS.session.ready ? 'Préparation de la lecture…' :
     m ? `Préparation de la vidéo pour le montage${m.proxyPct > 0 ? ` · ${m.proxyPct} %` : '…'}` :
     awaitingPreview ? (awaitingPreview.entry.plan.tiles ? 'Préparation du modèle avant lecture…' : 'Préparation de la lecture…') :
     !state.playing && cache.current?.plan.tiles && cache.current.status === 'préparation' ? 'Optimisation du modèle…' :
@@ -1505,6 +1517,7 @@ function requestDraw() {
 
 /** Vide tous les médias chargés (changement de projet). */
 export function resetAll() {
+  prepareDetails([],mediaOf,()=>{});
   joins = { cuts:[], incoming:new Map() };
   monitorIOS.coldStart();
   neighbors.clear();
@@ -1529,6 +1542,10 @@ export function refreshPreview(shortSide) {
 
 /** Après toute modification du projet. */
 export function refresh() {
+  if(!exporting&&!hasNativeImport)prepareDetails(state.clips,mediaOf,done=>{
+    if(done&&!state.playing&&!exporting&&!precise){sync();requestDraw();}
+    showPrep(state.time);
+  });
   neighbors.clear();
   frozenPlan = null;
   prepareSequence();

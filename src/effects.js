@@ -230,7 +230,7 @@ export const needsPixels = (c) => {
 const rgbOf = (hex) => { const n = parseInt(String(hex || '#000000').slice(1), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 let tmp = null, tmpCtx = null;
 function tmpCanvas(w, h) {
-  if (!tmp) { tmp = document.createElement('canvas'); tmpCtx = tmp.getContext('2d', { willReadFrequently: true }); }
+  if (!tmp) { tmp = typeof document==='undefined'?new OffscreenCanvas(w,h):document.createElement('canvas'); tmpCtx = tmp.getContext('2d', { willReadFrequently: true }); }
   if (tmp.width !== w || tmp.height !== h) { tmp.width = w; tmp.height = h; }
   tmpCtx.clearRect(0, 0, w, h);
   return tmpCtx;

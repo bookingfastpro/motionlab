@@ -4,6 +4,7 @@ import {
 } from './state.js';
 import { canvasSize } from './player.js';
 import { trackFace } from './vision.js';
+import {withTracking} from './subject.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -147,6 +148,7 @@ export async function autoReframe(c, status) {
     y: Math.max(-maxY, Math.min(maxY, (dh * (0.45 - f.cy)) / H)), // visage un peu au-dessus du centre
   });
   checkpoint();
+  c.tracking=withTracking(c,{},'face').tracking;
   c.fit = 'cover';
   c.scale = 1;
   if (m.type === 'image' || track.length === 1) {

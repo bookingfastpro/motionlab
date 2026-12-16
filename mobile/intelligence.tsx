@@ -13,7 +13,7 @@ import {aspect} from './model.mjs'
 import {analyze} from './analysisJob'
 import {followFace,stabilizePath} from './smart.mjs'
 import {STAB_LEVELS} from '../src/stabilization.js'
-import {followSubject,subjectBox} from '../src/subject.js'
+import {followSubject,subjectBox,withoutTracking} from '../src/subject.js'
 import {sourceTime} from './controls.mjs'
 import {useStill} from './still'
 
@@ -115,6 +115,10 @@ export function AIControls({clip,time,update,lock}:any){
     </View>
     {!!message&&<Text accessibilityLiveRegion="polite" style={{color:gold}}>{message}</Text>}
     {busy?<Run icon="close" label="Annuler l’analyse" action={cancel}/>:<>
+      {!!clip.tracking&&<Run icon="reset" label="Retirer le suivi" action={()=>{
+        stopPending();select(false);mark(null);set('Cadrage initial restauré.')
+        update([withoutTracking(clip)],start)
+      }}/>}
       {!photo&&engine.trackSubject&&!clip.frame&&<View style={kit.card}>
         <Run icon="move" label={selecting?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting)}}/>
         {selecting&&<>

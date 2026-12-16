@@ -22,7 +22,7 @@ final class LayerStore {
         SHA256.hash(data:Data(key.utf8)).map { String(format:"%02x",$0) }.joined()
     }
     private func valid(_ name:String) -> Bool {
-        name.range(of:"^(overlay-cache-[a-z0-9]+|grade-cache-[a-z0-9]+[.]bin|source-cache-[a-z0-9]+[.]wav)$",options:.regularExpression) != nil
+        name.range(of:"^(overlay-cache-[a-z0-9]+|grade-cache-[a-z0-9]+[.]bin|source-cache-[a-z0-9]+[.](wav|mp4))$",options:.regularExpression) != nil
     }
     private func save() {
         try? JSONEncoder().encode(entries).write(to:index,options:.atomic)

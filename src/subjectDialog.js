@@ -51,7 +51,7 @@ export async function selectSubject(clip){
     if(next){
       if(!state.clips.includes(clip)||mediaOf(clip)!==m){modal.close();return;}
       checkpoint();
-      Object.assign(clip,{fit:next.fit,keys:next.keys});
+      Object.assign(clip,{fit:next.fit,keys:next.keys,tracking:next.tracking});
       modal.close();emit();playRange(position,clipEnd(clip));return;
     }
     run.disabled=true;zoom.disabled=true;canvas.style.pointerEvents='none';
