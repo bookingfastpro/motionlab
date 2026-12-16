@@ -204,7 +204,10 @@ function paint(ctx, text, x, y, s, u, fill, rgb) {
  * Retourne la boîte englobante { x, y, w, h } en pixels du canvas.
  */
 export function drawText(ctx, c, local, W, H) {
-  if(c.style?.planeTilt && !c.style.element && ctx.canvas && typeof document!=='undefined'){
+  // Un titre fixe suivi se déplace comme une texture. Redessiner les glyphes
+  // à chaque zoom arrondirait leur position différemment d'une image à l'autre.
+  const tracked=c.sceneSource&&!c.words?.length&&(!c.style?.textAnim||c.style.textAnim==='none')&&(!c.style?.deco||c.style.deco==='none');
+  if((c.style?.planeTilt||tracked) && !c.style?.element && ctx.canvas && typeof document!=='undefined'){
     return projectedText(ctx,c,local,W,H);
   }
   return paintTitle(ctx,c,local,W,H);
@@ -226,22 +229,22 @@ function projectedText(ctx,c,local,W,H){
     if(!box)return null;
     const S=Math.min(W,H),pad=S*.095;
     const w=Math.min(8192,2*Math.ceil(box.w/2+pad)),h=Math.min(4096,2*Math.ceil(box.h/2+pad));
-    const angle=Math.min(78,Math.abs(c.style.planeTilt))*Math.PI/180;
+    const angle=Math.min(78,Math.abs(c.style.planeTilt||0))*Math.PI/180;
     const k=Math.cos(angle),q=Math.min(slope(angle)/S,.62/h);
     src.width=w;src.height=h;
     g.translate((w-W)/2,(h-H)/2);
     paintTitle(g,flat,local,W,H);
-    const img=document.createElement('canvas'),d=img.getContext('2d');
+    const img=q?document.createElement('canvas'):src,d=img.getContext('2d');
     const half=Math.ceil(k*h/2/(1-q*h/2));
-    img.width=Math.ceil(w/(1-q*h/2));img.height=2*half;
+    if(q){img.width=Math.ceil(w/(1-q*h/2));img.height=2*half;}
     // Inversion de la projection y’ = k y / (1 - q y), ligne par ligne.
-    for(let i=-half;i<half;i++){
+    for(let i=-half;q&&i<half;i++){
       const y=i/(k+q*i),next=(i+1)/(k+q*(i+1));
       if(next<=-h/2||y>=h/2)continue;
       const width=w/(1-q*(y+next)/2);
       d.drawImage(src,0,y+h/2,w,next-y,(img.width-width)/2,i+half,width,1);
     }
-    src.width=0;
+    if(q)src.width=0;
     plane={key,img,w:box.w/(1-q*box.h/2),h:box.h*k/(1-q*box.h/2)};
     if(key){
       planes.delete(id);

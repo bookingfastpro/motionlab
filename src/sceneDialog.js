@@ -1,3 +1,4 @@
+import {defaultDamping} from './sceneDamping.js';
 import {state,mediaOf,clipType,clipEnd,selectedClip,addText,checkpoint,emit} from './state.js';
 import {pause,canvasSize,playRange} from './player.js';
 import {trackSelection,selectionFrame} from './quality.js';
@@ -28,7 +29,7 @@ export async function sceneDialog(existing=null){
       </article>
       <aside><input type="text" maxlength="160" placeholder="Ton texte" aria-label="Texte à suivre">
         <nav class="scene-styles"></nav>
-        ${[['size','Taille',20,200,''],['tilt','Inclinaison',0,78,'°'],['angle','Rotation',-180,180,'°'],['x','Horizontal',-60,60,'%'],['y','Vertical',-60,60,'%'],['smooth','Lissage',0,100,'%']].map(([key,title,min,max,unit])=>
+        ${[['size','Taille',20,200,''],['tilt','Inclinaison',0,78,'°'],['angle','Rotation',-180,180,'°'],['x','Horizontal',-60,60,'%'],['y','Vertical',-60,60,'%'],['smooth','Stabilité',0,100,'%']].map(([key,title,min,max,unit])=>
           `<label>${title}<input type="range" name="${key}" min="${min}" max="${max}" data-unit="${unit}"><output></output></label>`).join('')}
       </aside>
     </section>
@@ -89,7 +90,7 @@ export async function sceneDialog(existing=null){
     b.onclick=()=>choose(a);el('.scene-styles').append(b);
   }
   text.oninput=refresh;
-  for(const r of ranges){r.value=0;r.oninput=refresh;}
+  for(const r of ranges){r.value=r.name==='smooth'?defaultDamping:0;r.oninput=refresh;}
   choose(sceneStyles[0]);
   if(existing){
     el('h3').textContent='Refaire le suivi du titre';
@@ -97,7 +98,7 @@ export async function sceneDialog(existing=null){
     el('.scene-styles').style.display='none';
     for(const r of ranges){
       if(['tilt','size'].includes(r.name))r.parentElement.style.display='none';
-      r.value=existing.sceneSetup?.[r.name]??0;
+      r.value=r.name==='smooth'?(existing.sceneDamping??defaultDamping):(existing.sceneSetup?.[r.name]??0);
     }
     boxes=existing.sceneSetup?.boxes?.map(b=>b.slice())||[];
     refresh();
@@ -136,6 +137,8 @@ export async function sceneDialog(existing=null){
         existing.keys=a.clip.keys.map(k=>({...k,t:existing.in+k.t*existing.speed}));
         existing.out=existing.in+Math.min(limit-position,a.clip.out)*existing.speed;
         existing.sceneSetup=sceneSetup;
+        existing.sceneDamping=a.clip.sceneDamping;
+        existing.sceneAspect=a.clip.sceneAspect;
         state.time=position;emit();
       }else{
         state.time=position;

@@ -52,10 +52,14 @@ function fit(ref,img,pose,level){
   const step=2**level;
   let x=pose.x/step-.5,y=pose.y/step-.5,a=pose.a,b=pose.b;
   const M=new Float64Array(20);
+  // Éliminer les variations d'exposition et de contraste du système.
+  // Une ombre qui passe sur le motif ne doit pas faire pivoter le titre.
+  const bias=new Float64Array(5),gain=new Float64Array(5);
   let best=-1,result=pose;
   if(sd<2)return {...pose,score:-1};
   for(let iter=0;iter<10;iter++){
-    M.fill(0);
+    M.fill(0);bias.fill(0);gain.fill(0);
+    let weight=0,light=0,power=0;
     let count=0,sx=0,sy=0,xx=0,yy=0,xy=0;
     for(const {u,v,value} of samples){
       const X=x+a*u-b*v,Y=y+b*u+a*v;
@@ -66,6 +70,10 @@ function fit(ref,img,pose,level){
       const gy=(read(img,X,Y+1)-read(img,X,Y-1))*.5;
       const ga=gx*u+gy*v,gb=gy*u-gx*v,e=value-val;
       const w=1/(1+(e/Math.max(18,sd))**2);
+      const wv=w*value;
+      weight+=w;light+=wv;power+=wv*value;
+      bias[0]+=w*gx;bias[1]+=w*gy;bias[2]+=w*ga;bias[3]+=w*gb;bias[4]+=w*e;
+      gain[0]+=wv*gx;gain[1]+=wv*gy;gain[2]+=wv*ga;gain[3]+=wv*gb;gain[4]+=wv*e;
       M[0]+=w*gx*gx;M[1]+=w*gx*gy;M[2]+=w*gx*ga;M[3]+=w*gx*gb;M[4]+=w*gx*e;
       M[6]+=w*gy*gy;M[7]+=w*gy*ga;M[8]+=w*gy*gb;M[9]+=w*gy*e;
       M[12]+=w*ga*ga;M[13]+=w*ga*gb;M[14]+=w*ga*e;
@@ -79,6 +87,13 @@ function fit(ref,img,pose,level){
       best=score;result={x:(x+.5)*step,y:(y+.5)*step,a,b};
     }else if(score<best-.02)break;
     if(score>.99999)break;
+    const det=weight*power-light*light;
+    if(det<=1e-6)break;
+    for(let i=0;i<4;i++){
+      const offset=(power*bias[i]-light*gain[i])/det;
+      const contrast=(weight*gain[i]-light*bias[i])/det;
+      for(let j=i;j<5;j++)M[i*5+j]-=offset*bias[j]+contrast*gain[j];
+    }
     M[5]=M[1];M[10]=M[2];M[11]=M[7];M[15]=M[3];M[16]=M[8];M[17]=M[13];
     const energy=M[0]+M[6];
     if(M[0]*M[6]-M[1]*M[1]<energy*energy*.0005)break;
@@ -86,7 +101,7 @@ function fit(ref,img,pose,level){
     if(!solve(M))break;
     const k=Math.max(1,Math.hypot(M[4],M[9])/2,Math.hypot(M[14],M[19])/.06);
     x+=M[4]/k;y+=M[9]/k;a+=M[14]/k;b+=M[19]/k;
-    if(Math.hypot(M[4],M[9],M[14]*10,M[19]*10)<.008)break;
+    if(Math.hypot(M[4],M[9],M[14]*10,M[19]*10)<.001)break;
   }
   return {...result,score:best};
 }

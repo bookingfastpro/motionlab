@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
+import {defaultDamping} from '../src/sceneDamping.js'
 import {sceneStyles,sceneTitle,sceneTiming} from '../src/sceneTitle.js'
 import {Alert,View,Text,TextInput,Pressable,Image,ScrollView} from 'react-native'
 import {useAudioPlayer} from 'expo-audio'
@@ -41,7 +42,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
   const [offset,move]=useState<number>(Number(preset.y))
   const [angle,turn]=useState(0)
   const [horizontal,shift]=useState(0)
-  const [smooth,dampen]=useState(0)
+  const [smooth,dampen]=useState<number>(defaultDamping)
   const [zoom,setZoom]=useState(135)
   const start=time>=clip.start&&time<clipEnd(clip)?time:clip.start
   const timing=React.useMemo(()=>sceneTiming(s,clip,start),[clip,start])
@@ -172,7 +173,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
             <ScrubValue title="Décalage horizontal" icon="move" unit="%" min={-60} max={60} value={horizontal} onChange={shift}/>
             <ScrubValue title="Décalage vertical" icon="move" unit="%" min={-60} max={60} value={offset} onChange={move}/>
             <ScrubValue title="Rotation" icon="sliders" unit="°" min={-180} max={180} value={angle} onChange={turn}/>
-            <ScrubValue title="Lissage" icon="sliders" unit="%" min={0} max={100} value={smooth} onChange={dampen}/>
+            <ScrubValue title="Stabilité du suivi" icon="sliders" unit="%" min={0} max={100} value={smooth} onChange={dampen}/>
           </>:<ScrubValue title="Zoom de suivi" icon="zoom-in" unit="%" min={100} max={250} value={zoom} onChange={setZoom}/>}
           {!!box&&(!writing||createScene)&&<Run icon="play" active label={writing?'Analyser et prévisualiser':'Lancer le suivi'} action={()=>run('subject')}/>}
         </>}

@@ -1,3 +1,4 @@
+import {defaultDamping} from './sceneDamping.js';
 import {LUTS,lutControls,lutSettings} from './luts.js';
 import {drawDemo} from './demoArt.js';
 import {postProcess} from './effects.js';
@@ -269,6 +270,8 @@ function elementControls(item) {
   ];
 }
 const TEXT = [
+  rng('Stabilité du suivi',{get:c=>c.sceneDamping??defaultDamping,set:(c,v)=>{c.sceneDamping=v;}},0,100,1,
+    {unit:'%',reset:defaultDamping,when:(_,c)=>!!c?.sceneSource}),
   { type:'button', id:'retryScene', label:'Refaire le suivi du titre', when:(_,c)=>!!c?.sceneSource },
   { type:'button', id:'freezeScene', label:'Retirer le suivi à cette position', when:(_,c)=>!!c?.sceneSource },
   { type: 'textarea' },

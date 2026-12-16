@@ -1,3 +1,4 @@
+import {sceneKeys,invalidateScene} from './sceneDamping.js';
 import {lutSettings,lutCube,sampleLut} from './luts.js';
 // Effets visuels : images clés, animations, transitions, filtres couleur, fond vert, masques.
 import { FILTERS } from './filters.js';
@@ -22,7 +23,7 @@ const KEY_EPS = 1 / 60;
 
 /** Valeur d'une propriété animable à l'instant t (timeline). */
 export function valueAt(c, key, t) {
-  const keys = c.keys;
+  const keys = c.sceneSource?sceneKeys(c):c.keys;
   if (!keys || !keys.length) return c[key] ?? DEF[key];
   const lt = local(c, t);
   if (lt <= keys[0].t) return keys[0][key];
@@ -50,6 +51,7 @@ export function setKeyed(c, key, v, t) {
     c.keys.sort((a, b) => a.t - b.t);
   }
   k[key] = v;
+  if(c.sceneSource)invalidateScene(c.keys);
 }
 
 // Un geste sur un titre suivi déplace son ancrage dans le plan du décor.
@@ -61,6 +63,7 @@ export function placeInScene(c,key,value,time,aspect){
   const base=propsAt(c,time);
   const delta=value-base[key];
   if(Math.abs(delta)<1e-10)return;
+  invalidateScene(c.keys);
   for(const k of c.keys){
     if(key==='scale')k.scale*=value/Math.max(.001,base.scale);
     else if(key==='rot')k.rot+=delta;

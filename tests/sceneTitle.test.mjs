@@ -85,3 +85,31 @@ test('Le suivi du deuxième rush utilise le temps de l’image entrante',()=>{
   const {keys}=sceneTitle(c,media,16/9,rows,null,timing).clip
   assert.deepEqual(keys.map(k=>k.t),[0,.5,1,2])
 })
+
+test('Stabilité réglable sur un ancien titre sans modifier les clés ni retarder le panoramique',()=>{
+  const keys=Array.from({length:61},(_,i)=>{
+    const t=i/60,n=i===0||i===60?0:(i%2?1:-1)
+    return {t,x:.25*t+n*.00035,y:.03*t,rot:15*t+.11*n,scale:1+t*.1+.002*n,opacity:1}
+  })
+  const before=structuredClone(keys)
+  const c={sceneSource:'v',in:0,out:1,start:0,speed:1,keys}
+  const p=propsAt(c,.5)
+  near(p.y,.015)
+  assert.ok(Math.abs(p.x-.125)<.00006)
+  assert.ok(Math.abs(p.rot-7.5)<.02)
+  assert.ok(Math.abs(p.scale-1.05)<.0004)
+  assert.deepEqual(keys,before)
+  near(propsAt({...c,sceneDamping:0},.5).rot,keys[30].rot)
+  placeInScene(c,'x',.3,.5,16/9)
+  assert.ok(Math.abs(propsAt(c,.5).x-.3)<.0001)
+})
+test('Le filtre laisse passer une secousse réelle et respecte les temps irréguliers',()=>{
+  const keys=Array.from({length:35},(_,i)=>{
+    const t=(i+.3*Math.sin(i))/60
+    return {t,x:.25*t,y:i===17?.021:0,scale:1,rot:0,opacity:1}
+  })
+  const c={sceneSource:'v',in:0,out:1,start:0,speed:1,keys}
+  const p=propsAt(c,keys[17].t)
+  near(p.x,keys[17].x)
+  assert.ok(p.y>.0209)
+})

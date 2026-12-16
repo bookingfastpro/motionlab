@@ -1,3 +1,4 @@
+import {defaultDamping} from './sceneDamping.js';
 import {modelCuts,modelOverlap,transitionSource} from './cut.js';
 import {incomingTime} from './frameTiming.js';
 import {animFx,propsAt} from './effects.js';
@@ -98,25 +99,14 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
   }
   const last=raw.at(-1)?.t;
   if(raw.length<3||(last-start)/c.speed<.1)throw Error('Suivi trop court. Sélectionne un autre détail ou avance moins loin dans le plan.');
-  const smooth=(options.smooth??0)/100*.06*c.speed;
-  const keys=[];
-  for(let i=0;i<raw.length;i++){
-    const r=raw[i],t=relative(r.t);
-
-    let x=0,y=0,scale=0,rot=0,sum=0;
-    const radius=Math.min(smooth*2.5,r.t-start,last-r.t);
-    let j=i;
-    while(j>0&&raw[j-1].t>=r.t-radius)j--;
-    for(;j<raw.length&&raw[j].t<=r.t+radius;j++){
-      const a=raw[j],w=Math.exp(-.5*((a.t-r.t)/(smooth||1))**2);
-      x+=a.x*w;y+=a.y*w;scale+=a.scale*w;rot+=a.angle*w;sum+=w;
-    }
-    scale/=sum;rot=rot/sum+(options.angle||0);
-    const [dx,dy]=rotate((options.x||0)*scale/100,(options.y??preset.y)*scale/100,rot*radians);
-    keys.push({t,x:(x/sum+dx)/W,y:(y/sum+dy)/H,rot,scale,opacity:1});
-  }
+  const measurements=raw.map(r=>({t:relative(r.t),x:r.x/W,y:r.y/H,rot:r.angle,scale:r.scale}));
+  const keys=measurements.map(p=>{
+    const rot=p.rot+(options.angle||0);
+    const [dx,dy]=rotate((options.x||0)*p.scale/100,(options.y??preset.y)*p.scale/100,rot*radians);
+    return {...p,x:p.x+dx/W,y:p.y+dy/H,rot,opacity:1};
+  });
   const limit=options.end??c.out;
   const out=relative(limit-last<=.09?limit:last);
   const style={...preset.style,planeTilt:options.tilt??preset.tilt,size:options.size||preset.style.size};
-  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneSource:c.id}};
+  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneSource:c.id,sceneAspect:aspect,sceneDamping:options.smooth??defaultDamping}};
 }
