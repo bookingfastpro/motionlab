@@ -367,7 +367,7 @@ async function startExport() {
 }
 
 async function runDesktop(width,height,fps,bitrate,duration) {
-  const source=directClip(state.clips,mediaOf,clipType,width,height,duration);
+  const source=directClip(state.clips,mediaOf,clipType,width,height,duration,state.background);
   const signal=controller.signal;
   $('exportEngine').textContent='NVIDIA NVENC · H.265';
   let context;
@@ -386,7 +386,7 @@ async function runDesktop(width,height,fps,bitrate,duration) {
     async render(t){
       if (!context) {
         usingCanvas=true;
-        player.setExporting(true);
+        player.setExporting(true,true);
         player.setResolution(opt.res);
         context=player.canvasEl().getContext('2d');
       }
@@ -396,7 +396,7 @@ async function runDesktop(width,height,fps,bitrate,duration) {
         else reject(Error('Impossible de préparer cette image.'));
       },'image/png'));
     },
-    async save(response){
+    async save(response,gpuLut){
       let url;
       const size=Number(response.headers.get('Content-Length'));
       if (handle){
@@ -411,7 +411,7 @@ async function runDesktop(width,height,fps,bitrate,duration) {
         url=out.url;
       }
       window.studioLastExport={size,url,type:'video/mp4',codec:'H.265 (HEVC)',engine:'NVIDIA NVENC',
-        direct:!!source,w:width,h:height,fps,bitrate:bitrate/1e6,elapsedMs:Math.round(performance.now()-started)};
+        direct:!!source,gpuLut,w:width,h:height,fps,bitrate:bitrate/1e6,elapsedMs:Math.round(performance.now()-started)};
       return size;
     }
   });

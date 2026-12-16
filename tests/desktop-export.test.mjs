@@ -4,6 +4,25 @@ import {ffmpegArgs,validatePlan} from '../scripts/desktopExport.mjs';
 import {directClip} from '../src/desktopExport.js';
 
 const plan={width:3840,height:2160,frames:60,fps:60,bitrate:81000000,start:0,direct:true,crop:[3840,2160,0,0]};
+test('NVENC • Vulkan applique la LUT en RVB avant les marges, sans second étalonnage',()=>{
+  const args=ffmpegArgs({...plan,content:[1920,1080]},true,true,true);
+  const filter=args[args.indexOf('-vf')+1];
+  assert.ok(args.includes('vulkan=vk:NVIDIA'));
+  assert.match(filter,/scale=1920:1080.*format=bgra,libplacebo=lut=look.cube:lut_type=normalized.*pad=3840:2160/);
+  assert.ok(!filter.includes('lut3d='));
+  assert.ok(!ffmpegArgs(plan,true,false,true).includes('-init_hw_device'));
+  assert.throws(()=>validatePlan({...plan,content:[4000,2160]}));
+  assert.throws(()=>validatePlan({...plan,content:[1920,'1080']}));
+});
+test('NVENC • un plan horizontal centré sur fond noir reste natif en portrait',()=>{
+  const c={start:0,in:0,out:1,scale:1,speed:1,x:0,y:0,opacity:1,lut:{id:'nature-punch'}};
+  const media={name:'rush.mp4',url:'blob:test',width:3840,height:2160};
+  const pick=(clip,bg='#000000')=>directClip([clip],()=>media,()=>'video',2160,3840,1,bg);
+  assert.deepEqual(pick(c).content,[2160,1216]);
+  assert.equal(pick(c,'#ffffff'),null);
+  assert.equal(pick({...c,x:.2}),null);
+  assert.equal(pick({...c,rot:3}),null);
+});
 test('NVENC • source 4K60, LUT, durée exacte et son AAC',()=>{
   const args=ffmpegArgs(plan,true,true);
   for(const [key,val] of [['-c:v','hevc_nvenc'],['-b:v','81000000'],['-c:a','aac'],['-t','1'],['-tag:v','hvc1']])

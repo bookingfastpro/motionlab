@@ -2,16 +2,21 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { createWriteStream, createReadStream } from 'node:fs';
+import { createWriteStream, createReadStream, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const exe = process.env.MOTIONLAB_FFMPEG || (process.platform === 'win32'
   ? join(process.env.LOCALAPPDATA || '', 'MotionLab','nvenc','ffmpeg.exe') : 'ffmpeg');
+const vulkanExe = process.env.MOTIONLAB_FFMPEG_VULKAN || (process.platform === 'win32' && !process.env.MOTIONLAB_FFMPEG
+  ? join(process.env.LOCALAPPDATA || '', 'MotionLab','nvenc','full','ffmpeg.exe') : null);
 const formats = new Set([720,1080,1440,2160].flatMap(s =>
   [[16,9],[9,16],[4,5],[1,1]].map(([x,y])=>[x,y].map(n=>Math.round(s*n/Math.min(x,y)/2)*2).join('x'))));
 export function validatePlan(p) {
+  if(p.content && (!p.direct || !Array.isArray(p.content) || p.content.length!==2 ||
+    !p.content.every((n,i)=>Number.isSafeInteger(n) && n>=2 && !(n%2) && n<=(i?p.height:p.width))))
+    throw Error('Dimensions du contenu invalides.');
   if(p.direct && (!Array.isArray(p.crop) || p.crop.length!==4 ||
     !p.crop.every((n,i)=>Number.isSafeInteger(n) && n>=(i<2?2:0) && n<=32768))) throw Error('Recadrage invalide.');
   if (![p.width,p.height,p.fps,p.bitrate,p.frames].every(Number.isSafeInteger) ||
@@ -29,15 +34,25 @@ function probe() {
     .then(()=>true,()=>{availability=null;return false;});
 }
 
-export function ffmpegArgs(p,audio,lut) {
+export function ffmpegArgs(p,audio,lut,gpu=false) {
   validatePlan(p);
   const {width:w,height:h,fps,frames,bitrate,direct}=p;
   const input=direct ? ['-protocol_whitelist','file','-ss',String(p.start),'-f','mov','-i','source.mp4']
     : ['-f','image2pipe','-c:v','png','-framerate',String(fps),'-i','pipe:0'];
-  const filters=direct ? ['fps='+fps,'crop='+p.crop.join(':')+':exact=1','scale='+w+':'+h+':flags=lanczos','setsar=1',
-    ...(lut?['format=gbrp','lut3d=file=look.cube:interp=tetrahedral']:[]),'tpad=stop_mode=clone:stop_duration=1'] : [];
-  filters.push('scale=out_color_matrix=bt709:out_range=tv','format=yuv420p');
-  return ['-hide_banner','-nostdin','-v','error','-progress','pipe:1','-stats_period','0.25',...input,
+  const [cw,ch]=p.content || [w,h];
+  const filters=direct ? ['fps='+fps,'crop='+p.crop.join(':')+':exact=1','scale='+cw+':'+ch+':flags=lanczos','setsar=1'] : [];
+  const useGPU=direct && lut && gpu;
+  if(useGPU) {
+    // La LUT s'applique en RVB normalisé, avant les marges et la conversion NV12.
+    filters.push('format=bgra','libplacebo=lut=look.cube:lut_type=normalized:format=nv12:colorspace=bt709:range=tv:peak_detect=0','format=nv12');
+  } else {
+    if(direct && lut) filters.push('format=gbrp','lut3d=file=look.cube:interp=tetrahedral');
+    filters.push('scale=out_color_matrix=bt709:out_range=tv','format=yuv420p');
+  }
+  if(p.content) filters.push('pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2:black');
+  if(direct) filters.push('tpad=stop_mode=clone:stop_duration=1');
+  return ['-hide_banner','-nostdin','-v','error','-progress','pipe:1','-stats_period','0.25',
+    ...(useGPU?['-init_hw_device','vulkan=vk:NVIDIA']:[]),...input,
     ...(audio?['-protocol_whitelist','file','-f','wav','-i','mix.wav']:[]),
     '-map','0:v:0',...(audio?['-map','1:a:0','-c:a','aac','-b:a','192k','-ar','48000']:['-an']),
     '-map_metadata','-1','-map_chapters','-1','-vf',filters.join(','),'-t',String(frames/fps),
@@ -47,8 +62,9 @@ export function ffmpegArgs(p,audio,lut) {
     '-movflags','+faststart','movie.mp4'];
 }
 
-function encode(job) {
-  const child=spawn(exe,ffmpegArgs(job.plan,job.audio,job.lut),{cwd:job.dir,windowsHide:true});
+function encode(job,gpu=!!(job.plan.direct && job.lut && vulkanExe && existsSync(vulkanExe))) {
+  job.gpu=gpu;
+  const child=spawn(gpu?vulkanExe:exe,ffmpegArgs(job.plan,job.audio,job.lut,gpu),{cwd:job.dir,windowsHide:true});
   job.child=child;
   let errors='',pending='';
   child.stdin.on('error',()=>{});
@@ -59,7 +75,15 @@ function encode(job) {
     for(const line of lines) if(line.startsWith('frame=')) job.progress=Number(line.slice(6));
   });
   child.on('error',err=>{errors=err.message;});
-  job.closed=new Promise(resolve=>child.once('close',code=>{
+  job.closed=new Promise(resolve=>child.once('close',async code=>{
+    if(gpu && code!==0 && !job.cancelled) {
+      try {
+        await rm(join(job.dir,'movie.mp4'),{force:true});
+        if(!job.cancelled) encode(job,false);
+        resolve();
+        return;
+      } catch(err) { errors=err.message; }
+    }
     job.error=code===0 && job.progress===job.plan.frames ? null :
       errors || 'Encodage NVENC incomplet. Vérifie le pilote et l’espace disque.';
     job.done=true;
@@ -97,6 +121,7 @@ export function desktopExport() {
   async function dispose(j) {
     if(!j || j!==job)return;
     job=null;
+    j.cancelled=true;
     clearTimeout(j.timer);
     if(j.child && !j.done) {j.child.kill(); await j.closed;}
     await rm(j.dir,{recursive:true,force:true,maxRetries:4}).catch(()=>{});
@@ -136,7 +161,7 @@ export function desktopExport() {
         touch(j);
         if(action==='cancel'){await dispose(j);return reply({});}
         if(j.error)throw Error(j.error);
-        if(action==='status')return reply({frame:j.progress,done:!!j.done});
+        if(action==='status')return reply({frame:j.progress,done:!!j.done,gpu:j.gpu});
         if(j.busy)throw Error('Envoi déjà en cours.');
         j.busy=true;
         try {

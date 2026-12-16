@@ -21,7 +21,7 @@ export async function desktopAvailable() {
 // Seuls les plans dont le rendu est intégralement reproductible par FFmpeg
 // passent par la voie directe. Tout autre montage garde le compositeur de MotionLab.
 const plain=new Set('id mediaId track start in out speed volume scale x y rot opacity lut fit'.split(' '));
-export function directClip(clips,mediaOf,clipType,width,height,duration) {
+export function directClip(clips,mediaOf,clipType,width,height,duration,background) {
   const visuals=clips.filter(c=>clipType(c)!=='audio');
   if(visuals.length!==1)return null;
   const c=visuals[0], m=mediaOf(c);
@@ -30,6 +30,12 @@ export function directClip(clips,mediaOf,clipType,width,height,duration) {
     c.start!==0 || c.speed!==1 || c.opacity!==1 || c.rot ||
     Math.abs(c.out-c.in-duration)>1e-6 || Object.keys(c).some(k=>!plain.has(k) && c[k]!=null))return null;
   const scale=(c.fit==='cover'?Math.max:Math.min)(width/m.width,height/m.height)*c.scale;
+  if(background==='#000000' && !c.x && !c.y && scale>0 &&
+     m.width*scale<=width+1e-5 && m.height*scale<=height+1e-5 &&
+     (m.width*scale<width-.5 || m.height*scale<height-.5)) {
+    const content=[m.width,m.height].map(n=>Math.max(2,Math.round(n*scale/2)*2));
+    return {url:m.url,start:c.in,lut:c.lut,crop:[m.width,m.height,0,0],content};
+  }
   const w=width/scale, h=height/scale;
   const x=(m.width-w)/2-c.x*w, y=(m.height-h)/2-c.y*h;
   if(!(x>=-1e-5 && y>=-1e-5 && x+w<=m.width+1e-5 && y+h<=m.height+1e-5 && w>=2 && h>=2))return null;
@@ -39,7 +45,7 @@ export function directClip(clips,mediaOf,clipType,width,height,duration) {
 
 export async function desktopEncode({width,height,fps,bitrate,duration,source,signal,mix,render,progress,save}) {
   const frames=Math.max(1,firstFrameAt(duration,fps));
-  const plan={width,height,fps,bitrate,frames,direct:!!source,start:source?.start??0,crop:source?.crop};
+  const plan={width,height,fps,bitrate,frames,direct:!!source,start:source?.start??0,crop:source?.crop,content:source?.content};
   const {id}=await (await request('start',JSON.stringify(plan),signal)).json();
   const post=(action,body)=>request(action+'/'+id,body,signal);
   try {
@@ -67,15 +73,16 @@ export async function desktopEncode({width,height,fps,bitrate,duration,source,si
     let previous=-1, lastUpdate=start;
     for(;;){
       const state=await (await post('status')).json();
-      if(state.done)break;
+      if(state.done){
+        progress(.95,'Récupération du MP4');
+        return await save(await post('result'),state.gpu);
+      }
       if(state.frame!==previous){previous=state.frame;lastUpdate=performance.now();}
       if(performance.now()-lastUpdate>120000)throw Error('Le moteur NVIDIA ne répond plus.');
-      if(source)progress(.06+.86*Math.min(1,state.frame/frames),'Encodage NVENC');
+      if(source)progress(.06+.86*Math.min(1,state.frame/frames),state.gpu?'LUT sur GPU · Encodage NVENC':'Encodage NVENC');
       else progress(.93,'Finalisation du MP4');
       await new Promise(resolve=>setTimeout(resolve,200));
     }
-    progress(.95,'Récupération du MP4');
-    return await save(await post('result'));
   } finally {
     await request('cancel/'+id,null,AbortSignal.timeout(10000)).catch(()=>{});
   }

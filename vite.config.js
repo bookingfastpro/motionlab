@@ -12,5 +12,6 @@ const built = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
 export default defineConfig({
   plugins: [desktopExport()],
+  server: { watch: { ignored: ['**/mobile/dist/**'] } },
   define: { __BUILD__: JSON.stringify(`${rev} · ${built} UTC`) },
 });

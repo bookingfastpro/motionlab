@@ -33,6 +33,7 @@ let drawQueued = false;
 const tickListeners = new Set();
 let boxes = []; // boîtes dessinées (pour cliquer/déplacer sur l'aperçu), dans l'ordre de dessin
 let exporting = false;
+let desktopLut = false;
 let precise = false; // export image par image : on cale chaque vidéo exactement
 const monitorIOS = liveClock(livePreview, () => {
   const { x,y,width,height } = canvas.getBoundingClientRect();
@@ -42,7 +43,8 @@ function closeLive() {
   monitorIOS.close();
   if (hasNativeImport) document.body.classList.remove('native-monitor');
 }
-export const setExporting = (v) => {
+export const setExporting = (v, accelerateLut = false) => {
+  desktopLut = v && accelerateLut;
   if (v) closeLive();
   if (v) { awaitingPreview = null; stopSequence(); clearWindows(); }
   if (!v && exporting) releaseLayers();
@@ -861,7 +863,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.scale(z, z);
     ctx2d.translate(-(x + dw / 2), -(y + dh / 2));
   }
-  const gpuLut = lightPreview() && DESKTOP && col.lut && !e.tile && !c.removeBg &&
+  const gpuLut = (lightPreview() || (desktopLut && precise)) && DESKTOP && col.lut && !e.tile && !c.removeBg &&
     cssFilter(col,0,S)==='none' && !needsPixels({...c,lut:null});
   const gpuScale = gpuLut && effectScale(dw,dh,w,h,W,H,false);
   const graded = gpuLut && lutPreview(frameSrc(e),col.lut,

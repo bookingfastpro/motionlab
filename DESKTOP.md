@@ -35,3 +35,14 @@ signale ses erreurs sans changer de codec.
 - Prévoir de la place dans le dossier temporaire pour le rush en mode direct,
   le mixage et la sortie. Une seule tâche à la fois. Nettoyage à la fin,
   à l’annulation ou après deux minutes sans activité du client.
+
+## Accélération des LUT
+
+Pour les rushs directs, installer une version complète de FFmpeg avec Vulkan,
+libplacebo et hevc_nvenc dans `%LOCALAPPDATA%\MotionLab\nvenc\full\ffmpeg.exe`
+ou définir `MOTIONLAB_FFMPEG_VULKAN` sur cet exécutable. Conserver la version
+standard pour le repli. La mention « LUT sur GPU » indique le traitement
+Vulkan. Si cette voie échoue, MotionLab recommence avec le filtre CPU et
+conserve NVENC pour l’encodage. Les plans centrés avec des marges noires
+peuvent aussi utiliser cette voie. Pour les compositions, le navigateur
+utilise WebGL 2 pour les LUT compatibles avant le transfert des images.
