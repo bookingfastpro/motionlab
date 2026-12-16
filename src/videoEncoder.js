@@ -18,7 +18,7 @@ export function videoChoices(w, h, fps, bitrate) {
     [8912896,1069547520,156],[35651584,1069547520,180],[35651584,2139095040,183]]
     .find(([area,rate])=>pixels<=area && perSecond<=rate)?.[2] ?? 186;
   const tier = bitrate > ({120:12,123:20,150:25,153:40,156:60}[level] ?? 60)*1e6 ? 'H' : 'L';
-  cands.push([`hvc1.1.6.${tier}${level}.B0`, 'hevc', 'HEVC'], ['av01.0.16M.08', 'av1', 'AV1'], ['vp09.00.61.08', 'vp9', 'VP9']);
+  cands.push([`hvc1.1.6.${tier}${level}.B0`, 'hevc', 'H.265 (HEVC)'], ['av01.0.16M.08', 'av1', 'AV1'], ['vp09.00.61.08', 'vp9', 'VP9']);
   return cands.map(([codec, mux, label]) => {
     const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
     if (mux === 'avc') cfg.avc = { format: 'avc' };
@@ -70,12 +70,13 @@ async function benchmark({cfg,mux}, canvas, signal) {
   }
 }
 
-export async function selectEncoder(choices,signal,support,measure) {
+export async function selectEncoder(choices,signal,support,measure,codec='auto') {
   // La préférence matérielle est une indication au navigateur, pas une preuve
   // que telle carte graphique ou tel pilote est utilisé.
   for(const mode of ['prefer-hardware','no-preference']) {
-    let best=null, time=Infinity;
+    const results=[];
     for(const choice of choices) {
+      if(codec!=='auto' && codec!==choice.mux) continue;
       signal.throwIfAborted();
       const cfg={...choice.cfg,hardwareAcceleration:mode};
       const candidate={...choice,cfg};
@@ -85,19 +86,22 @@ export async function selectEncoder(choices,signal,support,measure) {
         signal.throwIfAborted();
         const ms=await measure(candidate);
         signal.throwIfAborted();
-        // À temps proche, privilégier la compatibilité des lecteurs MP4.
-        if(ms<time*.85) { best=candidate; time=ms; }
-        if(best && mode==='no-preference') break;
+        if(Number.isFinite(ms)) results.push({candidate,ms});
       } catch {
         signal.throwIfAborted();
       }
     }
-    if(best) return best;
+    if(results.length) {
+      results.sort((a,b)=>a.ms-b.ms);
+      const fastest=results[0];
+      const hevc=results.find(r=>r.candidate.mux==='hevc');
+      return hevc && hevc.ms<=fastest.ms*1.15 ? hevc.candidate : fastest.candidate;
+    }
   }
   return null;
 }
 
-export async function pickVideoCodec(width,height,fps,bitrate,signal) {
+export async function pickVideoCodec(width,height,fps,bitrate,signal,codec='auto') {
   const choices=videoChoices(width,height,fps,bitrate);
   const canvas=document.createElement('canvas');
   canvas.width=width;
@@ -111,7 +115,7 @@ export async function pickVideoCodec(width,height,fps,bitrate,signal) {
       ctx.fillStyle=gradient;
       ctx.fillRect(0,0,width,height);
       return benchmark(candidate,canvas,signal);
-    });
+    },codec);
   } finally {
     canvas.width=canvas.height=1;
   }

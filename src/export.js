@@ -1,4 +1,4 @@
-import { pickVideoCodec } from './videoEncoder.js';
+import { pickVideoCodec, videoChoices } from './videoEncoder.js';
 import { firstFrameAt, videoFrameTiming } from './frameTiming.js';
 // Export iOS : copie directe, montage simple ou composition native avec les originaux.
 // WebCodecs et MediaRecorder sont réservés au navigateur.
@@ -16,6 +16,33 @@ import { encoderDeadline, waitForCapacity } from './encoderWatch.js';
 const $ = (id) => document.getElementById(id);
 const RES = [[720, '720p'], [1080, '1080p'], [1440, '2K'], [2160, '4K']];
 const FPS = [24, 25, 30, 50, 60, 120];
+const CODECS = [['auto','Auto'],['avc','H.264'],['hevc','H.265'],['av1','AV1'],['vp9','VP9']];
+let codecChoice = 'auto';
+let codecTimer, codecRevision = 0;
+function showCodecSupport(w,h) {
+  const revision = ++codecRevision;
+  clearTimeout(codecTimer);
+  const hint = $('expCodecHint');
+  hint.hidden = true;
+  if (codecChoice !== 'auto' && codecChoice !== 'hevc') return;
+  const fps = opt.fps, bitrate = opt.rate * 1e6;
+  const supports = async (rate,mode) => {
+    const {cfg} = videoChoices(w,h,rate,bitrate).find(item=>item.mux==='hevc');
+    try { return (await VideoEncoder.isConfigSupported({...cfg,hardwareAcceleration:mode})).supported; }
+    catch { return false; }
+  };
+  codecTimer = setTimeout(async()=>{
+    const hw = await supports(fps,'prefer-hardware');
+    const available = hw || await supports(fps,'no-preference');
+    const lower = !available && fps>30 && await supports(30,'prefer-hardware');
+    if (revision !== codecRevision) return;
+    hint.textContent = available ? 'H.265 annoncé compatible par le navigateur.'
+      : 'H.265 indisponible pour ces réglages dans ce navigateur.' +
+        (lower ? ' À résolution et débit identiques, essaie 30 i/s.' : '') +
+        (codecChoice === 'auto' ? ' Auto comparera les autres codecs.' : '');
+    hint.hidden = available && codecChoice === 'auto';
+  },150);
+}
 const opt = { res: 1080, fps: 30, rate: 12, rateTouched: false };
 let running = false;
 let cancelled = false;
@@ -41,6 +68,15 @@ function segHtml(id, items, cur) {
   return items.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${l}</button>`).join('');
 }
 function renderOptions() {
+  const chooseCodec = canEncode() && !hasNativeImport;
+  $('expCodecRow').hidden = !chooseCodec;
+  if (chooseCodec) {
+    $('expCodec').innerHTML = segHtml('expCodec', CODECS, codecChoice);
+    for (const button of $('expCodec').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed',String(button.dataset.v === codecChoice));
+      button.onclick = () => { codecChoice = button.dataset.v; renderOptions(); };
+    }
+  }
   $('expRes').innerHTML = segHtml('expRes', RES, opt.res);
   $('expFps').innerHTML = segHtml('expFps', FPS.map((f) => [f, f]), opt.fps);
   const rec = recommended(opt.res, opt.fps);
@@ -53,10 +89,14 @@ function renderOptions() {
   $('expRec').textContent = `Conseillé : ${rec} Mb/s`;
   $('expRec').classList.toggle('is-rec', opt.rate === rec);
   const [w, h] = player.canvasSize(state.aspect, opt.res);
+  if (chooseCodec) showCodecSupport(w,h);
   const dur = projectDuration();
   const mb = ((opt.rate + 0.2) * dur) / 8;
   $('expInfo').innerHTML = `<span><b>${w} × ${h}</b> px</span><span><b>${opt.fps}</b> i/s</span><span>≈ <b>${mb >= 1000 ? `${(mb / 1000).toFixed(1)} Go` : `${Math.max(1, Math.round(mb))} Mo`}</b></span>`;
   const note = [];
+  if (chooseCodec) note.push(codecChoice === 'auto'
+    ? 'Priorité matérielle. À vitesse proche, MotionLab privilégie le H.265 (HEVC).'
+    : 'Le codec choisi sera testé avant l’export. Aucun changement automatique de codec.');
   if (!canEncode() && !hasNativeImport) note.push('Export en temps réel limité à 60 i/s. La fluidité dépend de cet appareil.');
   else if (opt.fps > 30) note.push(`Animations et transitions calculées à ${opt.fps} i/s. Les rushs filmés à une cadence inférieure conservent leurs images d’origine.`);
   if (opt.res >= 2160) note.push('La 4K demande plus de temps et d’espace de stockage.');
@@ -317,11 +357,15 @@ async function runEncode() {
 
   try {
     status('Test des encodeurs…');
-    const video = await pickVideoCodec(W, H, fps, bitrate, controller.signal);
+    const video = await pickVideoCodec(W, H, fps, bitrate, controller.signal, codecChoice);
     controller.signal.throwIfAborted();
+    if (!video && codecChoice !== 'auto') {
+      const name = CODECS.find(([id])=>id===codecChoice)[1];
+      throw new Error(`${name} indisponible dans ce navigateur pour ces réglages. Essaie Auto ou réduis la résolution ou la cadence.`);
+    }
     if (!video) throw new Error('Aucun encodeur disponible pour ces réglages. Essaie une résolution ou une fréquence plus basse.');
     usingCanvas = true;
-    const engine = video.cfg.hardwareAcceleration === 'prefer-hardware' ? 'Priorité GPU' : 'Auto';
+    const engine = video.cfg.hardwareAcceleration === 'prefer-hardware' ? 'Priorité GPU' : 'Navigateur';
     $('exportEngine').textContent = engine + ' · ' + video.label;
     player.setExporting(true);
     player.setResolution(res);

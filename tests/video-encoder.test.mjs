@@ -6,7 +6,7 @@ const choices=videoChoices(1920,1080,60,20000000);
 const support=async config=>({supported:true,config});
 
 test('Compare les encodeurs matériels à format et débit constants',async()=>{
-  for(const [times,winner] of [[[100,50,80,60],'hevc'],[[100,90,95,98],'avc'],[[100,70,30,50],'av1']]){
+  for(const [times,winner] of [[[100,50,80,60],'hevc'],[[100,90,95,98],'hevc'],[[100,70,30,50],'av1']]){
     const seen=[];
     const selected=await selectEncoder(choices,new AbortController().signal,support,async ({cfg})=>{
       seen.push([cfg.width,cfg.height,cfg.framerate,cfg.bitrate,cfg.hardwareAcceleration]);
@@ -29,7 +29,7 @@ test('Repli automatique si la préférence matérielle est ignorée ou refusée'
   for(const check of [async()=>({supported:true}),async config=>({supported:config.hardwareAcceleration==='no-preference',config})]){
     const selected=await selectEncoder(choices,new AbortController().signal,check,async()=>10);
     assert.equal(selected.cfg.hardwareAcceleration,'no-preference');
-    assert.equal(selected.mux,'avc');
+    assert.equal(selected.mux,'hevc');
   }
   assert.equal(await selectEncoder(choices,new AbortController().signal,support,async()=>Infinity),null);
 });
@@ -39,4 +39,23 @@ test('Annulation du test sans démarrer le codec suivant',async()=>{
   let n=0;
   await assert.rejects(selectEncoder(choices,ctrl.signal,support,async()=>{n++;ctrl.abort();return 5}),{name:'AbortError'});
   assert.equal(n,1);
+});
+
+test('Le choix H.265 ne bascule jamais sur un autre codec',async()=>{
+  for (const available of [true,false]){
+    const seen=[];
+    const selected=await selectEncoder(choices,new AbortController().signal,support,async ({mux,cfg})=>{
+      seen.push(mux);
+      return available && cfg.hardwareAcceleration==='no-preference'?7:Infinity;
+    },'hevc');
+    assert.deepEqual(seen,['hevc','hevc']);
+    assert.equal(selected?.mux,available?'hevc':undefined);
+  }
+});
+
+test('Le mode navigateur compare tous les codecs, même après un succès H.264',async()=>{
+  const selected=await selectEncoder(choices,new AbortController().signal,
+    async config=>({supported:config.hardwareAcceleration==='no-preference',config}),
+    async ({mux})=>mux==='av1'?4:12);
+  assert.equal(selected.mux,'av1');
 });
