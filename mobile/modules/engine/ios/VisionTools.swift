@@ -66,7 +66,7 @@ func subjectPath(_ uri:String,_ from:Double,_ to:Double,_ box:[Double],_ token:P
         try check(token)
         try autoreleasepool {
             let t = CMSampleBufferGetPresentationTimeStamp(frame).seconds
-            guard t.isFinite, t < to, t > (rows.last?.first ?? -1) else { return }
+            guard t.isFinite, (t < to), t > (rows.last?.first ?? -1) else { return }
             guard let buffer = CMSampleBufferGetImageBuffer(frame) else { throw toolError("Image illisible.") }
             try handler.perform([request],on:buffer,orientation:orientation)
             guard let object = request.results?.first as? VNDetectedObjectObservation,

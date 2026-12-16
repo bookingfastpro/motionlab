@@ -166,7 +166,7 @@ func cameraPath(_ url:URL, _ from:Double, _ to:Double, _ token:Progress) throws 
         try autoreleasepool {
             let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             let duration = CMSampleBufferGetDuration(sample).seconds
-            guard t.isFinite, t < to, t > (rows.last?.first ?? -Double.infinity),
+            guard t.isFinite, (t < to), t > (rows.last?.first ?? -Double.infinity),
                   t >= from || t+duration > from else { return }
             guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw toolError("Image illisible.") }
             let image = CIImage(cvPixelBuffer:buffer).transformed(by:orientation)
