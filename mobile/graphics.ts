@@ -17,7 +17,6 @@ import {cubeGrade} from './look.mjs'
 import {scene} from './scene.mjs'
 import {analyze} from './analysisJob'
 import {useRetimedFile} from './smart.mjs'
-import {detailPlan,useDetail} from './detail.mjs'
 const faces=new Map(Object.keys(regular).map(name=>[name+'@hasRegular',true] as [string,any]))
 export async function modelScene(model:any,ratio:number){
   await font('Montserrat')
@@ -26,38 +25,6 @@ export async function modelScene(model:any,ratio:number){
 const cache=new Directory(Paths.cache,'motion-graphics')
 cache.create({idempotent:true})
 const prepared=new Map<string,string>()
-export async function prepareDetails(raw:string,clips:any[],media:any[],live:()=>boolean,report:(s:string)=>void){
-  if(!engine.prepareDetail)return
-  const plan=JSON.parse(raw)
-  const jobs=plan.visual.flatMap((item:any,index:number)=>{
-    if(item.detailReady)return []
-    const clip=clips.find(c=>c.id===item.clipId)
-    if(!clip?.quality||clip.retime&&clip.speed<1)return []
-    const source=media.find(m=>m.id===clip.mediaId)
-    const task=detailPlan(item,clip,source,plan.fps)
-    return task?[{...task,index,clip}]:[]
-  })
-  if(!jobs.length)return
-  const names=await engine.findLayers(jobs.map((j:any)=>j.key)).catch(()=>[])
-  let changed=false
-  for(const [i,job] of jobs.entries()){
-    if(!live())return
-    const {index,clip,key}=job
-    let name=names[i]||prepared.get(key)
-    if(!name||!new File(cache,name).exists){
-      const request=JSON.stringify({...job.plan,workspace:cache.uri,root:root.uri})
-      name=await analyze<string>(id=>engine.prepareDetail(id,request),live,
-        p=>report('Pré-rendu de l’image · '+(i+1)+'/'+jobs.length+' · '+p+' %'))
-      const file=new File(cache,name)
-      if(!live()){file.delete();return}
-      const stored=await engine.keepLayer(key,name,[0],file.size).catch(()=>false)
-      if(!stored)prepared.set(key,name)
-    }
-    plan.visual[index]=useDetail(plan.visual[index],clip,name)
-    changed=true
-  }
-  if(changed&&live())return JSON.stringify(plan)
-}
 const loadingFonts=new Map<string,Promise<void>>()
 export async function font(name:string,light=false){
   const module=((light?regular:fonts) as any)[name]
@@ -104,18 +71,12 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
   const keys=new Set<string>()
   const voiceKey=(part:any,c:any)=>JSON.stringify(['voice-v1',part.file,c.in,c.out,c.enhance,c.denoise,c.isolate])
   const grades=new Map<any,any>()
-  const details=new Map<any,string>()
   const needsVoice=(c:any)=>c&&(c.enhance||c.denoise||c.isolate)&&!plan.warnings.includes('traitement de voix')
   if(store)for(const part of plan.audio){
     const c=byId.get(part.clipId)
     if(needsVoice(c))keys.add(voiceKey(part,c))
   }
   for(const item of plan.visual){
-    if(preview&&engine.prepareDetail&&item.file&&!item.imageFile){
-      const clip=byId.get(item.clipId)
-      const task=detailPlan(item,clip,media.find((m:any)=>m.file===item.file),plan.fps)
-      if(task){details.set(item,task.key);if(store)keys.add(task.key)}
-    }
     if(item.grade){
       const cube=cubeGrade(item.grade)
       if(cube){
@@ -157,14 +118,7 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
     if(!active())return ''
     const label='Calque '+(index+1)+' sur '+plan.visual.length
     report?.(label)
-    const detailKey=details.get(item)
-    if(detailKey){
-      const file=available.get(detailKey)??prepared.get(detailKey)
-      if(file&&new File(cache,file).exists){
-        Object.assign(item,useDetail(item,byId.get(item.clipId),file),{detailReady:true})
-      }
-    }
-    if(preview&&engine.proxy&&item.file&&!item.imageFile&&!item.detailReady){
+    if(preview&&engine.proxy&&item.file&&!item.imageFile){
       const m=media.find((a:any)=>a.file===item.file)
       if(m&&Math.max(m.width,m.height)>1280){
         const name='source-preview-'+plan.fps+'-'+item.file+'.mp4'

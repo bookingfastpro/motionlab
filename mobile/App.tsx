@@ -21,7 +21,7 @@ import {ElementEditor,ElementLayer} from './elementEditor'
 import {elementItem} from './elementOptions.mjs'
 import {OpeningFrame,ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,AutoDemo,tools,library} from './ui'
-import {materialize,montage,clearOverlays,prepareDetails} from './graphics'
+import {materialize,montage,clearOverlays} from './graphics'
 import {overlayCache} from './textures.mjs'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
@@ -209,10 +209,8 @@ function Studio(){
   const [showFirst,opening]=useState(false)
   const [waiting,wait]=useState(false)
   const [loadingLabel,indicate]=useState('')
-  const [detailLabel,detailStatus]=useState('')
   useEffect(()=>{
     let live=true
-    detailStatus('')
     setPlan(null)
     if(!project||!s.clips.length){opening(false);wait(false);return}
     wait(true);indicate('')
@@ -224,17 +222,6 @@ function Studio(){
       const data=buildPlan(s,Platform.OS)
       const raw=await materialize(data,s.clips,()=>live,ios,undefined,label=>{if(live&&label.includes('%'))indicate(label)})
       if(live)setPlan({raw,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
-      if(live&&ios&&raw&&s.clips.some((c:any)=>c.quality?.enhance||c.quality?.denoise)){
-        const clips=s.clips.map((c:any)=>({...c,quality:{...c.quality}}))
-        prepareDetails(raw,clips,s.media,()=>live,label=>{if(live)detailStatus(label)})
-          .then(async cached=>{
-            if(!live||!cached)return
-            if(s.playing)detailStatus('Pré-rendu prêt · activation à la pause')
-            while(live&&s.playing)await new Promise(resolve=>setTimeout(resolve,150))
-            if(live)setPlan((prev:any)=>prev?.raw===raw?{...prev,raw:cached}:prev)
-          }).catch(()=>{if(live)detailStatus('Pré-rendu indisponible · effets en direct')})
-          .finally(()=>{if(live)setTimeout(()=>{if(live)detailStatus('')},1200)})
-      }
     }
     prepare().catch(e=>{if(live){opening(false);setError(e.message)}}).finally(()=>{if(live)wait(false)})
     return ()=>{live=false}
@@ -571,7 +558,6 @@ function Studio(){
           editing?<View style={{width:w,height:w/ratio,backgroundColor:s.background}}/>:<Button primary symbol="media" label="Médias" run={()=>run('Import des médias',()=>pick())}/>}
         {editing&&w>0&&!waiting&&<ElementLayer clip={custom.clip} time={custom.anchor} width={w} height={w/ratio} clock={clockRef} playing={playing} before={custom.before}/>}
         {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
-        {!!detailLabel&&!waiting&&<Text pointerEvents="none" style={{position:'absolute',top:6,alignSelf:'center',color:gold,backgroundColor:'#161620ed',fontSize:12,padding:7,borderRadius:10}}>{detailLabel}</Text>}
         </Animated.View>
         {c&&keyClip===c.id&&!panel&&!playing&&!s.soundSel&&!c.linkId&&
           <KeyGuide clip={c} time={time} seek={transport} close={()=>showKeys(null)}

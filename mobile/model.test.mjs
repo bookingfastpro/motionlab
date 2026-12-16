@@ -11,34 +11,6 @@ import {trackLayout,modelLane,videoHeight} from './controls.mjs'
 import {checkpoint,createTrack} from '../src/state.js'
 import {stabilizePath} from './smart.mjs'
 import {stabilizeTrajectory,cropFor} from '../src/stabilization.js'
-import {detailPlan,useDetail} from './detail.mjs'
-
-test('iOS • le pré-rendu isole la plage utile, garde le son et ne double pas les corrections',()=>{
-  const c=state.clips[0]
-  c.in=1;c.out=4;c.speed=1.5;c.color={brightness:12};c.quality={denoise:55,enhance:80}
-  const preview=buildPlan(state,'ios')
-  const item=preview.visual[0],source=state.media[0]
-  const {key,plan}=detailPlan(item,c,source,60)
-  assert.equal(plan.length,3)
-  assert.equal(plan.visual[0].from,1)
-  assert.equal(plan.visual[0].poses[0].length,15)
-  assert.equal(plan.visual[0].grade.denoise,55)
-  assert.equal(plan.audio.length,0)
-  const cached=useDetail(item,c,'source-cache-test.mp4')
-  assert.equal(cached.grade.denoise,0)
-  assert.equal(cached.grade.sharpen,0)
-  assert.equal(cached.brightness,12)
-  assert.equal(cached.from,0)
-  assert.equal(cached.to,3)
-  assert.equal(cached.speed,1.5)
-  assert.equal(preview.audio[0].from,1)
-  assert.equal(item.file,source.file)
-  assert.equal(key,detailPlan(item,{...c,start:10},source,60).key)
-  assert.notEqual(key,detailPlan(item,{...c,in:2},source,60).key)
-  assert.notEqual(key,detailPlan(item,{...c,quality:{denoise:10}},source,60).key)
-  assert.equal(detailPlan(item,{...c,quality:null},source,60),null)
-})
-
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
 beforeEach(()=>{

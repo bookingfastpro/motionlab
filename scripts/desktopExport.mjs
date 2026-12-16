@@ -14,6 +14,9 @@ const vulkanExe = process.env.MOTIONLAB_FFMPEG_VULKAN || (process.platform === '
 const formats = new Set([720,1080,1440,2160].flatMap(s =>
   [[16,9],[9,16],[4,5],[1,1]].map(([x,y])=>[x,y].map(n=>Math.round(s*n/Math.min(x,y)/2)*2).join('x'))));
 export function validatePlan(p) {
+  if(p.detail!==undefined&&(!p.direct||!p.detail||
+    ![p.detail.denoise,p.detail.enhance].every(n=>Number.isFinite(n)&&n>=0&&n<=100)))
+    throw Error('Réglages de détail invalides.');
   if(p.content && (!p.direct || !Array.isArray(p.content) || p.content.length!==2 ||
     !p.content.every((n,i)=>Number.isSafeInteger(n) && n>=2 && !(n%2) && n<=(i?p.height:p.width))))
     throw Error('Dimensions du contenu invalides.');
@@ -41,6 +44,15 @@ export function ffmpegArgs(p,audio,lut,gpu=false) {
     : ['-f','image2pipe','-c:v','png','-framerate',String(fps),'-i','pipe:0'];
   const [cw,ch]=p.content || [w,h];
   const filters=direct ? ['fps='+fps,'crop='+p.crop.join(':')+':exact=1','scale='+cw+':'+ch+':flags=lanczos','setsar=1'] : [];
+  if(p.detail){
+    // Rester dans la chaîne vidéo de FFmpeg jusqu'à la LUT et l'encodage.
+    // Lissage spatial et temporel avant le contraste local et la netteté.
+    const n=p.detail.denoise/100,e=p.detail.enhance/100;
+    if(n)filters.push(`hqdn3d=${6*n}:${4*n}:${8*n}:${6*n}`);
+    const chroma=`(val-128)*${1+.06*e}+128.5`;
+    if(e)filters.push(`lutyuv=y='(val-125.5)*${1+.04*e}+126':u='${chroma}':v='${chroma}'`,
+      `unsharp=11:11:${.35*e}:3:3:0`,`unsharp=3:3:${.54*e}:3:3:0`);
+  }
   const useGPU=direct && lut && gpu;
   if(useGPU) {
     // La LUT s'applique en RVB normalisé, avant les marges et la conversion NV12.

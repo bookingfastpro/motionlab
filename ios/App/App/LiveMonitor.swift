@@ -309,10 +309,13 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
         "difference":"CIDifferenceBlendMode","color":"CIColorBlendMode"]
     private let textures = NSCache<NSURL, CIImage>()
     private let queue = DispatchQueue(label:"motionlab.render",qos:.userInteractive)
-    private let gpu: CIContext = {
+    // Réutiliser les pipelines Metal entre les modifications du montage.
+    private static let sharedGPU: CIContext = {
         if let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice:device,options:[.cacheIntermediates:false]) }
         return CIContext(options:[.cacheIntermediates:false])
     }()
+    private let gpu = PreviewRenderer.sharedGPU
+    private let outputSpace = CGColorSpace(name:CGColorSpace.sRGB)
     private let lock = NSLock()
     private var epoch = 0
     private func generation(_ cancel: Bool = false) -> Int {
@@ -342,7 +345,7 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                     let frame = Int((t * Double(slice.exportRate)).rounded())
                     let file = folder.appendingPathComponent("frame-"+String(frame)+".jpg")
                     guard let image = CIImage(contentsOf:file) else { request.finish(with:badPreview); return }
-                    gpu.render(image,to:dst,bounds:bounds,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
+                    gpu.render(image,to:dst,bounds:bounds,colorSpace:outputSpace)
                     request.finish(withComposedVideoFrame:dst)
                     return
                 }
@@ -387,7 +390,8 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                 }
                 // Tous les cadres et décors du modèle passent ensemble dans un seul effet.
                 finishJoin()
-                gpu.render(output.cropped(to:bounds),to:dst,bounds:bounds,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
+                guard token == generation() else { request.finishCancelledRequest(); return }
+                gpu.render(output.cropped(to:bounds),to:dst,bounds:bounds,colorSpace:outputSpace)
                 request.finish(withComposedVideoFrame:dst)
             }
         }

@@ -40,6 +40,20 @@ test('NVENC • les dimensions et paramètres sont bornés',()=>{
     assert.throws(()=>validatePlan({...plan,...patch}));
   validatePlan({...plan,width:2160,height:3840});
 });
+test('NVENC • nettoyage temporel et amélioration avant la LUT, profils non pris en charge exclus',()=>{
+  const media={name:'rush.mp4',url:'blob:test',width:3840,height:2160};
+  const clip={start:0,in:2,out:3,x:0,y:0,scale:1,speed:1,opacity:1,quality:{enhance:75,denoise:65}};
+  const select=c=>directClip([c],()=>media,()=>'video',3840,2160,1);
+  const source=select(clip);
+  assert.deepEqual(source.detail,clip.quality);
+  assert.equal(select({...clip,quality:{...clip.quality,auto:{on:true}}}),null);
+  assert.equal(select({...clip,keys:[{t:0}]}),null);
+  const args=ffmpegArgs({...plan,detail:source.detail},true,true);
+  assert.match(args[args.indexOf('-vf')+1],/hqdn3d=.*lutyuv=.*unsharp=.*lut3d=/);
+  for(const denoise of [101,-1,NaN,'5,scale=10:10']){
+    assert.throws(()=>validatePlan({...plan,detail:{denoise,enhance:50}}));
+  }
+});
 test('NVENC • zoom fixe accepté, montage et animations conservés par le compositeur',()=>{
   const video={start:0,in:1,out:3,scale:2,speed:1,x:0,y:0,opacity:1};
   const media={name:'rush.mp4',url:'blob:test',width:3840,height:2160};

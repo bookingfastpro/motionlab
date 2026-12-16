@@ -7,7 +7,7 @@ private func exportError(_ detail: String) -> NSError {
 
 // AVAssetExportSession ne permet pas de fixer le débit cible. Lire les mêmes
 // instructions Core Image que le moniteur et envoyer le mixage séparément.
-func encodeMP4(_ source: LiveComposition, _ target: URL, _ token: Progress, _ bitrate: Int, preview: Bool = false) throws {
+func encodeMP4(_ source: LiveComposition, _ target: URL, _ token: Progress, _ bitrate: Int) throws {
     let comp = source.composition
     guard let video = source.video, comp.duration.seconds > 0 else {
         throw exportError("La composition est vide.")
@@ -42,7 +42,7 @@ func encodeMP4(_ source: LiveComposition, _ target: URL, _ token: Progress, _ bi
         let settings: [String:Any] = [
             AVVideoCodecKey: type, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
-                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: preview ? 5 : fps * 2]
+                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: fps * 2]
         ]
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { continue }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
