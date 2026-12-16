@@ -938,9 +938,22 @@ function drawBlurFill(c, e, alpha) {
 /**
  * Dessine un clip visuel à l'instant t avec ses images clés, animations et un effet de transition `extra`.
  */
+// Pendant la lecture, l'horloge du montage peut précéder ou suivre la
+// dernière image décodée. Échantillonner le suivi sur l'image réellement peinte.
+function anchorTime(c,t){
+  const e=els.get(c.sceneSource);
+  if(!e||single||e.kind!=='video'||e.el.seeking)return t;
+  const source=state.clips.find(a=>a.id===c.sceneSource);
+  if(!source||!isActive(source,t))return t;
+  const stamp=e.sceneStamp;
+  if(!Number.isFinite(stamp))return t;
+  const pos=(stamp-source.in)/source.speed,d=introDuration(source,t);
+  const at=source.start+(pos<d?2*pos-d:pos);
+  return Math.abs(at-t)<.15?Math.max(c.start,at):t;
+}
 function drawClip(c, t, extra = null, clipIn = null) {
   const W = canvas.width, H = canvas.height;
-  const v = propsAt(c, t);
+  const v = propsAt(c, c.sceneSource?anchorTime(c,t):t);
   let f = animFx(c, t);
   // Garder les photos visibles à l’arrêt au début d’une entrée animée.
   if(c.motion && !state.playing && !exporting && !precise && t===c.start && f.alpha<1)
@@ -979,7 +992,18 @@ function drawClip(c, t, extra = null, clipIn = null) {
     const local = editing ? c.in + (widgetOf(c) ? widgetIntro : editorialOf(c) ? editorialIntro : c.style.element ? .52 : 1.4) / (c.style.animSpeed || 1) : mediaTimeAt(c,t);
     box = drawText(ctx2d, { ...c, x: v.x, y: v.y, scale: v.scale, opacity: 1 }, local, W, H);
   } else {
-    box = drawMediaFx(c, e, v, f.blur);
+    // Une seule référence à la trame. Le décodeur peut déjà proposer
+    // l'image suivante entre le dessin de la vidéo et celui du titre.
+    let frame;
+    if(e.kind==='video'&&!single&&state.clips.some(a=>a.sceneSource===c.id&&isActive(a,t))){
+      if(!e.decoded&&e.el.readyState>=2&&typeof VideoFrame!=='undefined'){
+        try{frame=new VideoFrame(e.el);}catch{/* lecture HTML classique */}
+      }
+      e.sceneStamp=(frame||e.decoded)?.timestamp/1e6;
+    }
+    try{
+      box=drawMediaFx(c,frame?{...e,decoded:frame,frameTime:e.sceneStamp}:e,v,f.blur);
+    }finally{frame?.close();}
   }
   ctx2d.restore();
   if (box) box = { ...box, x: box.x + f.dx * W, y: box.y + f.dy * H };

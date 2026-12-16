@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {sceneTitle,sceneStyles} from '../src/sceneTitle.js'
-import {propsAt} from '../src/effects.js'
+import {sceneTitle,sceneStyles,sceneTiming} from '../src/sceneTitle.js'
+import {propsAt,placeInScene,visibleKeys} from '../src/effects.js'
 import {titleLayer} from '../src/movieComposition.js'
 import {subjectTracker} from '../src/subjectTracker.js'
 
@@ -42,4 +42,46 @@ test('Les deux zones partagent les mêmes images et détectent une perte',()=>{
   assert.deepEqual(pair.path.map(r=>r.length),[5,5])
   pair.push(.2,new Uint8Array(frame.length))
   assert.ok(pair.lost)
+})
+
+test('Décor • 60 i/s, secousses, zoom, rotation et variation de lumière sans glissement',()=>{
+  const w=384,h=216,video={id:'v',start:0,in:0,out:1,speed:1}
+  const tracker=subjectTracker(w,h,[[.4,.32,.2,.36]]),expected=[]
+  for(let i=0;i<60;i++){
+    const x=192+i*.35+5*Math.sin(i*.65),y=108+3*Math.sin(i*.81)
+    const r=i*.004,s=1+i*.004
+    const a=Math.cos(r)/s,b=Math.sin(r)/s,frame=new Float32Array(w*h)
+    for(let j=0;j<h;j++)for(let k=0;k<w;k++){
+      const u=(k+.5-x)*a+(j+.5-y)*b,v=(j+.5-y)*a-(k+.5-x)*b
+      frame[j*w+k]=125+7*Math.sin(i*.12)+31*Math.cos(u*.3+v*.44)+37*Math.sin(v*.37)+23*Math.sin(u*.58-v*.12)+24*Math.cos((u*u+v*v)*.002)
+    }
+    expected.push([x,y,s,r])
+    tracker.push(i/60,frame)
+  }
+  const title={...video,...sceneTitle(video,{width:w,height:h},w/h,tracker.path[0],null,{y:0}).clip}
+  assert.equal(title.keys.length,60)
+  assert.ok(visibleKeys(title,60).length<10)
+  expected.forEach(([x,y,s,r],i)=>{
+    const p=propsAt(title,i/60)
+    assert.ok(Math.hypot((p.x+.5)*w-x,(p.y+.5)*h-y)*5<2,'position '+i)
+    assert.ok(Math.abs(p.scale-s)<.01)
+    assert.ok(Math.abs(p.rot*Math.PI/180-r)<.01)
+  })
+})
+test('Le déplacement dans l’aperçu modifie toute la trajectoire dans son repère local',()=>{
+  const c={sceneSource:'v',in:0,out:2,start:0,speed:1,keys:[
+    {t:0,x:0,y:0,scale:1,rot:0,opacity:1},{t:1,x:.1,y:0,scale:2,rot:90,opacity:1}]}
+  placeInScene(c,'x',.1,0,2)
+  near(c.keys[0].x,.1);near(c.keys[1].y,.4)
+  placeInScene(c,'scale',1.25,0,2)
+  near(c.keys[1].scale,2.5)
+})
+test('Le suivi du deuxième rush utilise le temps de l’image entrante',()=>{
+  const c={id:'b',start:3,speed:1,in:1,out:4,track:'V1',trans:{dur:1,type:'fade'}}
+  const state={clips:[{start:0,in:0,out:3,speed:1,track:'V1'},c]}
+  const timing=sceneTiming(state,c,3)
+  near(timing.at,3.5)
+  const rows=[[1.5,.1,.5],[1.75,.2,.5],[2,.3,.5],[3,.4,.5]]
+  const {keys}=sceneTitle(c,media,16/9,rows,null,timing).clip
+  assert.deepEqual(keys.map(k=>k.t),[0,.5,1,2])
 })

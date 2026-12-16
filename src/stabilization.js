@@ -9,7 +9,7 @@ export function analysisSize(w,h) {
   return [w,h].map(n=>Math.max(4,4*Math.round(n*scale/4)));
 }
 
-function pyramid(pixels,w,h) {
+export function pyramid(pixels,w,h) {
   const levels=[{pixels,w,h}];
   for(let n=0;n<2;n++){
     const width=w>>1, height=h>>1;

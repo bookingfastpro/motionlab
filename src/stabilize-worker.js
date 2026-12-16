@@ -1,5 +1,6 @@
 import { Input, BlobSource, ALL_FORMATS, VideoSampleSink } from 'mediabunny';
 import { analysisSize, cameraTracker, grayOf } from './stabilization.js';
+import {sceneSize} from './sceneTracker.js';
 import { subjectTracker } from './subjectTracker.js';
 
 self.onmessage=async({data:{blob,start,end,box}})=>{
@@ -8,7 +9,8 @@ self.onmessage=async({data:{blob,start,end,box}})=>{
     input=new Input({source:new BlobSource(blob),formats:ALL_FORMATS});
     const track=await input.getPrimaryVideoTrack();
     if(!track || !await track.canDecode())throw Error('Décodage indisponible');
-    const [w,h]=analysisSize(await track.getDisplayWidth(),await track.getDisplayHeight());
+    const scene=Array.isArray(box?.[0]);
+    const [w,h]=(scene?sceneSize:analysisSize)(await track.getDisplayWidth(),await track.getDisplayHeight());
     const tracker=box?subjectTracker(w,h,box):cameraTracker(w,h);
     const g=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});
     g.imageSmoothingQuality='high';
@@ -19,7 +21,7 @@ self.onmessage=async({data:{blob,start,end,box}})=>{
       try{
         const t=frame.timestamp;
         if(t+frame.duration<=start && t<start || t<=last)continue;
-        if(box&&t-last<.031)continue;
+        if(box&&!scene&&t-last<.031)continue;
         frame.draw(g,0,0,w,h);
         tracker.push(box?Math.max(t,start):t,grayOf(g,w,h));
         if(tracker.lost)break;

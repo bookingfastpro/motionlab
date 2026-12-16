@@ -6,7 +6,7 @@ import * as player from './player.js';
 import * as timeline from './timeline.js';
 import { openExport } from './export.js';
 import { renderProps, refreshIfKeyed, propsTabs, propsTabOf, setPropsTab, cleanText } from './props.js';
-import { valueAt, setKeyed } from './effects.js';
+import { valueAt, placeInScene } from './effects.js';
 import { openVoice } from './ai.js';
 import { initSounds, stopSoundPreview } from './sounds.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
@@ -310,6 +310,7 @@ export { openTool };
 // change sa taille, et le déplacement des deux doigts le déplace en même temps.
 const cv = $('canvas');
 const touchPts = new Map(); // pointeurs posés sur l'aperçu
+const placePreview=(c,key,v,t)=>placeInScene(c,key,v,t,cv.width/cv.height);
 let cvDrag = null, cvPinch = null;
 const cvScale = () => { const r = cv.getBoundingClientRect(); return { r, kx: cv.width / r.width, ky: cv.height / r.height }; };
 const twoPts = () => { const [a, b] = [...touchPts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
@@ -353,17 +354,17 @@ cv.addEventListener('pointermove', (e) => {
   if (cvPinch && touchPts.size >= 2) {
     const p = twoPts(), c = cvPinch.c;
     const s = Math.max(0.05, Math.min(8, cvPinch.s0 * (p.d / cvPinch.d0)));
-    setKeyed(c, 'scale', Math.abs(s - 1) < 0.02 ? 1 : s, state.time); // aimant à la taille d'origine
-    setKeyed(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), state.time);
-    setKeyed(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), state.time);
+    placePreview(c, 'scale', Math.abs(s - 1) < 0.02 ? 1 : s, state.time); // aimant à la taille d'origine
+    placePreview(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), state.time);
+    placePreview(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), state.time);
     player.draw();
     return;
   }
   const d = cvDrag;
   if (!d || e.pointerId !== d.id) return;
   if (!d.moved) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 3) return; checkpoint(); d.moved = true; }
-  setKeyed(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), state.time);
-  setKeyed(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), state.time);
+  placePreview(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), state.time);
+  placePreview(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), state.time);
   player.draw();
 });
 const cvRelease = (e) => {

@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {sceneStyles,sceneTitle} from '../src/sceneTitle.js'
+import {sceneStyles,sceneTitle,sceneTiming} from '../src/sceneTitle.js'
 import {Alert,View,Text,TextInput,Pressable,Image,ScrollView} from 'react-native'
 import {useAudioPlayer} from 'expo-audio'
 import {File} from 'expo-file-system'
@@ -41,10 +41,11 @@ export function AIControls({createScene,clip,time,update,lock}:any){
   const [offset,move]=useState<number>(Number(preset.y))
   const [angle,turn]=useState(0)
   const [horizontal,shift]=useState(0)
-  const [smooth,dampen]=useState(45)
+  const [smooth,dampen]=useState(0)
   const [zoom,setZoom]=useState(135)
   const start=time>=clip.start&&time<clipEnd(clip)?time:clip.start
-  const still=useStill(clip,media,start,900,selecting,true)
+  const timing=React.useMemo(()=>sceneTiming(s,clip,start),[clip,start])
+  const still=useStill(clip,media,writing?timing.at:start,900,selecting,true)
   const ratio=media.width/media.height
   const area=useRef({width:1,height:1})
   const anchor=useRef({x:0,y:0})
@@ -98,12 +99,12 @@ export function AIControls({createScene,clip,time,update,lock}:any){
         const targets=second?[box,second]:[box]
         const paths:number[][][]=[]
         for(const target of targets){
-          const rows=await analyze<number[][]>(key=>engine.trackSubject(key,uri,sourceTime(clip,start),clip.out,target),
+          const rows=await analyze<number[][]>(key=>engine.trackSubject(key,uri,sourceTime(clip,timing.at),clip.out,target),
             active,p=>set('Repère '+(paths.length+1)+' / '+targets.length+' · '+p+' %'))
           if(!active())return
           paths.push(rows)
         }
-        const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
+        const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{overlap:timing.overlap,preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
         if(start+title.clip.out<clipEnd(clip)-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
         createScene(title,start)
         return

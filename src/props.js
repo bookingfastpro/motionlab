@@ -269,6 +269,7 @@ function elementControls(item) {
   ];
 }
 const TEXT = [
+  { type:'button', id:'retryScene', label:'Refaire le suivi du titre', when:(_,c)=>!!c?.sceneSource },
   { type:'button', id:'freezeScene', label:'Retirer le suivi à cette position', when:(_,c)=>!!c?.sceneSource },
   { type: 'textarea' },
   { type: 'templateStrip' },
@@ -973,6 +974,7 @@ export function renderProps() {
     try { await fn((t) => aiMsg(t)); } catch (err) { console.error(err); aiMsg(`Erreur : ${err.message}. Vérifie ta connexion (le modèle se télécharge la première fois).`); }
     finally { if (btn.isConnected) btn.disabled = false; }
   };
+  if ($('retryScene')) $('retryScene').onclick = () => import('./sceneDialog.js').then(m=>m.sceneDialog(c));
   if ($('freezeScene')) $('freezeScene').onclick = () => {
     checkpoint();
     Object.assign(c,propsAt(c,state.time),{keys:null,sceneSource:null});

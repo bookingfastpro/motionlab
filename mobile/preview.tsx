@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {ActivityIndicator,Animated,View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
 import Svg,{Rect} from 'react-native-svg'
-import {setKeyed,propsAt} from '../src/effects.js'
+import {placeInScene,propsAt} from '../src/effects.js'
 import {mediaOf,isActive} from '../src/state.js'
 import {modelPose} from '../src/modelpreview.js'
 import {useStill} from './still'
@@ -80,7 +80,7 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
   function finish(ok:boolean){
     const pose=current.current
     current.current=null
-    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])setKeyed(clip,key,pose[key],s.time)},true)
+    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])placeInScene(clip,key,pose[key],s.time,width/height)},true)
     gesture.current=null
     set(null)
   }

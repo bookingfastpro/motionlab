@@ -6,7 +6,7 @@ import {
 } from './state.js';
 import * as player from './player.js';
 import { waveform } from './audio.js';
-import { keyTimes } from './effects.js';
+import { visibleKeys } from './effects.js';
 import { TRANSITIONS } from './transitions.js';
 import { edgeSpeed, insertionPlan } from './reorder.js';
 
@@ -163,7 +163,7 @@ export function render() {
         }
       }
       const beats = c.beats ? beatTimes(c).map((b) => `<i class="beat" style="left:${(b - c.start) * pps}px"></i>`).join('') : '';
-      const keys = c.keys?.length ? keyTimes(c).map((k) => `<i class="kf" style="left:${(k - c.start) * pps}px">◆</i>`).join('') : '';
+      const keys = c.keys?.length ? visibleKeys(c,pps).map((k) => `<i class="kf" style="left:${(k - c.start) * pps}px">◆</i>`).join('') : '';
       const fx = '';
       const fades = (c.fadeIn > 0 ? `<i class="fade in" style="width:${(c.fadeIn * pps)}px"></i>` : '') +
         (c.fadeOut > 0 ? `<i class="fade out" style="width:${(c.fadeOut * pps)}px"></i>` : '');

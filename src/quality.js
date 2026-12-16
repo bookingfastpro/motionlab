@@ -71,6 +71,7 @@ export async function autoAdjust(c) {
 // ---------- stabilisation ----------
 
 import { analysisSize, cameraTracker, grayOf, stabilizeTrajectory } from './stabilization.js';
+import {sceneSize} from './sceneTracker.js';
 import { subjectTracker } from './subjectTracker.js';
 export { STAB_LEVELS, estimateMotion, grayOf, stabAt } from './stabilization.js';
 
@@ -116,13 +117,14 @@ export async function trackSelection(media,start,end,box,onProgress,signal){
 async function seekAnalysis(media,start,end,onProgress,signal,box){
   const v=await openVideo(media);
   try{
-    const [w,h]=analysisSize(v.videoWidth,v.videoHeight);
+    const scene=Array.isArray(box?.[0]);
+    const [w,h]=(scene?sceneSize:analysisSize)(v.videoWidth,v.videoHeight);
     const cv=document.createElement('canvas');
     cv.width=w;cv.height=h;
     const g=cv.getContext('2d',{willReadFrequently:true});
     g.imageSmoothingQuality='high';
     const tracker=box?subjectTracker(w,h,box):cameraTracker(w,h);
-    const fps=clamp(media.fps||60,1,box?30:120);
+    const fps=clamp(media.fps||60,1,box&&!scene?30:120);
     const n=Math.ceil((end-start)*fps);
     for(let i=0;i<n;i++){
       signal?.throwIfAborted();

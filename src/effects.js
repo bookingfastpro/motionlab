@@ -52,6 +52,27 @@ export function setKeyed(c, key, v, t) {
   k[key] = v;
 }
 
+// Un geste sur un titre suivi déplace son ancrage dans le plan du décor.
+// Les commandes d'images clés explicites continuent d'éditer un seul instant.
+export function placeInScene(c,key,value,time,aspect){
+  if(!c.sceneSource||!c.keys?.length||!['x','y','scale','rot'].includes(key)){
+    setKeyed(c,key,value,time);return;
+  }
+  const base=propsAt(c,time);
+  const delta=value-base[key];
+  if(Math.abs(delta)<1e-10)return;
+  for(const k of c.keys){
+    if(key==='scale')k.scale*=value/Math.max(.001,base.scale);
+    else if(key==='rot')k.rot+=delta;
+    else{
+      const angle=(k.rot-base.rot)*Math.PI/180;
+      const d=delta*k.scale/Math.max(.001,base.scale);
+      if(key==='x'){k.x+=d*Math.cos(angle);k.y+=d*Math.sin(angle)*aspect;}
+      else{k.x-=d*Math.sin(angle)/aspect;k.y+=d*Math.cos(angle);}
+    }
+  }
+}
+
 /** Ajoute une image clé au curseur, ou la retire si elle existe déjà. */
 export function toggleKey(c, t) {
   const k = keyAt(c, t);
@@ -67,6 +88,16 @@ export function toggleKey(c, t) {
 }
 /** Temps (timeline) des images clés du clip. */
 export const keyTimes = (c) => (c.keys || []).map((k) => c.start + (k.t - c.in) / c.speed).filter((x) => x >= c.start - 1e-6 && x <= c.start + clipLen(c) + 1e-6);
+export function visibleKeys(c,px){
+  const times=keyTimes(c);
+  if(!c.sceneSource)return times;
+  let previous=-Infinity;
+  return times.filter((t,i)=>{
+    if(i===times.length-1)return true;
+    if((t-previous)*px<15)return false;
+    previous=t;return true;
+  });
+}
 export function keyNav(c,time) {
   const times = keyTimes(c);
   const on = !!keyAt(c,time);

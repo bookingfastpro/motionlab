@@ -1,3 +1,5 @@
+import {modelCuts,modelOverlap,transitionSource} from './cut.js';
+import {incomingTime} from './frameTiming.js';
 import {animFx,propsAt} from './effects.js';
 import {stabAt} from './stabilization.js';
 
@@ -16,6 +18,18 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const radians=Math.PI/180;
 function rotate(x,y,r){
   return [x*Math.cos(r)-y*Math.sin(r),x*Math.sin(r)+y*Math.cos(r)];
+}
+
+// L'image du plan entrant est déjà avancée à la fin de la transition.
+export function sceneTiming(state,c,position){
+  const prev=transitionSource(state.clips,c);
+  const cut=c.trans&&modelCuts(state).incoming.get(c);
+  const overlap=cut?modelOverlap(c,cut):prev?Math.min(c.trans.dur,c.start-prev.start,(c.out-c.in)/c.speed):0;
+  return {overlap,at:incomingTime(position,c.start,overlap)};
+}
+function elapsed(c,source,overlap){
+  const t=(source-c.in)/c.speed;
+  return t<overlap?2*t-overlap:t;
 }
 
 // Coordonnées du fichier orienté vers le projet, en unités de petit côté.
@@ -48,8 +62,9 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
   const W=Math.max(1,aspect),H=Math.max(1,1/aspect);
   const start=rows[0][0],end=Math.min(c.out,rows.at(-1)[0],other?.at(-1)?.[0]??Infinity);
   const index={i:0},raw=[];
+  const relative=t=>elapsed(c,t,options.overlap)-elapsed(c,start,options.overlap);
   let initial=0,lastAngle=0;
-  for(const [t,u,v] of rows){
+  for(const [t,u,v,size=1,spin=0] of rows){
     if(t>end||raw.length&&t<=raw.at(-1).t)continue;
     let [x,y]=project(c,m,W,H,t,u,v),angle=0,scale=1;
     if(other){
@@ -66,16 +81,28 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
       lastAngle=angle;
       scale=options.zoom===false?1:d/initial;
       x=(X+x)/2;y=(Y+y)/2;
+    }else if(rows[0].length>=4){
+      // Projeter un axe local pour conserver le décalage d'un titre
+      // au-dessus de son repère même en cas de zoom ou de roulis.
+      const [X,Y]=project(c,m,W,H,t,u+size*Math.cos(spin)*.01,v+size*Math.sin(spin)*.01*m.width/m.height);
+      const d=Math.hypot(X-x,Y-y),theta=Math.atan2(Y-y,X-x)/radians;
+      if(!raw.length)initial={d,theta};
+      if(initial.d>0){
+        scale=d/initial.d;
+        angle=theta-initial.theta;
+        angle+=360*Math.round((lastAngle-angle)/360);
+        lastAngle=angle;
+      }
     }
     raw.push({t,x,y,angle,scale});
   }
   const last=raw.at(-1)?.t;
   if(raw.length<3||(last-start)/c.speed<.1)throw Error('Suivi trop court. Sélectionne un autre détail ou avance moins loin dans le plan.');
-  const smooth=(options.smooth??45)/100*.085*c.speed;
+  const smooth=(options.smooth??0)/100*.06*c.speed;
   const keys=[];
   for(let i=0;i<raw.length;i++){
-    const r=raw[i],t=(r.t-start)/c.speed;
-    if(i&&i<raw.length-1&&t-keys.at(-1).t<.046)continue;
+    const r=raw[i],t=relative(r.t);
+
     let x=0,y=0,scale=0,rot=0,sum=0;
     const radius=Math.min(smooth*2.5,r.t-start,last-r.t);
     let j=i;
@@ -88,7 +115,8 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
     const [dx,dy]=rotate((options.x||0)*scale/100,(options.y??preset.y)*scale/100,rot*radians);
     keys.push({t,x:(x/sum+dx)/W,y:(y/sum+dy)/H,rot,scale,opacity:1});
   }
-  const out=((c.out-last<=.09?c.out:last)-start)/c.speed;
+  const limit=options.end??c.out;
+  const out=relative(limit-last<=.09?limit:last);
   const style={...preset.style,planeTilt:options.tilt??preset.tilt,size:options.size||preset.style.size};
   return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneSource:c.id}};
 }
