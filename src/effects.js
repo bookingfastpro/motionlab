@@ -28,10 +28,14 @@ export function valueAt(c, key, t) {
   if (lt <= keys[0].t) return keys[0][key];
   const last = keys[keys.length - 1];
   if (lt >= last.t) return last[key];
-  let i = 0;
-  while (keys[i + 1].t < lt) i++;
-  const a = keys[i], b = keys[i + 1];
-  return a[key] + (b[key] - a[key]) * ease.inOut((lt - a.t) / (b.t - a.t));
+  let i = 0, hi = keys.length - 1;
+  while (i+1<hi) {
+    const mid=(i+hi)>>1;
+    if(keys[mid].t<lt)i=mid;
+    else hi=mid;
+  }
+  const a=keys[i],b=keys[hi],p=(lt-a.t)/(b.t-a.t);
+  return a[key]+(b[key]-a[key])*(c.sceneSource?p:ease.inOut(p));
 }
 export const propsAt = (c, t) => Object.fromEntries(KEYED.map((k) => [k, valueAt(c, k, t)]));
 export const keyAt = (c, t) => c.keys?.find((k) => Math.abs(k.t - local(c, t)) < KEY_EPS) || null;

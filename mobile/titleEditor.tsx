@@ -7,6 +7,7 @@ import {ScrubValue} from './preview'
 import {FontBrowser} from './library'
 import {gold} from './timeline'
 import {Actions,Strip,Toggle,Colors,Tiles,Position,Motions,kit,Demo} from './editorKit'
+import {propsAt} from '../src/effects.js'
 import {changeTitle} from './styling.mjs'
 
 const tabs=[['Contenu','Texte','edit'],['Style','Police','type'],['Couleur','Couleur','palette'],['Contours','Contours','detail'],
@@ -94,6 +95,10 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
       onChange({...clip,style:{...value}});go('Style');sub(false);replay()
     }}/>:<ScrollView key={tab} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:15}}>
       {tab==='Contenu'&&<>
+        {clip.sceneSource&&<Pressable style={[kit.row,kit.input]} accessibilityRole="button"
+          onPress={()=>onChange({...clip,...propsAt(clip,time),keys:null,sceneSource:null})}>
+          <Icon id="reset" color={gold}/><Text style={kit.label}>Retirer le suivi à cette position</Text>
+        </Pressable>}
         <TextInput value={clip.text} selectTextOnFocus={clip.text==='Ton titre'} multiline style={[kit.input,{minHeight:78,textAlignVertical:'top'}]} accessibilityLabel="Texte du titre" placeholder="Écrire ici…" placeholderTextColor="#a1a1b3"
           onChangeText={text=>style({text})}/>
         <Pressable style={[kit.row,kit.input]} accessibilityRole="button" onPress={()=>{Keyboard.dismiss();go('Style');browse(true)}}>
@@ -125,6 +130,7 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
           })}
         </View>
         {slider('size','Taille de la police','scale',20,260)}
+        {!editingSub&&slider('planeTilt','Inclinaison du plan','move',0,78,1,'°')}
         {slider('letterSpacing','Espacement des lettres','sliders',-10,60,100,'%')}
         {slider('lineHeight','Interligne','text',65,250,100,'%')}
         {editingSub&&color('color','Couleur de la suite')}

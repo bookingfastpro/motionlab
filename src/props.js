@@ -18,7 +18,7 @@ import {
 import { detectBeats } from './audio.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
-  valueAt, setKeyed, toggleKey, keyAt, keyNav, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
+  propsAt, valueAt, setKeyed, toggleKey, keyAt, keyNav, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
 import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
@@ -183,6 +183,7 @@ const AI = [
   sw('Détourer la personne', prop('removeBg', false), { hint: 'Garde uniquement les personnes. Mets un décor sur la piste du dessous.' }),
   card('Recadrage auto'),
   { type:'button', id:'resetTracking', label:'Retirer le suivi', when:(_,c)=>!!c?.tracking },
+  { type:'button', id:'trackTitle', label:'Texte avec suivi', when:t=>t==='video' },
   { type:'button', id:'subjectBtn', label:'Suivre un sujet', when:t=>t==='video' },
   { type: 'button', id: 'reframeBtn', label: 'Suivre le visage' },
   { type: 'hint', text: 'Remplit l\'écran et garde le visage au centre. Idéal pour passer du 16:9 au 9:16.' },
@@ -268,11 +269,13 @@ function elementControls(item) {
   ];
 }
 const TEXT = [
+  { type:'button', id:'freezeScene', label:'Retirer le suivi à cette position', when:(_,c)=>!!c?.sceneSource },
   { type: 'textarea' },
   { type: 'templateStrip' },
   card('Police'),
   {type:'font',field:'font',label:'Police'},
   rng('Taille', st('size'), 20, 260, 1, {}),
+  rng('Inclinaison du plan', st('planeTilt'), 0, 78, 1, {unit:'°',reset:0}),
   { type: 'textToggles' },
   seg('Alignement', st('align'), [['left', icon('al-left')], ['center', icon('al-center')], ['right', icon('al-right')]]),
   rng('Espacement', st('letterSpacing'), -0.1, 0.6, 0.01, { k: 100, reset: 0, center: false }),
@@ -970,6 +973,12 @@ export function renderProps() {
     try { await fn((t) => aiMsg(t)); } catch (err) { console.error(err); aiMsg(`Erreur : ${err.message}. Vérifie ta connexion (le modèle se télécharge la première fois).`); }
     finally { if (btn.isConnected) btn.disabled = false; }
   };
+  if ($('freezeScene')) $('freezeScene').onclick = () => {
+    checkpoint();
+    Object.assign(c,propsAt(c,state.time),{keys:null,sceneSource:null});
+    emit();toast('Position du titre conservée');
+  };
+  if ($('trackTitle')) $('trackTitle').onclick = () => $('sceneTextBtn').click();
   if ($('subjectBtn')) $('subjectBtn').onclick = () => selectSubject(c);
   if ($('resetTracking')) $('resetTracking').onclick = () => {
     checkpoint();Object.assign(c,withoutTracking(c));emit();toast('Cadrage initial restauré');

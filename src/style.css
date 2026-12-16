@@ -1384,3 +1384,19 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
 .subject-dialog label,.subject-dialog footer { display:flex; align-items:center; gap:12px; justify-content:flex-end; margin-top:14px }
 .subject-dialog input { flex:1; accent-color:#ffd54a }
 .subject-dialog button { padding:10px 16px; border-radius:12px }
+
+#sceneTextBtn { margin-bottom:8px; color:var(--beam) }
+dialog.scene-dialog { width:min(94vw,920px); max-height:94dvh; overflow:auto }
+.scene-dialog section { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr); gap:18px }
+.scene-dialog article { align-self:center; min-width:0 }
+.scene-dialog canvas { max-height:52dvh; border-radius:10px }
+.scene-dialog i+i { border-color:#64e7fa; background:#64e7fa22 }
+.scene-dialog nav { display:flex; flex-wrap:wrap; gap:5px; margin:9px 0 }
+.scene-dialog nav button { background:#353544; padding:8px 10px; font-size:12px }
+.scene-dialog nav button[aria-pressed=true] { color:#181824; background:#ffda65 }
+.scene-dialog input[type=text] { width:100%; padding:10px; border:1px solid #ffffff25; background:#151520; color:white; border-radius:10px }
+.scene-dialog label { display:grid; grid-template-columns:74px minmax(0,1fr) 44px; margin-top:12px; font-size:12px }
+.scene-dialog input[type=range] { width:100%; min-width:0 }
+.scene-dialog output { text-align:right; font-variant-numeric:tabular-nums }
+.scene-dialog footer { position:sticky; bottom:0; background:#20202b; padding-block:6px }
+@media(max-width:740px){.scene-dialog section { grid-template-columns:1fr; gap:4px }.scene-dialog canvas{max-height:32dvh}.scene-dialog p{font-size:12px}}

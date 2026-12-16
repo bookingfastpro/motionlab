@@ -59,7 +59,7 @@ export function titleLayer(c, z, fps, cut) {
   const sourceEnd = titleIntro(c);
   if (sourceEnd == null || (sourceEnd && c.words?.length)) return null;
   const intro = Math.min(duration, sourceEnd / (c.style?.animSpeed || 1) / c.speed);
-  if (intro * fps > 180 || c.keys?.some(k => k.scale !== c.keys[0].scale)) return null;
+  if (intro * fps > 180 || !c.sceneSource && c.keys?.some(k => k.scale !== c.keys[0].scale)) return null;
   return { c, item:{ start:c.start, end:c.start+duration, z }, cut, intro,
     count:animated(c) ? Math.ceil(duration * fps) : 1 };
 }
@@ -193,7 +193,7 @@ function titleBitmap(c, time, width, height) {
   const cv = document.createElement('canvas');
   try {
     const g = cv.getContext('2d');
-    const title = { ...c, x: 0, y: 0, scale: propsAt(c, time).scale, opacity: 1 };
+    const title = { ...c, x: 0, y: 0, scale: c.sceneSource ? 1 : propsAt(c, time).scale, opacity: 1 };
     const local = c.in + (time - c.start) * c.speed;
     const box = drawText(g, title, local, width, height);
     if (!box) return null;
@@ -209,8 +209,9 @@ function titleBitmap(c, time, width, height) {
 
 function titlePose(c, t, width, height, { w, h }) {
   const v = propsAt(c, t), f = animFx(c, t);
+  const zoom=f.scale*(c.sceneSource?v.scale:1);
   return [v.opacity * f.alpha, width * (0.5 + v.x + f.dx), height * (0.5 + v.y + f.dy),
-    (v.rot + f.rot) * Math.PI / 180, f.scale, f.scale,
+    (v.rot + f.rot) * Math.PI / 180, zoom, zoom,
     -w/2, -h/2, w, h, 0, -w/2, -h/2, w, h];
 }
 

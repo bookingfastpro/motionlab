@@ -18,6 +18,13 @@ import {motions} from '../src/editorial.js'
 const K=JsiSkApi(await CanvasKitInit())
 const faces=new Map([['Montserrat',K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))]])
 const elementClip=a=>({id:'c',...a.clip,text:a.text??a.name,style:a.style,start:1,in:0,speed:1,scale:1,opacity:1})
+test('Titres suivis • la projection du plan change le rendu Skia des huit styles',async()=>{
+  const {sceneStyles}=await import('../src/sceneTitle.js')
+  for(const a of sceneStyles){
+    const frame=planeTilt=>Buffer.from(artwork(K,faces,384,216,{in:0,out:3,text:a.text,style:{...a.style,planeTilt}},1))
+    assert.ok(!frame(60).equals(frame(0)),a.id)
+  }
+})
 test('Les 50 superpositions restent animées en paysage, après les deux premières secondes',()=>{
   const overlays=collection['Éléments'].filter(a=>a.overlay)
   assert.equal(overlays.length,50)

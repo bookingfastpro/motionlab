@@ -130,6 +130,7 @@ export function painter(K,canvas,faces) {
     save(){canvas.save();stack.push(Object.fromEntries(Object.keys(defaults).map(k=>[k,g[k]])))},
     restore(){if(stack.length){canvas.restore();Object.assign(g,stack.pop())}},
     translate:(x,y)=>canvas.translate(x,y),rotate:a=>canvas.rotate(a*radians,0,0),scale:(x,y)=>canvas.scale(x,y),
+    projectPlane:(k,q)=>canvas.concat(K.Matrix([1,0,0,0,k,0,0,-q,1])),
     transform:(a,b,c,d,x,y)=>canvas.concat(K.Matrix([a,c,x,b,d,y,0,0,1])),
     beginPath(){path.dispose();path=K.PathBuilder.Make()},
     moveTo:(x,y)=>path.moveTo(x,y),lineTo:(x,y)=>path.isEmpty()?path.moveTo(x,y):path.lineTo(x,y),

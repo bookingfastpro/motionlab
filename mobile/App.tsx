@@ -330,8 +330,7 @@ function Studio(){
     customize({clip:source,original:source,tab,anchor,replay:0,before:false,back:fromModel?'Textes du modèle':''})
     panelTo('Personnaliser')
   }
-  function createTitle(a:any={}){
-    const anchor=s.time
+  function createTitle(a:any={},anchor=s.time){
     const captionDemo=panel==='Sous-titres'
     const clip:any={id:edit.newId('draft'),start:anchor,in:0,out:3,speed:1,scale:1,x:0,y:0,volume:0,opacity:1,
       text:a.text??a.name??'Ton titre',style:{...a.style},...a.clip}
@@ -518,7 +517,7 @@ function Studio(){
   const adjusting=!!c&&['Couleur','Ajuster','Qualité','Voix et bruit','Échelle','Vitesse'].includes(panel)
   const visualPanel=useMemo(()=>{
     if(!mode||!targetClip)return null
-    return <VisualEditor openOverlays={()=>{transport(time);panelTo('Superpositions')}} key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
+    return <VisualEditor createScene={createTitle} openOverlays={()=>{transport(time);panelTo('Superpositions')}} key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
   },[panel,serial,targetClip,plan?.raw,mode])
   const canCut=c&&time>c.start+.05&&time<edit.clipEnd(c)-.05
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>

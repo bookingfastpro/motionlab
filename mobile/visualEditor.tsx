@@ -160,7 +160,7 @@ function ModelOptions({parts,media,replace,update,browse,busy}:any){
   </>
 }
 
-export function VisualEditor({openOverlays,clip,panel,ready,preview,apply,position}:any){
+export function VisualEditor({createScene,openOverlays,clip,panel,ready,preview,apply,position}:any){
   const model=panel==='Modèle',transition=panel==='Transition',motion=panel==='Effets +',lut=panel==='LUT',gallery=motion||lut||panel==='Filtres'
   const [base]=useState<any[]>(()=>model?linkedClips(clip):[clip])
   const [request,change]=useState<any>(null)
@@ -276,7 +276,7 @@ export function VisualEditor({openOverlays,clip,panel,ready,preview,apply,positi
       </View>}
       {motion&&fx&&<ScrubValue icon="speed" title="Vitesse" min={25} max={300} unit="%" value={Math.round((fx.rate||1)*100)} onChange={(v:number)=>patch({motion:{...fx,rate:v/100}},clip.start,true,clipEnd(clip))}/>}
     </Gallery>:<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingBottom:16}}>
-      {panel==='IA'&&<AIControls key={generation} clip={target} time={time} update={update} lock={working}/>}
+      {panel==='IA'&&<AIControls createScene={dirty||request?null:createScene} key={generation} clip={target} time={time} update={update} lock={working}/>}
       {panel==='Ralenti'&&<RetimeControls key={generation} clip={target} update={update} pending={pending} status={status} dirty={mark}
         cancel={()=>{change(null);warn('');preview('',time,false,null)}}/>}
       {model&&<ModelOptions parts={parts} media={media} update={update} replace={replace} browse={browse} busy={busy}/>}

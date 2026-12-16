@@ -579,6 +579,7 @@ setOnPick((tpl) => {
   if (isPhone()) openTool('props'); // téléphone : on passe directement aux réglages du texte pour l'éditer
 });
 renderGallery();
+$('sceneTextBtn').onclick=()=>import('./sceneDialog.js').then(m=>m.sceneDialog());
 $('addTextBtn').onclick = () => { addText(); if (isPhone()) openTool('props'); };
 
 // ---------- barre du haut / transport ----------

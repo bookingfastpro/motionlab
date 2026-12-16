@@ -1,6 +1,13 @@
 // Corrélation normalisée sur une grille, avec référence initiale conservée
 // pour limiter la dérive quand le sujet change d'aspect.
-export function subjectTracker(w,h,[left,top,width,height]){
+export function subjectTracker(w,h,box){
+  // Deux cibles, un seul décodage de chaque image.
+  if(Array.isArray(box[0])){
+    const pair=box.map(b=>subjectTracker(w,h,b));
+    return {path:pair.map(a=>a.path),get lost(){return pair.some(a=>a.lost);},
+      push(t,p){for(const a of pair)a.push(t,p);}};
+  }
+  const [left,top,width,height]=box;
   let x=(left+width/2)*w,y=(top+height/2)*h,vx=0,vy=0,scale=1;
   const path=[],side=14,n=side*side,patch=new Float32Array(n);
   let initial,model,lost=false;

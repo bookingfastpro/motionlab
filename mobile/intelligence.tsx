@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {View,Text,Pressable,Image,ScrollView} from 'react-native'
+import {sceneStyles,sceneTitle} from '../src/sceneTitle.js'
+import {Alert,View,Text,TextInput,Pressable,Image,ScrollView} from 'react-native'
 import {useAudioPlayer} from 'expo-audio'
 import {File} from 'expo-file-system'
 import {clipEnd,mediaOf} from '../src/state.js'
@@ -27,11 +28,20 @@ function Run({icon,label,action,active=false}:any){
     <Icon id={icon} color={gold} size={19}/><Text style={kit.label}>{label}</Text>
   </Pressable>
 }
-export function AIControls({clip,time,update,lock}:any){
+export function AIControls({createScene,clip,time,update,lock}:any){
   const media:any=mediaOf(clip)
   const photo=media.type==='image'
   const [selecting,select]=useState(false)
   const [box,mark]=useState<number[]|null>(null)
+  const [writing,write]=useState(false)
+  const [second,secondTo]=useState<number[]|null>(null)
+  const [direction,aim]=useState(false)
+  const [preset,presetTo]=useState<any>(sceneStyles[0])
+  const [words,type]=useState('')
+  const [offset,move]=useState<number>(Number(preset.y))
+  const [angle,turn]=useState(0)
+  const [horizontal,shift]=useState(0)
+  const [smooth,dampen]=useState(45)
   const [zoom,setZoom]=useState(135)
   const start=time>=clip.start&&time<clipEnd(clip)?time:clip.start
   const still=useStill(clip,media,start,900,selecting,true)
@@ -41,7 +51,9 @@ export function AIControls({clip,time,update,lock}:any){
   function drawBox({nativeEvent:e}:any,first=false){
     const p={x:e.locationX/area.current.width,y:e.locationY/area.current.height}
     if(first)anchor.current=p
-    mark(subjectBox(anchor.current,p,ratio))
+    const next=subjectBox(anchor.current,p,ratio)
+    if(writing&&direction)secondTo(next)
+    else mark(next)
   }
   const [message,set]=useState('')
   const [busy,working]=useState(false)
@@ -82,6 +94,20 @@ export function AIControls({clip,time,update,lock}:any){
     set(title+'…');working(true);lock(true)
     try{
       const uri=new File(root,media.file).uri
+      if(task==='subject'&&writing){
+        const targets=second?[box,second]:[box]
+        const paths:number[][][]=[]
+        for(const target of targets){
+          const rows=await analyze<number[][]>(key=>engine.trackSubject(key,uri,sourceTime(clip,start),clip.out,target),
+            active,p=>set('Repère '+(paths.length+1)+' / '+targets.length+' · '+p+' %'))
+          if(!active())return
+          paths.push(rows)
+        }
+        const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
+        if(start+title.clip.out<clipEnd(clip)-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
+        createScene(title,start)
+        return
+      }
       const data=await analyze<number[][]>(key=>task==='subject'?
         engine.trackSubject(key,uri,sourceTime(clip,start),clip.out,box):engine.analyze(key,uri,task,clip.in,clip.out,photo),
         active,(p:number)=>set(title+' · '+p+' %'))
@@ -120,9 +146,11 @@ export function AIControls({clip,time,update,lock}:any){
         update([withoutTracking(clip)],start)
       }}/>}
       {!photo&&engine.trackSubject&&!clip.frame&&<View style={kit.card}>
-        <Run icon="move" label={selecting?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting)}}/>
+        <Run icon="move" label={selecting&&!writing?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting||writing);write(false);secondTo(null);aim(false)}}/>
+        {createScene?<Run icon="type" label={selecting&&writing?'Fermer le suivi du texte':'Texte avec suivi'} action={()=>{mark(null);select(!selecting||!writing);write(true);secondTo(null);aim(false)}}/>:
+          <Text style={{color:'#bbbacd'}}>Valide le cadrage avant d’ajouter un texte avec suivi.</Text>}
         {selecting&&<>
-          <Text style={{color:'#c0bfcd'}}>Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.</Text>
+          <Text style={{color:'#c0bfcd'}}> {writing?'Encadre un détail. Ajoute un second repère sur le même plan pour suivre aussi la rotation et le zoom. Le texte sera centré entre les deux.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
           {still?.startsWith('data:image/jpeg;base64,')?<View style={{width:'100%',maxWidth:280*ratio,aspectRatio:ratio,alignSelf:'center',overflow:'hidden',borderRadius:10}}
             onLayout={e=>{area.current=e.nativeEvent.layout}}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>drawBox(e,true)} onResponderMove={e=>drawBox(e)}
@@ -130,9 +158,22 @@ export function AIControls({clip,time,update,lock}:any){
             <Image pointerEvents="none" source={{uri:still}} resizeMode="stretch" style={{width:'100%',height:'100%'}}/>
             {box&&<View pointerEvents="none" style={{position:'absolute',left:(box[0]*100+'%') as any,top:(box[1]*100+'%') as any,
               width:(box[2]*100+'%') as any,height:(box[3]*100+'%') as any,borderWidth:2,borderColor:gold,backgroundColor:'#ffd54a22'}}/>}
+            {writing&&second&&<View pointerEvents="none" style={{position:'absolute',left:(second[0]*100+'%') as any,top:(second[1]*100+'%') as any,
+              width:(second[2]*100+'%') as any,height:(second[3]*100+'%') as any,borderWidth:2,borderColor:'#64e7fa',backgroundColor:'#64e7fa22'}}/>}
           </View>:<Text style={kit.label}>{still===''?'Image indisponible. Place la tête de lecture sur une autre image.':'Préparation de l’image…'}</Text>}
-          <ScrubValue title="Zoom de suivi" icon="zoom-in" unit="%" min={100} max={250} value={zoom} onChange={setZoom}/>
-          {!!box&&<Run icon="play" active label="Lancer le suivi" action={()=>run('subject')}/>}
+          {writing?<>{!!box&&<Strip options={[[false,'Position','move'],[true,'Direction','later']]} value={direction} choose={aim}/>}
+            {second&&<Run icon="reset" label="Retirer le second repère" action={()=>{secondTo(null);aim(false)}}/>}
+            <TextInput value={words} onChangeText={type} maxLength={160} placeholder={preset.text} placeholderTextColor="#bbbbce" style={kit.input} accessibilityLabel="Texte à suivre"/>
+            <Strip value={preset.id} options={sceneStyles.map(a=>[a.id,a.name,'type'])} choose={(id:string)=>{
+              const next:any=sceneStyles.find(a=>a.id===id)
+              presetTo(next);move(next.y)
+            }}/>
+            <ScrubValue title="Décalage horizontal" icon="move" unit="%" min={-60} max={60} value={horizontal} onChange={shift}/>
+            <ScrubValue title="Décalage vertical" icon="move" unit="%" min={-60} max={60} value={offset} onChange={move}/>
+            <ScrubValue title="Rotation" icon="sliders" unit="°" min={-180} max={180} value={angle} onChange={turn}/>
+            <ScrubValue title="Lissage" icon="sliders" unit="%" min={0} max={100} value={smooth} onChange={dampen}/>
+          </>:<ScrubValue title="Zoom de suivi" icon="zoom-in" unit="%" min={100} max={250} value={zoom} onChange={setZoom}/>}
+          {!!box&&(!writing||createScene)&&<Run icon="play" active label={writing?'Analyser et prévisualiser':'Lancer le suivi'} action={()=>run('subject')}/>}
         </>}
       </View>}
       <View style={kit.card}>

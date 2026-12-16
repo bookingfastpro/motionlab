@@ -10,6 +10,7 @@ const TEMPLATES = [...kineticTemplates, ...originals];
 export { FONTS } from './fontLibrary.js';
 
 export const DEFAULT_STYLE = {
+  planeTilt: 0,
   font: 'Montserrat',
   size: 70, // en millièmes du petit côté de l'image
   weight: null, // null : gras (800) ou normal (400) selon « bold »
@@ -203,6 +204,64 @@ function paint(ctx, text, x, y, s, u, fill, rgb) {
  * Retourne la boîte englobante { x, y, w, h } en pixels du canvas.
  */
 export function drawText(ctx, c, local, W, H) {
+  if(c.style?.planeTilt && !c.style.element && ctx.canvas && typeof document!=='undefined'){
+    return projectedText(ctx,c,local,W,H);
+  }
+  return paintTitle(ctx,c,local,W,H);
+}
+
+// Une texture par titre fixe. La projection est calculée une fois, les
+// déplacements et le zoom réutilisent ensuite la même image transparente.
+const planes=new Map();
+const slope=angle=>Math.sin(angle)*1.8;
+function projectedText(ctx,c,local,W,H){
+  const fixed=!c.words?.length&&(!c.style.textAnim||c.style.textAnim==='none')&&(!c.style.deco||c.style.deco==='none');
+  const id=c.id||'demo';
+  const key=fixed&&JSON.stringify([W,H,c.text,c.style,document.fonts?.status]);
+  let plane=planes.get(id);
+  if(!key||plane?.key!==key){
+    const src=document.createElement('canvas'),g=src.getContext('2d');
+    const flat={...c,x:0,y:0,scale:1,opacity:1,style:{...c.style,planeTilt:0}};
+    const box=paintTitle(g,flat,local,W,H);
+    if(!box)return null;
+    const S=Math.min(W,H),pad=S*.095;
+    const w=Math.min(8192,2*Math.ceil(box.w/2+pad)),h=Math.min(4096,2*Math.ceil(box.h/2+pad));
+    const angle=Math.min(78,Math.abs(c.style.planeTilt))*Math.PI/180;
+    const k=Math.cos(angle),q=Math.min(slope(angle)/S,.62/h);
+    src.width=w;src.height=h;
+    g.translate((w-W)/2,(h-H)/2);
+    paintTitle(g,flat,local,W,H);
+    const img=document.createElement('canvas'),d=img.getContext('2d');
+    const half=Math.ceil(k*h/2/(1-q*h/2));
+    img.width=Math.ceil(w/(1-q*h/2));img.height=2*half;
+    // Inversion de la projection y’ = k y / (1 - q y), ligne par ligne.
+    for(let i=-half;i<half;i++){
+      const y=i/(k+q*i),next=(i+1)/(k+q*(i+1));
+      if(next<=-h/2||y>=h/2)continue;
+      const width=w/(1-q*(y+next)/2);
+      d.drawImage(src,0,y+h/2,w,next-y,(img.width-width)/2,i+half,width,1);
+    }
+    src.width=0;
+    plane={key,img,w:box.w/(1-q*box.h/2),h:box.h*k/(1-q*box.h/2)};
+    if(key){
+      planes.delete(id);
+      let pixels=img.width*img.height;
+      for(const a of planes.values())pixels+=a.img.width*a.img.height;
+      while(planes.size&&(pixels>6000000||planes.size>=6)){
+        const oldest=planes.keys().next().value,old=planes.get(oldest).img;
+        pixels-=old.width*old.height;planes.delete(oldest);
+      }
+      planes.set(id,plane);
+    }
+  }
+  const {img,w,h}=plane,x=W*(.5+c.x),y=H*(.5+c.y),s=c.scale;
+  ctx.save();ctx.globalAlpha*=c.opacity;
+  ctx.drawImage(img,x-img.width*s/2,y-img.height*s/2,img.width*s,img.height*s);
+  ctx.restore();
+  return {x:x-w*s/2,y:y-h*s/2,w:w*s,h:h*s};
+}
+
+function paintTitle(ctx, c, local, W, H) {
   if (widgetOf(c)) return drawWidget(ctx,c,local,W,H);
   if (accentOf(c)) return drawAccent(ctx,c,local,W,H);
   if (editorialOf(c)) return drawEditorial(ctx,c,local,W,H);
@@ -284,6 +343,13 @@ export function drawText(ctx, c, local, W, H) {
 
   ctx.save();
   ctx.globalAlpha *= c.opacity;
+  if(st.planeTilt){
+    const angle=Math.min(78,Math.abs(st.planeTilt))*Math.PI/180;
+    ctx.translate(cx,cy);
+    if(ctx.projectPlane)ctx.projectPlane(Math.cos(angle),Math.min(slope(angle)/S,.62/(box.h+.19*S)));
+    else ctx.scale(1,Math.cos(angle));
+    ctx.translate(-cx,-cy);
+  }
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.lineJoin = 'round';
@@ -459,6 +525,10 @@ export function drawText(ctx, c, local, W, H) {
     ctx.fillRect(cursorAt.x + cursorAt.h * 0.05, cursorAt.y - cursorAt.h * 0.42, Math.max(2, cursorAt.h * 0.07), cursorAt.h * 0.84);
   }
   ctx.restore();
+  if(st.planeTilt){
+    const height=Math.cos(Math.min(78,Math.abs(st.planeTilt))*Math.PI/180);
+    box.y=cy+(box.y-cy)*height;box.h*=height;
+  }
   return box;
 }
 
