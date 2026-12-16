@@ -8,6 +8,28 @@ import {subjectTracker} from '../src/subjectTracker.js'
 const media={width:1920,height:1080}
 const clip={id:'video',start:3,speed:2,in:1,out:7}
 const near=(x,v)=>assert.ok(Math.abs(x-v)<1e-6,`${x} ≠ ${v}`)
+test('Perspective réglable sur un suivi existant, taille de départ et ancrage conservés',()=>{
+  const video={id:'v',start:0,in:0,out:1,speed:1}
+  const rows=Array.from({length:61},(_,i)=>[i/60,.8-i/240,.6,1-.174*i/60,.05*i/60])
+  const c={...video,...sceneTitle(video,media,16/9,rows,null,{y:-10}).clip,sceneLocked:true}
+  const original=structuredClone(c.keys)
+  for(const gain of [0,100,160,0]){
+    c.sceneSizeGain=gain
+    const p=propsAt(c,1),s=.826**(gain/100)
+    near(propsAt(c,0).scale,1)
+    near(p.scale,s);near(p.rot,0)
+    near(p.x,.05);near(p.y,.1-s*.1)
+  }
+  assert.deepEqual(c.keys,original)
+})
+test('La largeur entre deux repères commande la taille, même sans rotation',()=>{
+  const video={id:'v',start:0,in:0,out:1,speed:1}
+  const a=[[0,.1,.5],[.5,.15,.5],[1,.2,.5]]
+  const b=[[0,.5,.5],[.5,.5,.5],[1,.5,.5]]
+  const c={...video,...sceneTitle(video,media,16/9,a,b,{y:0}).clip,sceneLocked:true,sceneSizeGain:100}
+  near(propsAt(c,1).scale,.75)
+  near(propsAt(c,1).x,-.15)
+})
 test('Le zoom du repère ne déplace pas un titre décentré, même après réglage manuel',()=>{
   const video={id:'v',start:0,in:0,out:1,speed:1}
   const rows=Array.from({length:61},(_,i)=>[i/60,.5,.5,1+i/60,0])

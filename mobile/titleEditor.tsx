@@ -7,7 +7,7 @@ import {ScrubValue} from './preview'
 import {FontBrowser} from './library'
 import {gold} from './timeline'
 import {Actions,Strip,Toggle,Colors,Tiles,Position,Motions,kit,Demo} from './editorKit'
-import {defaultDamping,followsZoom} from '../src/sceneDamping.js'
+import {defaultDamping,followsZoom,subjectSize} from '../src/sceneDamping.js'
 import {propsAt} from '../src/effects.js'
 import {changeTitle} from './styling.mjs'
 
@@ -96,8 +96,11 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
       onChange({...clip,style:{...value}});go('Style');sub(false);replay()
     }}/>:<ScrollView key={tab} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:15}}>
       {tab==='Contenu'&&<>
-        {clip.sceneSource&&<Toggle icon="zoom-in" label="Suivre le zoom" value={followsZoom(clip)}
-          change={(v:boolean)=>onChange({...clip,sceneZoom:v})}/>}
+        {clip.sceneSource&&<>
+          <ScrubValue title="Suivi de la taille" icon="zoom-in" min={0} max={200} unit="%"
+            value={subjectSize(clip)} onChange={(v:number)=>onChange({...clip,sceneSizeGain:v,sceneZoom:v>0})}/>
+          <Text style={{color:'#bdbdcc'}}>0 % garde la taille à l’écran. 100 % suit le repère. Au-delà, le texte réagit davantage à la perspective.</Text>
+        </>}
         {clip.sceneSource&&<Toggle icon="move" label="Suivre la rotation" value={!clip.sceneLocked}
           change={(v:boolean)=>onChange({...clip,sceneZoom:followsZoom(clip),sceneLocked:!v})}/>}
         {clip.sceneSource&&<ScrubValue title="Stabilité du suivi" icon="sliders" min={0} max={100} unit="%"

@@ -107,7 +107,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
         }
         const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{overlap:timing.overlap,preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
         if(start+title.clip.out<clipEnd(clip)-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
-        createScene({...title,clip:{...title.clip,sceneLocked:paths.length===1}},start)
+        createScene({...title,clip:{...title.clip,sceneLocked:paths.length===1,sceneSizeGain:100,sceneZoom:true}},start)
         return
       }
       const data=await analyze<number[][]>(key=>task==='subject'?
@@ -152,7 +152,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
         {createScene?<Run icon="type" label={selecting&&writing?'Fermer le suivi du texte':'Texte avec suivi'} action={()=>{mark(null);select(!selecting||!writing);write(true);secondTo(null);aim(false)}}/>:
           <Text style={{color:'#bbbacd'}}>Valide le cadrage avant d’ajouter un texte avec suivi.</Text>}
         {selecting&&<>
-          <Text style={{color:'#c0bfcd'}}> {writing?'Encadre un détail. Deux repères sur le même plan suivent aussi la rotation. La taille reste fixe sauf si tu actives « Suivre le zoom » dans Contenu.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
+          <Text style={{color:'#c0bfcd'}}> {writing?'Pour suivre la largeur du sujet, place les deux repères à ses extrémités. Ajuste ensuite « Suivi de la taille » dans Contenu.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
           {still?.startsWith('data:image/jpeg;base64,')?<View style={{width:'100%',maxWidth:280*ratio,aspectRatio:ratio,alignSelf:'center',overflow:'hidden',borderRadius:10}}
             onLayout={e=>{area.current=e.nativeEvent.layout}}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>drawBox(e,true)} onResponderMove={e=>drawBox(e)}

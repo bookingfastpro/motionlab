@@ -1,4 +1,4 @@
-import {defaultDamping,followsZoom} from './sceneDamping.js';
+import {defaultDamping,followsZoom,subjectSize} from './sceneDamping.js';
 import {LUTS,lutControls,lutSettings} from './luts.js';
 import {drawDemo} from './demoArt.js';
 import {postProcess} from './effects.js';
@@ -271,8 +271,9 @@ function elementControls(item) {
   ];
 }
 const TEXT = [
-  sw('Suivre le zoom',{get:followsZoom,set:(c,v)=>{c.sceneZoom=v;}},{
-    when:(_,c)=>!!c?.sceneSource,hint:'Désactive pour garder la même taille pendant tout le suivi.'}),
+  rng('Suivi de la taille',{get:subjectSize,set:(c,v)=>{c.sceneSizeGain=v;c.sceneZoom=v>0;}},0,200,1,
+    {unit:'%',reset:100,when:(_,c)=>!!c?.sceneSource}),
+  {type:'hint',text:'0 % garde la taille à l’écran. 100 % suit le repère. Au-delà, le texte réagit davantage à la perspective.',when:(_,c)=>!!c?.sceneSource},
   sw('Suivre la rotation',{get:c=>!c.sceneLocked,set:(c,v)=>{c.sceneZoom=followsZoom(c);c.sceneLocked=!v;}},{
     when:(_,c)=>!!c?.sceneSource}),
   rng('Stabilité du suivi',{get:c=>c.sceneDamping??defaultDamping,set:(c,v)=>{c.sceneDamping=v;}},0,100,1,

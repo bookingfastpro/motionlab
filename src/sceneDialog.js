@@ -1,4 +1,4 @@
-import {defaultDamping} from './sceneDamping.js';
+import {defaultDamping,subjectSize} from './sceneDamping.js';
 import {state,mediaOf,clipType,clipEnd,selectedClip,addText,checkpoint,emit} from './state.js';
 import {pause,canvasSize,playRange} from './player.js';
 import {trackSelection,selectionFrame} from './quality.js';
@@ -22,7 +22,7 @@ export async function sceneDialog(existing=null){
   const modal=document.createElement('dialog');
   modal.className='subject-dialog scene-dialog';
   modal.innerHTML=`<h3>Texte avec suivi</h3>
-    <p>Encadre un détail fixe et contrasté. Deux repères sur le même plan suivent aussi la rotation. La taille reste fixe sauf si tu actives « Suivre le zoom » dans Texte.</p>
+    <p>Encadre un détail contrasté. Pour conserver la largeur relative du texte, vise les deux extrémités du sujet avec les repères ① et ②. Ajuste ensuite « Suivi de la taille » dans Texte.</p>
     <section>
       <article><div><canvas aria-label="Choisir les repères sur la vidéo"></canvas><i hidden></i><i hidden></i></div>
         <nav><button data-point="0" aria-pressed="true">① Position</button><button data-point="1" disabled>② Direction</button><button data-reset>Effacer</button></nav>
@@ -132,6 +132,8 @@ export async function sceneDialog(existing=null){
       const a=result();
       const sceneSetup={...config(),boxes};
       a.clip.sceneLocked=boxes.length===1;
+      a.clip.sceneSizeGain=existing?subjectSize(existing):100;
+      a.clip.sceneZoom=a.clip.sceneSizeGain>0;
       if(existing){
         if(!state.clips.includes(existing)){modal.close();return;}
         checkpoint();
@@ -139,7 +141,8 @@ export async function sceneDialog(existing=null){
         existing.out=existing.in+Math.min(limit-position,a.clip.out)*existing.speed;
         existing.sceneSetup=sceneSetup;
         existing.sceneLocked=a.clip.sceneLocked;
-        existing.sceneZoom=existing.sceneZoom===true;
+        existing.sceneSizeGain=a.clip.sceneSizeGain;
+        existing.sceneZoom=a.clip.sceneZoom;
         existing.sceneOrigin=a.clip.sceneOrigin;
         existing.sceneDamping=a.clip.sceneDamping;
         existing.sceneAspect=a.clip.sceneAspect;

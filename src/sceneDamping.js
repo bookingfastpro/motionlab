@@ -46,16 +46,37 @@ export function steadyKeys(keys,aspect,amount=defaultDamping){
 // Annuler aussi le bras de levier entre le détail suivi et le texte.
 // Les anciens titres sans origine conservent leur trajectoire centrale.
 // Avant la séparation des contrôles, sceneLocked pilotait les deux axes.
-export const followsZoom=c=>c.sceneZoom??!c.sceneLocked;
-function constrain(keys,aspect,origin,locked,zoom){
+export const subjectSize=c=>c.sceneSizeGain??((c.sceneZoom??!c.sceneLocked)?100:0);
+export const followsZoom=c=>subjectSize(c)>0;
+
+// Le repère peut être plus petit que l'objet. Régler la réponse à la
+// perspective autour de la taille initiale, sans multiplier la taille de base.
+// Lisser uniquement le rapport de tailles. Les coordonnées restent synchrones.
+function relativeSize(keys,i,gain,radius){
+  if(!gain)return 1;
+  const first=keys[0],k=keys[i],base=first.scale||1;
+  if(!i)return 1;
+  const r=Math.min(radius,k.t-first.t,keys.at(-1).t-k.t);
+  let sum=Math.log(Math.max(.001,k.scale/base)),weight=1;
+  if(r>0)for(const step of [-1,1]){
+    for(let j=i+step;j>=0&&j<keys.length;j+=step){
+      const u=(keys[j].t-k.t)/r;
+      if(Math.abs(u)>=1)break;
+      const w=(1-u*u)**2;
+      sum+=w*Math.log(Math.max(.001,keys[j].scale/base));weight+=w;
+    }
+  }
+  return Math.exp(sum/weight*gain/100);
+}
+function constrain(keys,aspect,origin,locked,gain,radius){
   const first=keys[0];
   const dx=origin?(first.x-origin.x)*aspect:0,dy=origin?first.y-origin.y:0;
-  return keys.map(k=>{
+  return keys.map((k,i)=>{
     const r=(k.rot-first.rot)*Math.PI/180,s=k.scale/(first.scale||1);
-    const scale=zoom?s:1,angle=locked?0:r;
+    const scale=relativeSize(keys,i,gain,radius),angle=locked?0:r;
     const a=scale*Math.cos(angle)-s*Math.cos(r),b=s*Math.sin(r)-scale*Math.sin(angle);
     return {...k,x:k.x+(a*dx+b*dy)/aspect,y:k.y+a*dy-b*dx,
-      scale:zoom?k.scale:first.scale,rot:locked?first.rot:k.rot};
+      scale:first.scale*scale,rot:locked?first.rot:k.rot};
   });
 }
 
@@ -65,12 +86,14 @@ const curves=new WeakMap();
 export const invalidateScene=keys=>curves.delete(keys);
 export function sceneKeys(c){
   const amount=c.sceneDamping??defaultDamping,aspect=c.sceneAspect||1;
-  const locked=!!c.sceneLocked,zoom=followsZoom(c),origin=c.sceneOrigin;
-  if((!amount&&!locked&&zoom)||!c.keys?.length)return c.keys;
+  const locked=!!c.sceneLocked,gain=subjectSize(c),origin=c.sceneOrigin;
+  const radius=c.sceneSizeGain==null?0:amount*.003;
+  const adjust=locked||gain!==100||radius>0;
+  if((!amount&&!adjust)||!c.keys?.length)return c.keys;
   let cached=curves.get(c.keys);
-  if(!cached||cached.amount!==amount||cached.aspect!==aspect||cached.locked!==locked||cached.zoom!==zoom||cached.origin!==origin){
-    const path=locked||!zoom?constrain(c.keys,aspect,origin,locked,zoom):c.keys;
-    cached={amount,aspect,locked,zoom,origin,keys:steadyKeys(path,aspect,amount)};
+  if(!cached||cached.amount!==amount||cached.aspect!==aspect||cached.locked!==locked||cached.gain!==gain||cached.radius!==radius||cached.origin!==origin){
+    const path=adjust?constrain(c.keys,aspect,origin,locked,gain,radius):c.keys;
+    cached={amount,aspect,locked,gain,radius,origin,keys:steadyKeys(path,aspect,amount)};
     curves.set(c.keys,cached);
   }
   return cached.keys;
