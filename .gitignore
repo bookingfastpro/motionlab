@@ -5,6 +5,7 @@ mobile/ios/
 mobile/android/
 mobile/modules/engine/ios/Composition.generated.swift
 dist
+windows/release/
 .DS_Store
 *.log
 .claude/

@@ -352,6 +352,7 @@ async function startExport() {
     haptic('success');
     celebrateExport();
   } catch (err) {
+    if (window.motionLabWindows && err.name==='AbortError') cancelled=true;
     $('exportModal').dataset.phase = 'options';
     $('exportProgress').hidden = true;
     $('exportOptions').hidden = false;

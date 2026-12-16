@@ -1,0 +1,32 @@
+appId: com.motionlab.editor.windows
+productName: MotionLab
+directories:
+  output: release
+files:
+  - main.mjs
+  - protocol.mjs
+  - acceleration.mjs
+  - preload.cjs
+extraResources:
+  - from: ../dist
+    to: editor
+  - from: ../scripts/desktopExport.mjs
+    to: desktopExport.mjs
+  - from: ../resources/icon-1024.png
+    to: app-icon.png
+win:
+  icon: ../resources/icon-1024.png
+  target: nsis
+  artifactName: MotionLab-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MotionLab
+  deleteAppDataOnUninstall: false
+  installerLanguages: [fr_FR, en_US]
+  language: 1036
+  runAfterFinish: true

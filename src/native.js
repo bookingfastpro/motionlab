@@ -264,7 +264,16 @@ export async function deliverFile(blob, name, { video = false, onProgress } = {}
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
+    const pending = window.motionLabWindows?.download(url);
     a.click();
+    if (pending) {
+      const state = await pending;
+      if (state !== 'completed') {
+        URL.revokeObjectURL(url);
+        if (state === 'cancelled') throw new DOMException('Enregistrement annulé.', 'AbortError');
+        throw Error('Enregistrement interrompu. Vérifie l’espace disque disponible.');
+      }
+    }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return { savedToPhotos: false, url };
   }

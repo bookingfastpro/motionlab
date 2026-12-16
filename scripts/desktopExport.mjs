@@ -131,16 +131,11 @@ export function desktopExport() {
     j.timer=setTimeout(()=>dispose(j),120000);
     j.timer.unref();
   }
-  function install(server) {
-    server.httpServer?.once('close',()=>dispose(job));
-    server.middlewares.use('/__motionlab_nvenc',async(req,res)=>{
+  async function handle(req,res) {
       res.setHeader('Cache-Control','no-store');
       res.setHeader('Content-Type','application/json');
       const reply=data=>res.end(JSON.stringify(data));
-      const host=req.headers.host;
-      if(req.method!=='POST' || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
-         !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host) ||
-         req.headers.origin!=='http://'+host || req.headers['x-motionlab']!=='desktop') {
+      if(req.method!=='POST' || req.headers['x-motionlab']!=='desktop') {
         res.statusCode=403;return reply({error:'Accès local uniquement.'});
       }
       const [,action,id]=req.url.split('/');
@@ -194,7 +189,19 @@ export function desktopExport() {
         if(res.headersSent)res.destroy();
         else {res.statusCode=400;reply({error:err.message});}
       }
+  }
+  function install(server) {
+    server.httpServer?.once('close',()=>dispose(job));
+    server.middlewares.use('/__motionlab_nvenc',(req,res)=>{
+      const host=req.headers.host;
+      if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+         !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host) ||
+         req.headers.origin!=='http://'+host) {
+        res.statusCode=403;return res.end();
+      }
+      return handle(req,res);
     });
   }
-  return {name:'motionlab-nvenc',configureServer:install,configurePreviewServer:install};
+  return {name:'motionlab-nvenc',configureServer:install,configurePreviewServer:install,
+    api:{handle,close:()=>dispose(job),busy:()=>!!job,available:probe}};
 }

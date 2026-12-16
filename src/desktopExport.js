@@ -13,7 +13,8 @@ async function request(path,body,signal) {
 }
 
 export async function desktopAvailable() {
-  if(!['127.0.0.1','localhost','[::1]'].includes(location.hostname) || location.protocol!=='http:')return false;
+  const windows=location.protocol==='motionlab:' && location.hostname==='studio';
+  if(!windows && (!['127.0.0.1','localhost','[::1]'].includes(location.hostname) || location.protocol!=='http:'))return false;
   try {return (await (await request('probe',null,AbortSignal.timeout(14000))).json()).available===true;}
   catch {return false;}
 }

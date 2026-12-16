@@ -46,3 +46,27 @@ Vulkan. Si cette voie échoue, MotionLab recommence avec le filtre CPU et
 conserve NVENC pour l’encodage. Les plans centrés avec des marges noires
 peuvent aussi utiliser cette voie. Pour les compositions, le navigateur
 utilise WebGL 2 pour les LUT compatibles avant le transfert des images.
+
+## Application Windows installable
+
+MotionLab Windows utilise Electron en mode isolé. Le protocole local
+`motionlab://studio/` sert les fichiers inclus et transmet les exports au
+moteur natif sans démarrer de serveur HTTP. Les projets sont enregistrés
+dans le profil de l’application, séparé du navigateur. Pour les transférer,
+utiliser « Exporter ce projet (.motionlab) » dans le navigateur, puis
+« Ouvrir un fichier » sur la page d’accueil Windows.
+
+- Construire sous Windows avec Node et npm, depuis la racine du dépôt.
+  Après `npm ci`, lancer `npm run windows:build`. Le script installe ses
+  dépendances dans un dossier temporaire court pour NSIS et génère un
+  installateur commun x64 et ARM64 dans `windows/release`.
+- Pour le développement, lancer `npm run windows:setup` puis
+  `npm run windows:dev` après chaque modification.
+- Pour les PC x64 équipés d’une carte compatible, la commande « Outils →
+  Accélération NVIDIA NVENC » vérifie le moteur déjà installé et propose
+  le téléchargement de FFmpeg si nécessaire. L’archive est vérifiée par
+  SHA-256 avant extraction. Les autres PC utilisent les encodeurs intégrés.
+- Les fonctionnalités en ligne comme le catalogue de musique et le premier
+  téléchargement de certains modèles IA nécessitent Internet.
+- Pour la distribution publique, configurer un certificat de signature Windows.
+  Le script ne publie rien et ne signe pas sans certificat configuré.

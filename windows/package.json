@@ -1,0 +1,18 @@
+{
+  "name": "motionlab-desktop",
+  "productName": "MotionLab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MotionLab — montage vidéo",
+  "author": "MotionLab",
+  "main": "main.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-builder --win nsis --x64 --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

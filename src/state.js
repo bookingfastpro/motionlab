@@ -688,6 +688,7 @@ export function repairThumbs() {
 }
 
 let saveQueue = Promise.resolve();
+export const waitForMediaWrites = () => saveQueue;
 
 /**
  * Importe des fichiers. Chaque fichier apparaît tout de suite dans Médias (carte « Import… »),

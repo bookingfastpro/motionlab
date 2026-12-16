@@ -11,7 +11,7 @@ import { openVoice } from './ai.js';
 import { initSounds, stopSoundPreview } from './sounds.js';
 import { boot, scheduleSave, current, onSaved, saveNow, renameProject, setPlayerReset } from './storage.js';
 import { openProjects, setOnOpened } from './projects.js';
-import { initHome, openHome } from './home.js';
+import { initHome, openHome, closeHome } from './home.js';
 import { initMontages, openMontages, montageMediaChanged } from './montagepanel.js';
 import { resetAnalysis, setWaveStore } from './audio.js';
 import { setCleanHooks, resetMix } from './audiomix.js';
@@ -376,6 +376,9 @@ cv.addEventListener('pointercancel', cvRelease);
 
 // ---------- médias ----------
 let lastLibKey = '';
+document.addEventListener('error', event => {
+  if(event.target instanceof HTMLImageElement && event.target.hasAttribute('data-hide-broken'))event.target.remove();
+}, true);
 function renderLibrary() {
   // Préparer le lot sans reconstruire la bibliothèque pour chaque vidéo.
   for (const m of state.media) stateMod.queueProxy(m, false);
@@ -389,7 +392,7 @@ function renderLibrary() {
         <div class="name">${esc(m.name)}</div></div>`;
     }
     // l'icône reste dessous : si la vignette manque ou ne se charge pas, on ne voit jamais d'image cassée
-    const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${m.thumb}" alt="" onerror="this.remove()" />` : '');
+    const vis = m.type === 'audio' ? icon('audio') : icon(m.type === 'image' ? 'media' : 'layer-video') + (m.thumb ? `<img src="${esc(m.thumb)}" alt="" data-hide-broken />` : '');
     const dur = m.type === 'image' ? 'Photo' : timeline.fmt(m.duration, false);
     return `<div class="media-item${m.missing ? ' missing' : ''}" draggable="true" data-id="${m.id}" title="${esc(m.name)}">
       <div class="thumb">${vis}<span class="dur">${dur}</span>${m.proxyState === 'making' ? `<span class="opt" data-opt="${m.id}" title="Préparation d'une copie légère pour un montage fluide">${optLabel(m)}</span>` : m.proxyState === 'failed' ? `<span class="opt fail" title="${esc('Copie légère impossible, aperçu en image fixe (l\'export reste complet). ' + (m.proxyError || ''))}">Aperçu limité</span>` : ''}</div>
@@ -865,3 +868,21 @@ boot().then(() => {
 
 // accès pour le débogage depuis la console
 window.studio = { state, player, emit, importFiles, addClip, addTrack, storage, stateMod };
+
+if (window.motionLabWindows) {
+  const flush = async () => {
+    await stateMod.waitForMediaWrites();
+    if ($('home').hidden) await saveNow();
+  };
+  window.motionLabWindows.onClose(flush);
+  window.motionLabWindows.onCommand(async command => {
+    if (document.querySelector('.modal:not([hidden])')) return;
+    try {
+      if (command === 'home') return await openHome();
+      if (command === 'export') { closeHome(); openExport(); return; }
+      await flush();
+      if (command === 'save') toast('Projet enregistré sur ce PC');
+      if (command === 'backup') await storage.exportProjectFile();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+}

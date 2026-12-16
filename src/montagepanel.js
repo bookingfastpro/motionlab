@@ -126,14 +126,14 @@ function renderPick() {
     const m = id && state.media.find((x) => x.id === id);
     const th = thumbOf(m);
     return `<button type="button" class="mt-slot${m ? ' filled' : ''}${i === next ? ' next' : ''}" data-slot="${i}" aria-label="${m ? `Emplacement ${i + 1} : ${esc(m.name)}. Toucher pour retirer` : `Emplacement ${i + 1}, vide`}">
-      ${th ? `<img src="${esc(th)}" alt="" onerror="this.remove()" />` : ''}<span>${i + 1}</span></button>`;
+      ${th ? `<img src="${esc(th)}" alt="" data-hide-broken />` : ''}<span>${i + 1}</span></button>`;
   }).join('');
   const lib = usable();
   $('mtLib').innerHTML = lib.length ? lib.map((m) => {
     const n = chosen.indexOf(m.id);
     const th = thumbOf(m);
     return `<button type="button" class="mt-lib-item${n >= 0 ? ' on' : ''}" data-id="${m.id}" aria-pressed="${n >= 0}" aria-label="${esc(m.name)}">
-      ${th ? `<img src="${esc(th)}" alt="" onerror="this.remove()" />` : ''}${n >= 0 ? `<span class="mt-badge">${n + 1}</span>` : ''}
+      ${th ? `<img src="${esc(th)}" alt="" data-hide-broken />` : ''}${n >= 0 ? `<span class="mt-badge">${n + 1}</span>` : ''}
       ${m.type === 'video' && isFinite(m.duration) ? `<small>${Math.round(m.duration)} s</small>` : ''}</button>`;
   }).join('') : '<p class="hint">Aucun média dans ce projet. Touche « Importer » pour choisir tes vidéos ou photos.</p>';
   const empty = chosen.filter((x) => !x).length;
