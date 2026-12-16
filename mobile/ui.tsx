@@ -1,6 +1,6 @@
 import {LUTS} from '../src/luts.js'
 import React,{useEffect,useState} from 'react'
-import {Platform,ActivityIndicator,Animated,Easing,View,Text,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
+import {Platform,ActivityIndicator,Animated,Easing,View,Text,TextInput,Pressable,StyleSheet,Image,ScrollView,FlatList,useWindowDimensions} from 'react-native'
 import {SvgXml} from 'react-native-svg'
 import {LinearGradient} from 'expo-linear-gradient'
 import {icons,posters} from './generated/library'
@@ -228,12 +228,18 @@ function ModelDemo({item,ratio,back,choose}:any){
   </View>
 }
 export function Gallery({title,ratio,choose,children,current,audition,filterFrame}:any){
+  const [query,search]=useState('')
   const [category,categoryTo]=useState('Tous')
   const [preview,focus]=useState<any>(null)
   const list=React.useRef<FlatList<any>>(null)
   const data=library[title]
   const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'||title==='LUT'
+  const searchable=motion||title==='Superpositions'||title==='Éléments'
+  const normalize=(s:string)=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  const term=searchable?normalize(query.trim()):''
+  const results=React.useMemo(()=>data.filter(a=>(category==='Tous'||(category==='Motion design'?a.design:(a.cat||a.group)===category))&&
+    (!term||normalize([a.name,a.cat,a.group].join(' ')).includes(term))),[data,category,term])
   const columns=Math.max(2,Math.min(6,Math.floor((useWindowDimensions().width-24)/(model?131:filters||motion?108:168))))
   const stillFilters=filters&&Platform.OS==='ios'
   const uri=stillFilters?filterFrame:motion||filters?scene():''
@@ -244,12 +250,17 @@ export function Gallery({title,ratio,choose,children,current,audition,filterFram
   return <View style={{flex:1}}>
     <View style={{flex:1,gap:10}} accessibilityElementsHidden={model&&!!preview} pointerEvents={model&&preview?'none':'auto'}>
     {!scrollControls&&children}
+    {searchable&&<TextInput accessibilityLabel={'Rechercher dans '+title} value={query} clearButtonMode="while-editing"
+      placeholder={'Rechercher dans '+title} placeholderTextColor="#aaaaba" autoCorrect={false}
+      style={{color:'white',backgroundColor:'#30303d',paddingHorizontal:14,height:38,borderRadius:12}}
+      onChangeText={value=>{search(value);focus(null);list.current?.scrollToOffset({offset:0,animated:false})}}/>}
     <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
     {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
     <FlatList ref={list} onViewableItemsChanged={motion||filters?track:undefined} extraData={visible} ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
-      key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={category==='Tous'?data:data.filter(x=>category==='Motion design'?x.design:(x.cat||x.group)===category)}
+      key={columns+category} numColumns={columns} initialNumToRender={9} maxToRenderPerBatch={3} windowSize={3} data={results}
+      ListEmptyComponent={<Text style={{color:'#bbbaca',textAlign:'center'}}>Aucun résultat dans cette catégorie</Text>}
       keyboardShouldPersistTaps="handled" keyExtractor={a=>a.id||a.name} renderItem={({item:a})=>{
         const active=preview===a
         return <Pressable accessibilityRole="button" accessibilityLabel={a.name} style={{width:100/columns+'%' as any,padding:3,gap:5,marginBottom:6}} onLongPress={model?()=>focus(a):undefined} onPress={()=>{if(motion||model)focus(a);if(title==='LUT')list.current?.scrollToOffset({offset:0,animated:true});if(audition||!motion&&!model)choose(a)}}>

@@ -67,7 +67,7 @@ export function ModelTitles({clips,choose}:any){
   </ScrollView>
 }
 
-export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay,generate}:any){
+export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay,generate,retryScene}:any){
   const [tab,go]=useState(initialTab)
   const [font,browse]=useState(false)
   const [secondary,sub]=useState(false)
@@ -105,6 +105,9 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
           change={(v:boolean)=>onChange({...clip,sceneZoom:followsZoom(clip),sceneLocked:!v})}/>}
         {clip.sceneSource&&<ScrubValue title="Stabilité du suivi" icon="sliders" min={0} max={100} unit="%"
           value={clip.sceneDamping??defaultDamping} onChange={(v:number)=>onChange({...clip,sceneDamping:v})}/>}
+        {retryScene&&<Pressable style={[kit.row,kit.input]} accessibilityRole="button" onPress={retryScene}>
+          <Icon id="move" color={gold}/><Text style={kit.label}>Refaire le suivi du titre</Text>
+        </Pressable>}
         {clip.sceneSource&&<Pressable style={[kit.row,kit.input]} accessibilityRole="button"
           onPress={()=>onChange({...clip,...propsAt(clip,time),keys:null,sceneSource:null})}>
           <Icon id="reset" color={gold}/><Text style={kit.label}>Retirer le suivi à cette position</Text>

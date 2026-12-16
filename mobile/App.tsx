@@ -11,7 +11,7 @@ import {setAudioModeAsync,useAudioRecorder,RecordingPresets,requestRecordingPerm
 import {editorSheet,visualAt} from './controls.mjs'
 import {Intro} from './intro'
 import {Adjust} from './adjust'
-import {Narrate} from './intelligence'
+import {AIControls,Narrate} from './intelligence'
 import {retimeEdits} from './smart.mjs'
 import {VisualEditor,visualPanels} from './visualEditor'
 import {TitleEditor,ModelTitles} from './titleEditor'
@@ -380,8 +380,26 @@ function Studio(){
   // Le moniteur rafraîchit l'image à chaque tick, sans redessiner toute la galerie.
   const titlePanel=useMemo(()=>{
     if(!editing)return null
+    const draft=custom.clip
+    const source=draft.sceneSource&&s.clips.find((v:any)=>v.id===draft.sceneSource)
+    const canRetry=source&&engine.trackSubject&&(edit.mediaOf(source) as any)?.type==='video'&&!source.frame&&
+      draft.start>=source.start&&draft.start+.15<=edit.clipEnd(source)
+    function retry(retracking:boolean){
+      transport(retracking?draft.start:custom.anchor)
+      customize({...custom,retracking,replay:0})
+    }
+    if(canRetry&&custom.retracking)return <ScrollView contentContainerStyle={{gap:12,paddingBottom:16}}>
+      <Button symbol="back" label="Retour au titre" run={()=>retry(false)}/>
+      <AIControls existing={draft} clip={source} time={draft.start} lock={()=>{}}
+        createScene={({clip:result}:any)=>{
+          const keys=result.keys.map((k:any)=>({...k,t:draft.in+k.t*draft.speed}))
+          const out=Math.min(draft.out,draft.in+result.out*draft.speed)
+          const clip={...draft,...result,keys,out}
+          customize({...custom,clip,retracking:false,anchor:draft.start,scope:'textAnim',replay:++replaySerial.current})
+        }}/>
+    </ScrollView>
     const titleProps={generate:captionDemo?(auto?'Générer les sous-titres':'Importer le fichier'):'',clip:custom.clip,original:custom.original,time:custom.anchor,initialTab:custom.tab,
-        replay:replayElement,apply:applyTitle,onChange:changeDraft}
+        retryScene:canRetry?()=>retry(true):undefined,replay:replayElement,apply:applyTitle,onChange:changeDraft}
     return item?<ElementEditor key={custom.clip.id} item={item} {...titleProps}/>:<TitleEditor key={custom.clip.id} {...titleProps}/>
   },[editing,custom,playing,auto,item])
   const audition=pendingModel.current

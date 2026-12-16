@@ -11,12 +11,30 @@ import {trackLayout,modelLane,videoHeight} from './controls.mjs'
 import {checkpoint,createTrack} from '../src/state.js'
 import {stabilizePath} from './smart.mjs'
 import {stabilizeTrajectory,cropFor} from '../src/stabilization.js'
+import {sceneTitle} from '../src/sceneTitle.js'
+import {previewSpan} from './styling.mjs'
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
 beforeEach(()=>{
   resetHistory()
   Object.assign(state,JSON.parse(blank),{media:[media('a'),media('b'),media('song','audio',60)]})
   appendClips(['a','b','song'])
+})
+test('iOS • la taille du texte suit le sujet en aperçu et en export, sans changer l’angle',()=>{
+  const video=state.clips[0]
+  const rows=Array.from({length:241},(_,i)=>[i/60,.8-i/800,.6,1-.174*i/240])
+  const title=sceneTitle(video,state.media[0],16/9,rows,null,{y:0})
+  state.time=0
+  addText(title.text,title.style,{...title.clip,sceneSizeGain:160,sceneLocked:true})
+  const c=state.clips.at(-1)
+  assert.deepEqual(previewSpan(c,'textAnim'),[0,4])
+  for(const settings of [null,exportSettings(state.aspect,1080,60)]){
+    const plan=buildPlan(state,'ios',720,settings)
+    const poses=plan.visual.find(item=>item.clipId===c.id).poses
+    assert.equal(poses.length,plan.fps*4)
+    assert.ok(poses.every(p=>p[3]===0))
+    assert.ok(Math.abs(poses.at(-1)[8]/poses[0][8]-.826**1.6)<.005)
+  }
 })
 test('iOS • le suivi natif garde les corrections du bureau, y compris les rotations et les coupes',()=>{
   const rows=Array.from({length:300},(_,i)=>[i/60,6*Math.sin(i),4*Math.cos(i),.03*Math.sin(i/2),+(i>=150),216,384])

@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {defaultDamping} from '../src/sceneDamping.js'
+import {defaultDamping,subjectSize} from '../src/sceneDamping.js'
 import {sceneStyles,sceneTitle,sceneTiming} from '../src/sceneTitle.js'
 import {Alert,View,Text,TextInput,Pressable,Image,ScrollView} from 'react-native'
 import {useAudioPlayer} from 'expo-audio'
@@ -29,20 +29,21 @@ function Run({icon,label,action,active=false}:any){
     <Icon id={icon} color={gold} size={19}/><Text style={kit.label}>{label}</Text>
   </Pressable>
 }
-export function AIControls({createScene,clip,time,update,lock}:any){
+export function AIControls({createScene,clip,time,update,lock,existing}:any){
   const media:any=mediaOf(clip)
   const photo=media.type==='image'
-  const [selecting,select]=useState(false)
-  const [box,mark]=useState<number[]|null>(null)
-  const [writing,write]=useState(false)
-  const [second,secondTo]=useState<number[]|null>(null)
+  const setup=existing?.sceneSetup
+  const [selecting,select]=useState(!!existing)
+  const [box,mark]=useState<number[]|null>(setup?.boxes?.[0]??null)
+  const [writing,write]=useState(!!existing)
+  const [second,secondTo]=useState<number[]|null>(setup?.boxes?.[1]??null)
   const [direction,aim]=useState(false)
   const [preset,presetTo]=useState<any>(sceneStyles[0])
   const [words,type]=useState('')
-  const [offset,move]=useState<number>(Number(preset.y))
-  const [angle,turn]=useState(0)
-  const [horizontal,shift]=useState(0)
-  const [smooth,dampen]=useState<number>(defaultDamping)
+  const [offset,move]=useState<number>(setup?.y??(existing?0:Number(preset.y)))
+  const [angle,turn]=useState<number>(setup?.angle??0)
+  const [horizontal,shift]=useState<number>(setup?.x??0)
+  const [smooth,dampen]=useState<number>(existing?.sceneDamping??defaultDamping)
   const [zoom,setZoom]=useState(135)
   const start=time>=clip.start&&time<clipEnd(clip)?time:clip.start
   const timing=React.useMemo(()=>sceneTiming(s,clip,start),[clip,start])
@@ -98,16 +99,20 @@ export function AIControls({createScene,clip,time,update,lock}:any){
       const uri=new File(root,media.file).uri
       if(task==='subject'&&writing){
         const targets=second?[box,second]:[box]
+        const limit=existing?Math.min(clipEnd(existing),clipEnd(clip)):clipEnd(clip)
+        const end=Math.min(clip.out,clip.in+(sceneTiming(s,clip,limit).at-clip.start)*clip.speed)
         const paths:number[][][]=[]
         for(const target of targets){
-          const rows=await analyze<number[][]>(key=>engine.trackSubject(key,uri,sourceTime(clip,timing.at),clip.out,target),
+          const rows=await analyze<number[][]>(key=>engine.trackSubject(key,uri,sourceTime(clip,timing.at),end,target),
             active,p=>set('Repère '+(paths.length+1)+' / '+targets.length+' · '+p+' %'))
           if(!active())return
           paths.push(rows)
         }
-        const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{overlap:timing.overlap,preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
-        if(start+title.clip.out<clipEnd(clip)-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
-        createScene({...title,clip:{...title.clip,sceneLocked:paths.length===1,sceneSizeGain:100,sceneZoom:true}},start)
+        const sceneSetup={preset:preset.id,boxes:targets,x:horizontal,y:offset,angle,smooth}
+        const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{...sceneSetup,overlap:timing.overlap,text:words,end})
+        if(start+title.clip.out<limit-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
+        const gain=existing?subjectSize(existing):100
+        createScene({...title,clip:{...title.clip,sceneSetup,sceneLocked:paths.length===1,sceneSizeGain:gain,sceneZoom:gain>0}},start)
         return
       }
       const data=await analyze<number[][]>(key=>task==='subject'?
@@ -143,14 +148,14 @@ export function AIControls({createScene,clip,time,update,lock}:any){
     </View>
     {!!message&&<Text accessibilityLiveRegion="polite" style={{color:gold}}>{message}</Text>}
     {busy?<Run icon="close" label="Annuler l’analyse" action={cancel}/>:<>
-      {!!clip.tracking&&<Run icon="reset" label="Retirer le suivi" action={()=>{
+      {!existing&&!!clip.tracking&&<Run icon="reset" label="Retirer le suivi" action={()=>{
         stopPending();select(false);mark(null);set('Cadrage initial restauré.')
         update([withoutTracking(clip)],start)
       }}/>}
       {!photo&&engine.trackSubject&&!clip.frame&&<View style={kit.card}>
-        <Run icon="move" label={selecting&&!writing?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting||writing);write(false);secondTo(null);aim(false)}}/>
+        {!existing&&<><Run icon="move" label={selecting&&!writing?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting||writing);write(false);secondTo(null);aim(false)}}/>
         {createScene?<Run icon="type" label={selecting&&writing?'Fermer le suivi du texte':'Texte avec suivi'} action={()=>{mark(null);select(!selecting||!writing);write(true);secondTo(null);aim(false)}}/>:
-          <Text style={{color:'#bbbacd'}}>Valide le cadrage avant d’ajouter un texte avec suivi.</Text>}
+          <Text style={{color:'#bbbacd'}}>Valide le cadrage avant d’ajouter un texte avec suivi.</Text>}</>}
         {selecting&&<>
           <Text style={{color:'#c0bfcd'}}> {writing?'Pour suivre la largeur du sujet, place les deux repères à ses extrémités. Ajuste ensuite « Suivi de la taille » dans Contenu.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
           {still?.startsWith('data:image/jpeg;base64,')?<View style={{width:'100%',maxWidth:280*ratio,aspectRatio:ratio,alignSelf:'center',overflow:'hidden',borderRadius:10}}
@@ -165,11 +170,11 @@ export function AIControls({createScene,clip,time,update,lock}:any){
           </View>:<Text style={kit.label}>{still===''?'Image indisponible. Place la tête de lecture sur une autre image.':'Préparation de l’image…'}</Text>}
           {writing?<>{!!box&&<Strip options={[[false,'Position','move'],[true,'Direction','later']]} value={direction} choose={aim}/>}
             {second&&<Run icon="reset" label="Retirer le second repère" action={()=>{secondTo(null);aim(false)}}/>}
-            <TextInput value={words} onChangeText={type} maxLength={160} placeholder={preset.text} placeholderTextColor="#bbbbce" style={kit.input} accessibilityLabel="Texte à suivre"/>
+            {!existing&&<><TextInput value={words} onChangeText={type} maxLength={160} placeholder={preset.text} placeholderTextColor="#bbbbce" style={kit.input} accessibilityLabel="Texte à suivre"/>
             <Strip value={preset.id} options={sceneStyles.map(a=>[a.id,a.name,'type'])} choose={(id:string)=>{
               const next:any=sceneStyles.find(a=>a.id===id)
               presetTo(next);move(next.y)
-            }}/>
+            }}/></>}
             <ScrubValue title="Décalage horizontal" icon="move" unit="%" min={-60} max={60} value={horizontal} onChange={shift}/>
             <ScrubValue title="Décalage vertical" icon="move" unit="%" min={-60} max={60} value={offset} onChange={move}/>
             <ScrubValue title="Rotation" icon="sliders" unit="°" min={-180} max={180} value={angle} onChange={turn}/>
@@ -178,7 +183,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
           {!!box&&(!writing||createScene)&&<Run icon="play" active label={writing?'Analyser et prévisualiser':'Lancer le suivi'} action={()=>run('subject')}/>}
         </>}
       </View>}
-      <View style={kit.card}>
+      {!existing&&<><View style={kit.card}>
         <Toggle icon="mask" label="Détourer les personnes" value={clip.removeBg} change={(v:boolean)=>update([{...clip,removeBg:v}],s.time>=clip.start&&s.time<clipEnd(clip)?s.time:clip.start)}/>
         <Text style={{color:'#c0bfcd'}}>Une vidéo placée en dessous devient le nouveau fond. Le détourage peut ralentir la lecture.</Text>
       </View>
@@ -203,7 +208,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
           <Text style={{color:gold}}>Zoom de stabilisation · {Math.round(100*clip.stab.zoom)} %</Text>
           <Run icon="reset" label="Retirer la stabilisation" action={()=>{stopPending();set('');test({...clip,stab:null})}}/>
         </>}
-      </View>}
+      </View>}</>}
     </>}
   </>
 }

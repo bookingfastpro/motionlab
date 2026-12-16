@@ -14,6 +14,7 @@ export function motionPatch(c,key,type,values={}){
 
 export function previewSpan(c,key){
   const end=clipEnd(c),len=end-c.start
+  if(c.sceneSource&&key==='textAnim')return [c.start,end]
   const intro=c.text!=null?(titleIntro(c)??2)/((c.style?.animSpeed||1)*c.speed):0
   if(key==='animOut')return [Math.max(c.start,end-(c.animOut?.dur||.5)-.55),end]
   if(key==='animLoop')return [c.start,Math.min(end,c.start+Math.max(3,4/(c.animLoop?.speed||1)))]
