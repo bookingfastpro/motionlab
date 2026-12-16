@@ -1,12 +1,11 @@
 // La piste visible peut réunir plusieurs calques d'un modèle en un seul bloc.
-export function selectedLane(rows, selected, typeOf, endOf) {
+export function selectedLane(rows, selected, soundOnly, endOf) {
   if (!selected) return [];
-  const row = rows.find(r => r.clips.some(b => selected.linkId
+  // Les sons intégrés partagent les identifiants des vidéos, mais ont leur propre ligne.
+  const key = soundOnly ? 'sounds' : 'clips';
+  const row = rows.find(r => r[key]?.some(b => selected.linkId
     ? b.linkId === selected.linkId : b.id === selected.id));
-  if (!row || row.track.kind !== 'video') return [];
-  const visual = b => b.linkId || ['video', 'image'].includes(typeOf(b));
-  if (!visual(selected)) return [];
-  return row.clips.filter(visual).map(b => ({ id: b.id, start: b.start, end: endOf(b) }));
+  return row ? row[key].map(b => ({ id: b.id, start: b.start, end: endOf(b) })) : [];
 }
 
 export function blockAt(lane, time, current) {

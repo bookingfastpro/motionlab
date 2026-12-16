@@ -206,7 +206,7 @@ export function render() {
   updatePlayhead();
   rulerWindow = { el: $('ruler'), step: tickStep(pps), pps, total };
   updateRuler();
-  bind();
+  bind(visible);
 }
 
 // Une onde terminée ne doit pas reconstruire les pistes sous le doigt.
@@ -323,7 +323,7 @@ function snap(t, pts) {
 }
 let lastSnap = null, lastBuzz = 0;
 
-function bind() {
+function bind(visible) {
   // règle : déplacer la tête de lecture (clic ou glisser)
   // Au doigt (iOS), la règle et la poignée jaune ne doivent jamais faire défiler la timeline :
   // touch-action: none en CSS, et défilement automatique quand on approche d'un bord.
@@ -334,14 +334,16 @@ function bind() {
     // Capturer sur le conteneur persistant pour garder la main jusqu'au relâchement.
     scrollEl.setPointerCapture(e.pointerId);
     if (state.playing) player.pause();
-    const selected = !state.soundSel && state.clips.find(c => c.id === state.selectedId);
-    const lane = selected ? selectedLane(timelineRows(), selected, clipType, clipEnd) : [];
+    const selected = state.clips.find(c => c.id === state.selectedId);
+    const soundOnly = !!selected && state.soundSel === selected.id;
+    const lane = selectedLane(visible, selected, soundOnly, clipEnd);
     let lastX = e.clientX, raf = 0;
     const seekAt = (x) => {
       player.seek(timeFromEvent({ clientX: x }));
       const id = blockAt(lane, state.time, state.selectedId);
       if (id !== state.selectedId) {
         state.selectedId = id;
+        state.soundSel = soundOnly ? id : null;
         emit('selection');
         playheadEl?.classList.add('dragging');
       }
@@ -428,12 +430,27 @@ function bind() {
     };
   });
   contentEl.querySelectorAll('.vwave').forEach((el) => {
-    el.onpointerdown = (e) => { if (!centered) { e.stopPropagation(); selectSound(el.dataset.clip); } };
+    el.onpointerdown = (e) => {
+      if (centered) return;
+      e.stopPropagation();
+      const clip = state.clips.find(c => c.id === el.dataset.clip);
+      if (!clip) return;
+      selectSound(clip.id);
+      seekToBlock(clip.start, clipEnd(clip));
+    };
   });
   contentEl.querySelectorAll('.clip').forEach((el) => {
     // mode centré : seules les poignées agissent tout de suite ; glisser fait défiler, appui long déplace
     el.onpointerdown = (e) => { if (!centered || e.target.classList.contains('h')) startDrag(e, el); };
   });
+}
+
+function seekToBlock(start, end) {
+  const t = timeOnBlock(state.time, start, end);
+  if (t === state.time) return;
+  if (state.playing) player.pause();
+  player.seek(t);
+  updatePlayhead(true);
 }
 
 /** Sélectionne la vidéo dont on a touché le son, et ouvre ses réglages de son. */
@@ -686,13 +703,8 @@ function moveBlock(e, clip, type) {
     cancelAnimationFrame(frame);
     liftedId = null;
     if (!ghost) {
-      if (visual && !isCentered() && ev.type === 'pointerup' && state.selectedId === clip.id) {
-        const t = timeOnBlock(state.time, group.start, group.end);
-        if (t !== state.time) {
-          if (state.playing) player.pause();
-          player.seek(t);
-          updatePlayhead(true);
-        }
+      if (!isCentered() && ev.type === 'pointerup' && state.selectedId === clip.id) {
+        seekToBlock(group.start, group.end);
       }
       return;
     }
