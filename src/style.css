@@ -1373,3 +1373,5 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
 #lutGallery .tile-opt span { color:var(--muted); font-size:11px; }
 #lutGallery .tile-opt.on span { color:var(--beam); }
 #lutGallery small { color:var(--muted); font-size:11px; }
+
+#lutGallery .cat-chips button:first-child { grid-column:1 / -1; }

@@ -1,6 +1,17 @@
 // LUT créatives SDR, espace sRGB. Les identifiants sont persistés avec le clip.
 // Courbe en S, exposition des tons moyens, noirs, épaule, chroma,
 // teintes des ombres et lumières (axes chaud et vert), végétation, ciel.
+// Profils sans virage de teinte. Contraste, lumière, vibrance, débouchage, protection de la peau.
+const natural=[
+  ['nature-hd','Naturel HD',10,3.6,20,3,65],
+  ['nature-true','Fidèle',2,1,7,1,80],
+  ['nature-light','Jour clair',4,6,14,4,70],
+  ['nature-vivid','Éclat vif',12,3,33,2,70],
+  ['nature-soft','Portrait vrai',-3,3,12,2,92],
+  ['nature-shade','Ombres +',-6,4,17,10,75]
+].map(([id,name,curve,mid,vibrance,lift,protection])=>({
+  id,name,cat:'Naturel',params:[curve,mid,0,0,100,0,0,0,0,0,0],vibrance,lift,protection
+}))
 const banks = {
   'Cinéma': [
     ['fjord','Fjord ambré',26,3,2,4,94,-13,4,10,1,18,12],
@@ -51,7 +62,7 @@ const banks = {
     ['platine','Platine',30,4,1,5,0,-6,2,6,1,0,0]
   ]
 }
-export const LUTS=Object.entries(banks).flatMap(([cat,rows])=>rows.map(([id,name,...params])=>({id,name,cat,params})))
+export const LUTS=natural.concat(Object.entries(banks).flatMap(([cat,rows])=>rows.map(([id,name,...params])=>({id,name,cat,params}))))
 const profiles=new Map(LUTS.map(p=>[p.id,p]))
 export const lutControls=[
   ['amount','Intensité',0,100,100,'sliders'],
@@ -78,7 +89,8 @@ export function lutCube(input){
   const key=JSON.stringify(settings)
   if(cache.has(key))return cache.get(key)
   const {id,amount,warmth,contrast,chroma,skin}=settings
-  const [curve,mid,toe,shoulder,sat,sw,sg,hw,hg,leaf,sky]=profiles.get(id).params
+  const profile=profiles.get(id)
+  const [curve,mid,toe,shoulder,sat,sw,sg,hw,hg,leaf,sky]=profile.params
   const table=new Float32Array(32**3*4)
   const slope=(curve+contrast*.48)/100
   const saturation=sat/100*(1+chroma/100)
@@ -86,7 +98,12 @@ export function lutCube(input){
     const r=(i&31)/31,g=((i>>5)&31)/31,b=(i>>10)/31
     const l=.2126*r+.7152*g+.0722*b
     const bell=4*l*(1-l)
-    const value=l+bell*((l-.5)*slope+mid/100)
+    // La vibrance favorise les couleurs peu saturées et préserve les teintes déjà vives.
+    const skinTone=skin||profile.protection?clamp((r-b)*6)*clamp(1-Math.abs((g-b)/Math.max(.001,r-b)-.45)*2.8)*bell:0
+    const boost=profile.vibrance?profile.vibrance/100*(1-skinTone*profile.protection/100):0
+    const gain=boost?saturation*(1+boost*(1-clamp((Math.max(r,g,b)-Math.min(r,g,b))/.85))):saturation
+    const lift=profile.lift?profile.lift/100*(1-l)**3:0
+    const value=l+bell*((l-.5)*slope+mid/100+lift)
     const y=toe/100+value*(1-(toe+shoulder)/100)
     const shade=(1-l)**2,light=l*l
     const warm=(.24+.76*bell)*(sw*shade+hw*light+warmth*.12)/100
@@ -94,13 +111,12 @@ export function lutCube(input){
     const foliage=Math.max(0,g-Math.max(r,b))*leaf/100
     const water=Math.max(0,b-r)*sky/100
     // Rotation sélective des verts et des bleus, compression douce hors gamut.
-    const dr=(r-l-foliage*.72)*saturation+warm
-    const dg=(g-l+water*.64)*saturation+green
-    const db=(b-l+foliage*.62-water*.22)*saturation-warm
+    const dr=(r-l-foliage*.72)*gain+warm
+    const dg=(g-l+water*.64)*gain+green
+    const db=(b-l+foliage*.62-water*.22)*gain-warm
     const span=Math.max(Math.max(dr,dg,db)/Math.max(.001,1-y),-Math.min(dr,dg,db)/Math.max(.001,y))
-    const roll=span>.85?(.85+.15*(span-.85)/(span-.70))/span:1
-    const protect=skin?clamp((r-b)*6)*clamp(1-Math.abs((g-b)/Math.max(.001,r-b)-.45)*2.8)*bell:0
-    const mix=amount/100*(1-protect*skin/100)
+    const roll=profile.vibrance?1/Math.max(1,span):span>.85?(.85+.15*(span-.85)/(span-.70))/span:1
+    const mix=amount/100*(1-skinTone*skin/100)
     table[j]=r+(clamp(y+dr*roll)-r)*mix
     table[j+1]=g+(clamp(y+dg*roll)-g)*mix
     table[j+2]=b+(clamp(y+db*roll)-b)*mix

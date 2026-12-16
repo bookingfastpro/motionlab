@@ -364,9 +364,9 @@ test('Filtres iOS · une capture centrée remplit la carte en portrait et en pay
 })
 
 import {LUTS} from '../src/luts.js'
-test('LUT · 36 miniatures Skia différentes sans altérer la capture',()=>{
+test('LUT · Toutes les miniatures Skia différentes sans altérer la capture',()=>{
   const pixels=samplePixels(K),saved=pixels.slice()
   const shots=new Set(LUTS.map(p=>swatch(K,pixels,p.id,null,true)))
-  assert.equal(shots.size,36)
+  assert.equal(shots.size,LUTS.length)
   assert.deepEqual(pixels,saved)
 })

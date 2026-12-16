@@ -5,8 +5,8 @@ import {needsPixels,processPixels} from '../src/effects.js'
 import {gradeValues} from '../src/movieComposition.js'
 import {mobileLook,cubeGrade} from '../mobile/look.mjs'
 
-test('36 tables flottantes valides et interpolation fidèle aux nœuds Core Image',()=>{
-  assert.equal(new Set(LUTS.map(p=>p.id)).size,36)
+test('42 tables flottantes valides et interpolation fidèle aux nœuds Core Image',()=>{
+  assert.equal(new Set(LUTS.map(p=>p.id)).size,42)
   for(const {id} of LUTS){
     const lut={id}
     const table=gradeValues(cubeGrade(mobileLook({lut})))
@@ -51,4 +51,26 @@ test('Les réglages existants et la LUT sont combinés dans le cube natif',()=>{
   const out=[]
   sampleLut(data,82,148,181,out)
   assert.ok(out.every((v,i)=>Math.abs(v-rgb[i])<2))
+})
+
+test('Naturel · gris neutres et progressifs, noirs et blancs préservés, vibrance sélective',()=>{
+  const natural=LUTS.filter(p=>p.cat==='Naturel')
+  assert.equal(natural.length,6)
+  for(const p of natural){
+    const table=lutCube(p)
+    const rgb=(r,g,b)=>{const a=[];sampleLut(table,r,g,b,a);return a}
+    let last=-1
+    for(let i=0;i<=255;i++){
+      const [r,g,b]=rgb(i,i,i)
+      assert.ok(Math.abs(r-g)<1e-5&&Math.abs(g-b)<1e-5&&r>last,p.name)
+      last=r
+    }
+    assert.deepEqual(rgb(0,0,0),[0,0,0])
+    assert.deepEqual(rgb(255,255,255),[255,255,255])
+    const [red,,blue]=rgb(65,135,180)
+    assert.ok(blue-red>115,p.name)
+    const [r,g,b]=rgb(200,139,92)
+    assert.ok(Math.abs((g-b)/(r-b)-47/108)<.01&&r-b<116,p.name)
+    assert.ok(rgb(128,128,128)[0]>128,p.name)
+  }
 })

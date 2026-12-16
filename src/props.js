@@ -1058,7 +1058,7 @@ function renderLuts(host,c) {
   if($('lutOriginal'))$('lutOriginal').onclick=()=>apply(null);
   const title=document.createElement('div');
   title.className='card-head';
-  title.innerHTML='<span>'+(active?.name||'Choisir une LUT')+'</span><small>36 LUT · SDR</small>';
+  title.innerHTML='<span>'+(active?.name||'Choisir une LUT')+'</span><small>'+LUTS.length+' LUT · SDR</small>';
   const bar=document.createElement('div'),grid=document.createElement('div');
   bar.className='cat-chips in-card';grid.className='tile-grid cols-3';
   host.append(title,bar,grid);
