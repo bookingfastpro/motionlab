@@ -1,0 +1,32 @@
+import { Input, BlobSource, ALL_FORMATS, VideoSampleSink } from 'mediabunny';
+import { analysisSize, cameraTracker, grayOf } from './stabilization.js';
+
+self.onmessage=async({data:{blob,start,end}})=>{
+  let input;
+  try {
+    input=new Input({source:new BlobSource(blob),formats:ALL_FORMATS});
+    const track=await input.getPrimaryVideoTrack();
+    if(!track || !await track.canDecode())throw Error('Décodage indisponible');
+    const [w,h]=analysisSize(await track.getDisplayWidth(),await track.getDisplayHeight());
+    const tracker=cameraTracker(w,h);
+    const g=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true});
+    g.imageSmoothingQuality='high';
+    const sink=new VideoSampleSink(track);
+    let last=-Infinity,progress=-1;
+    // Inclure l’image déjà visible si le clip commence entre deux images.
+    for await(const frame of sink.samples(Math.max(0,start-.25),end)){
+      try{
+        const t=frame.timestamp;
+        if(t+frame.duration<=start && t<start || t<=last)continue;
+        frame.draw(g,0,0,w,h);
+        tracker.push(t,grayOf(g,w,h));
+        last=t;
+        const percent=Math.max(0,Math.floor(100*(t-start)/(end-start)));
+        if(percent>progress){progress=percent;self.postMessage({progress:percent/100});}
+      }finally{frame.close();}
+    }
+    if(tracker.path.length<2)throw Error('Décodage incomplet');
+    self.postMessage({path:tracker.path,w,h,exact:true});
+  }catch(error){self.postMessage({error:error.message});}
+  finally{input?.dispose();}
+};

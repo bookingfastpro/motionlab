@@ -5,9 +5,17 @@ import { state, emit, checkpoint, mediaOf, importFiles, clipEnd, newId, createTr
 import { decodeMono } from './audio.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const once = (el, ev) => new Promise((res, rej) => {
-  el.addEventListener(ev, res, { once: true });
-  el.addEventListener('error', () => rej(new Error('Vidéo illisible')), { once: true });
+const once = (el,ev)=>new Promise((resolve,reject)=>{
+  const finish=err=>{
+    el.removeEventListener(ev,ready);
+    el.removeEventListener('error',fail);
+    clearTimeout(timer);
+    if(err)reject(err);else resolve();
+  };
+  const ready=()=>finish(),fail=()=>finish(Error('Vidéo illisible'));
+  const timer=setTimeout(fail,30000);
+  el.addEventListener(ev,ready);
+  el.addEventListener('error',fail);
 });
 
 async function openVideo(media) {
@@ -61,132 +69,84 @@ export async function autoAdjust(c) {
 }
 
 // ---------- stabilisation ----------
-const SW = 192; // largeur d'analyse
 
-export function grayOf(g, w, h) {
-  const d = g.getImageData(0, 0, w, h).data;
-  const out = new Float32Array(w * h);
-  for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-  return out;
+import { analysisSize, cameraTracker, grayOf, stabilizeTrajectory } from './stabilization.js';
+export { STAB_LEVELS, estimateMotion, grayOf, stabAt } from './stabilization.js';
+
+const analyses=new WeakMap();
+export function hasAnalysis(c) {
+  const cached=analyses.get(c);
+  return !!cached && cached.start===c.in && cached.end===c.out && cached.media===mediaOf(c);
 }
-
-/** Mouvement du contenu entre deux images (translation en px + rotation en radians), par blocs. */
-export function estimateMotion(a, b, W, H) {
-  const P = 12, R = 10, vectors = [];
-  const nx = 6, ny = 4;
-  for (let gy = 0; gy < ny; gy++) {
-    for (let gx = 0; gx < nx; gx++) {
-      const px = Math.round(R + ((W - 2 * R - P) * (gx + 0.5)) / nx);
-      const py = Math.round(R + ((H - 2 * R - P) * (gy + 0.5)) / ny);
-      // on ignore les zones unies (ciel, mur) : impossible d'y suivre un mouvement
-      let mean = 0, varc = 0;
-      for (let j = 0; j < P; j += 2) for (let i = 0; i < P; i += 2) mean += a[(py + j) * W + px + i];
-      mean /= (P / 2) * (P / 2);
-      for (let j = 0; j < P; j += 2) for (let i = 0; i < P; i += 2) varc += (a[(py + j) * W + px + i] - mean) ** 2;
-      if (varc / ((P / 2) * (P / 2)) < 40) continue;
-      const sad = (dx, dy) => {
-        let s = 0;
-        for (let j = 0; j < P; j += 2) {
-          const ra = (py + j) * W + px, rb = (py + j + dy) * W + px + dx;
-          for (let i = 0; i < P; i += 2) s += Math.abs(a[ra + i] - b[rb + i]);
-        }
-        return s;
-      };
-      let best = Infinity, bx = 0, by = 0;
-      for (let dy = -R; dy <= R; dy++) {
-        if (py + dy < 0 || py + dy + P >= H) continue;
-        for (let dx = -R; dx <= R; dx++) {
-          if (px + dx < 0 || px + dx + P >= W) continue;
-          const s = sad(dx, dy) + (Math.abs(dx) + Math.abs(dy)) * 0.5;
-          if (s < best) { best = s; bx = dx; by = dy; }
-        }
-      }
-      // précision sous le pixel (parabole sur les voisins)
-      let fx = bx, fy = by;
-      if (Math.abs(bx) < R && Math.abs(by) < R) {
-        const l = sad(bx - 1, by), r = sad(bx + 1, by), u = sad(bx, by - 1), d = sad(bx, by + 1), c0 = sad(bx, by);
-        if (l + r - 2 * c0 > 0) fx += clamp((l - r) / (2 * (l + r - 2 * c0)), -0.5, 0.5);
-        if (u + d - 2 * c0 > 0) fy += clamp((u - d) / (2 * (u + d - 2 * c0)), -0.5, 0.5);
-      }
-      vectors.push({ x: px + P / 2, y: py + P / 2, dx: fx, dy: fy });
+function decodeFrames(blob,start,end,onProgress,signal) {
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker(new URL('./stabilize-worker.js',import.meta.url),{type:'module'});
+    let timer;
+    function finish(err,data){
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',cancel);
+      worker.terminate();
+      if(err)reject(err);else resolve(data);
     }
-  }
-  if (vectors.length < 3) return { dx: 0, dy: 0, da: 0 };
-  const med = (arr) => { const s = [...arr].sort((p, q) => p - q); return s[s.length >> 1]; };
-  const mx = med(vectors.map((v) => v.dx)), my = med(vectors.map((v) => v.dy));
-  const inl = vectors.filter((v) => Math.abs(v.dx - mx) < 2.5 && Math.abs(v.dy - my) < 2.5);
-  const tx = inl.reduce((s, v) => s + v.dx, 0) / inl.length, ty = inl.reduce((s, v) => s + v.dy, 0) / inl.length;
-  const cx = W / 2, cy = H / 2;
-  let num = 0, den = 0;
-  for (const v of inl) {
-    const rx = v.x - cx, ry = v.y - cy;
-    num += rx * (v.dy - ty) - ry * (v.dx - tx);
-    den += rx * rx + ry * ry;
-  }
-  return { dx: tx, dy: ty, da: den ? clamp(num / den, -0.05, 0.05) : 0 };
-}
-
-export const STAB_LEVELS = { legere: ['Légère', 0.5], normale: ['Normale', 1], forte: ['Forte', 2] };
-
-/**
- * Analyse le tremblement d'un clip vidéo et enregistre la correction à appliquer (`c.stab`).
- * La correction est appliquée au rendu : rien n'est réencodé.
- */
-export async function stabilize(c, level = 'normale', onProgress) {
-  const m = mediaOf(c);
-  const v = await openVideo(m);
-  const H = Math.max(16, Math.round((SW * v.videoHeight) / v.videoWidth));
-  const cv = document.createElement('canvas');
-  cv.width = SW; cv.height = H;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  const fps = 30;
-  const n = Math.max(2, Math.floor((c.out - c.in) * fps));
-  const traj = [];
-  let X = 0, Y = 0, A = 0, prev = null;
-  for (let i = 0; i <= n; i++) {
-    const t = Math.min(c.out - 0.01, c.in + i / fps);
-    await seek(v, t);
-    g.drawImage(v, 0, 0, SW, H);
-    const cur = grayOf(g, SW, H);
-    if (prev) {
-      const mv = estimateMotion(prev, cur, SW, H);
-      X += mv.dx; Y += mv.dy; A += mv.da;
-    }
-    traj.push({ t, X, Y, A });
-    prev = cur;
-    onProgress?.(i / n);
-  }
-  closeVideo(v);
-  // trajectoire lissée (moyenne glissante gaussienne) : c'est le mouvement « voulu » de la caméra
-  const rad = Math.max(1, Math.round(STAB_LEVELS[level][1] * fps));
-  const samples = traj.map((p, i) => {
-    let sx = 0, sy = 0, sa = 0, sw = 0;
-    for (let j = Math.max(0, i - rad); j <= Math.min(traj.length - 1, i + rad); j++) {
-      const w = Math.exp(-(((j - i) / (rad / 2)) ** 2));
-      sx += traj[j].X * w; sy += traj[j].Y * w; sa += traj[j].A * w; sw += w;
-    }
-    return { t: p.t, dx: (sx / sw - p.X) / SW, dy: (sy / sw - p.Y) / H, da: sa / sw - p.A };
+    const cancel=()=>finish(signal.reason);
+    const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>finish(Error('Analyse sans réponse')),90000);};
+    signal?.addEventListener('abort',cancel,{once:true});
+    worker.onmessage=({data})=>{
+      if(data.progress!=null){watch();onProgress?.(data.progress);}
+      else finish(data.error?Error(data.error):null,data);
+    };
+    worker.onerror=()=>finish(Error('Analyse indisponible'));
+    watch();
+    worker.postMessage({blob,start,end});
   });
-  // agrandissement nécessaire pour ne jamais voir les bords (95e percentile)
-  const need = samples.map((s) => 1 + 2 * Math.max(Math.abs(s.dx), Math.abs(s.dy)) + Math.abs(s.da) * 1.2).sort((a, b) => a - b);
-  const zoom = clamp(need[Math.floor(need.length * 0.95)] || 1, 1.02, 1.3);
-  checkpoint();
-  c.stab = { level, zoom, samples };
-  emit();
-  const shake = samples.reduce((s, p) => s + Math.hypot(p.dx * 1000, p.dy * 1000), 0) / samples.length;
-  return { zoom, shake };
 }
 
-/** Correction de stabilisation au temps `t` du média. */
-export function stabAt(stab, t) {
-  const s = stab.samples;
-  if (!s.length) return { dx: 0, dy: 0, da: 0 };
-  if (t <= s[0].t) return s[0];
-  if (t >= s[s.length - 1].t) return s[s.length - 1];
-  let i = 0;
-  while (s[i + 1].t < t) i++;
-  const a = s[i], b = s[i + 1], k = (t - a.t) / (b.t - a.t);
-  return { dx: a.dx + (b.dx - a.dx) * k, dy: a.dy + (b.dy - a.dy) * k, da: a.da + (b.da - a.da) * k };
+async function seekAnalysis(media,start,end,onProgress,signal){
+  const v=await openVideo(media);
+  try{
+    const [w,h]=analysisSize(v.videoWidth,v.videoHeight);
+    const cv=document.createElement('canvas');
+    cv.width=w;cv.height=h;
+    const g=cv.getContext('2d',{willReadFrequently:true});
+    g.imageSmoothingQuality='high';
+    const tracker=cameraTracker(w,h);
+    const fps=clamp(media.fps||60,1,120);
+    const n=Math.ceil((end-start)*fps);
+    for(let i=0;i<n;i++){
+      signal?.throwIfAborted();
+      const t=start+i/fps;
+      await seek(v,t);
+      g.drawImage(v,0,0,w,h);
+      tracker.push(t,grayOf(g,w,h));
+      onProgress?.((i+1)/n);
+    }
+    return {path:tracker.path,w,h,exact:false};
+  }finally{closeVideo(v);}
+}
+
+export async function stabilize(c,level='normale',onProgress,signal){
+  const media=mediaOf(c),start=c.in,end=c.out;
+  if(!hasAnalysis(c)){
+    let analysis;
+    if(typeof VideoDecoder!=='undefined' && typeof OffscreenCanvas!=='undefined' && media.url?.startsWith('blob:')){
+      try{
+        const blob=await (await fetch(media.url,{signal})).blob();
+        signal?.throwIfAborted();
+        analysis=await decodeFrames(blob,start,end,onProgress,signal);
+      }catch{signal?.throwIfAborted();}
+    }
+    analysis??=await seekAnalysis(media,start,end,onProgress,signal);
+    signal?.throwIfAborted();
+    if(!state.clips.includes(c)||c.in!==start||c.out!==end||mediaOf(c)!==media)
+      throw Error('Le clip a changé pendant l’analyse.');
+    analyses.set(c,{...analysis,start,end,media});
+  }
+  const {path,w,h,exact}=analyses.get(c);
+  const stab=stabilizeTrajectory(path,w,h,level);
+  checkpoint();
+  c.stab={...stab,exact};
+  emit();
+  return c.stab;
 }
 
 // ---------- ralenti fluide ----------

@@ -23,7 +23,7 @@ import {
 import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
 import { upscaleImage, autoReframe } from './ai.js';
-import { autoAdjust, stabilize, STAB_LEVELS, smoothSlowmo, SMOOTH_MODES } from './quality.js';
+import { autoAdjust, stabilize, hasAnalysis, STAB_LEVELS, smoothSlowmo, SMOOTH_MODES } from './quality.js';
 import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
 import { TRANS, TRANS_CATS } from './transitions.js';
@@ -452,11 +452,11 @@ function controlHtml(ctl, i, c, type) {
     }
     case 'qstatus': return '<div class="progress" id="qProg" hidden><div id="qBar"></div></div><p class="status" id="qMsg"></p>';
     case 'stab': {
-      const lv = c.stab?.level || 'normale';
+      const lv = c.stab?.level || 'forte';
       return `<div class="ctl"><div class="ctl-label">Intensité</div><div class="seg" id="stabSeg">${Object.entries(STAB_LEVELS)
         .map(([k, [lab]]) => `<button data-v="${k}" class="${k === lv ? 'on' : ''}">${lab}</button>`).join('')}</div></div>
-        <div class="row"><button id="stabBtn" class="btn-primary">${c.stab ? 'Restabiliser' : 'Stabiliser'}</button>${c.stab ? '<button id="stabRemove">Retirer</button>' : ''}</div>
-        <p class="hint">${c.stab ? `Stabilisé. L'image est agrandie de ${Math.round((c.stab.zoom - 1) * 100)} % pour cacher les bords.` : 'Compense les secousses de la caméra en recadrant légèrement.'}</p>`;
+        <div class="row"><button id="stabBtn" class="btn-primary">${c.stab ? 'Restabiliser' : 'Stabiliser'}</button><button id="stabCancel" hidden>Annuler</button>${c.stab ? '<button id="stabRemove">Retirer</button>' : ''}</div>
+        <p class="hint">${c.stab ? `Zoom de stabilisation · ${Math.round(c.stab.zoom * 100)} %` : 'Forte pour la marche, Fixe pour un cadrage immobile. Les panoramiques sont mieux préservés en mode Normale.'}</p>`;
     }
     case 'smooth': {
       if (c.smooth) return `<p class="hint">Ce clip est un ralenti fluide (${c.smooth.factor}×, ${c.smooth.mode === 'flow' ? 'flux optique' : 'fondu d\'images'}). Le son d'origine ralenti est sur une piste audio.</p>`;
@@ -895,7 +895,10 @@ export function renderProps() {
     const g = $(id);
     if (!g) continue;
     g.querySelectorAll('[data-v]').forEach((b) => {
-      b.onclick = () => { g.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b)); };
+      b.onclick = () => {
+        g.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b));
+        if(id==='stabSeg' && c.stab && hasAnalysis(c) && c.stab.level!==b.dataset.v) $('stabBtn').click();
+      };
     });
   }
   const segVal = (id) => $(id)?.querySelector('.on')?.dataset.v;
@@ -923,9 +926,23 @@ export function renderProps() {
   if ($('stabBtn')) $('stabBtn').onclick = () => qRun(async () => {
     qMsg('Analyse du mouvement de la caméra…');
     qProg(0);
-    const r = await stabilize(c, segVal('stabSeg') || 'normale', (p) => { qProg(p); qMsg(`Analyse du mouvement… ${Math.round(p * 100)} %`); });
-    qProg(null);
-    toast(`Clip stabilisé (agrandi de ${Math.round((r.zoom - 1) * 100)} %)`);
+    player.pause();
+    const controller=new AbortController(),cancel=$('stabCancel');
+    cancel.hidden=false;
+    cancel.onclick=()=>controller.abort();
+    const buttons=document.querySelectorAll('#stabSeg button,#stabRemove');
+    buttons.forEach(b=>b.disabled=true);
+    try {
+      const r=await stabilize(c,segVal('stabSeg')||'forte',p=>{
+        if(cancel.isConnected){qProg(p);qMsg(`Analyse du mouvement… ${Math.round(p*100)} %`);}
+      },controller.signal);
+      toast(`Stabilisation ${STAB_LEVELS[r.level][0]} · Zoom ${Math.round(r.zoom*100)} %`);
+    }catch(error){
+      if(!controller.signal.aborted)throw error;
+    }finally{
+      buttons.forEach(b=>b.disabled=false);
+      if(cancel.isConnected){cancel.hidden=true;qProg(null);qMsg('');}
+    }
   });
   if ($('stabRemove')) $('stabRemove').onclick = () => { checkpoint(); c.stab = null; emit(); toast('Stabilisation retirée'); };
   if ($('smoothBtn')) $('smoothBtn').onclick = () => qRun(async () => {
