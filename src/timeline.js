@@ -9,6 +9,7 @@ import { waveform } from './audio.js';
 import { visibleKeys } from './effects.js';
 import { TRANSITIONS } from './transitions.js';
 import { edgeSpeed, insertionPlan } from './reorder.js';
+import { selectedLane, blockAt, timeOnBlock } from './playheadSelection.js';
 
 const $ = (id) => document.getElementById(id);
 let labelsEl, scrollEl, contentEl, playheadEl;
@@ -329,27 +330,53 @@ function bind() {
   const dragPlayhead = (el, e) => {
     e.preventDefault();
     e.stopPropagation();
-    el.setPointerCapture(e.pointerId);
+    // La règle et la poignée sont recréées à chaque changement de sélection.
+    // Capturer sur le conteneur persistant pour garder la main jusqu'au relâchement.
+    scrollEl.setPointerCapture(e.pointerId);
     if (state.playing) player.pause();
+    const selected = !state.soundSel && state.clips.find(c => c.id === state.selectedId);
+    const lane = selected ? selectedLane(timelineRows(), selected, clipType, clipEnd) : [];
     let lastX = e.clientX, raf = 0;
-    const seekAt = (x) => player.seek(timeFromEvent({ clientX: x }));
+    const seekAt = (x) => {
+      player.seek(timeFromEvent({ clientX: x }));
+      const id = blockAt(lane, state.time, state.selectedId);
+      if (id !== state.selectedId) {
+        state.selectedId = id;
+        emit('selection');
+        playheadEl?.classList.add('dragging');
+      }
+    };
     const edgeScroll = () => {
       const r = scrollEl.getBoundingClientRect();
       const edge = 36;
       const v = lastX < r.left + edge ? -(r.left + edge - lastX) : lastX > r.right - edge ? lastX - (r.right - edge) : 0;
-      if (v) { scrollEl.scrollLeft += v * 0.35; seekAt(lastX); }
+      if (v) {
+        const before = scrollEl.scrollLeft;
+        scrollEl.scrollLeft += v * 0.35;
+        if (before !== scrollEl.scrollLeft) seekAt(lastX);
+      }
       raf = requestAnimationFrame(edgeScroll);
     };
     seekAt(e.clientX);
     playheadEl?.classList.add('dragging');
     raf = requestAnimationFrame(edgeScroll);
-    el.onpointermove = (ev) => { lastX = ev.clientX; seekAt(ev.clientX); };
-    el.onpointerup = el.onpointercancel = () => {
-      el.onpointermove = el.onpointerup = el.onpointercancel = null;
+    const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      lastX = ev.clientX;
+      seekAt(lastX);
+    };
+    const finish = ev => {
+      if (ev.pointerId != null && ev.pointerId !== e.pointerId) return;
+      scrollEl.removeEventListener('pointermove', move);
+      scrollEl.removeEventListener('lostpointercapture', finish);
+      window.removeEventListener('blur', finish);
       cancelAnimationFrame(raf);
       playheadEl?.classList.remove('dragging');
       haptic('select');
     };
+    scrollEl.addEventListener('pointermove', move);
+    scrollEl.addEventListener('lostpointercapture', finish);
+    window.addEventListener('blur', finish);
   };
   const centered = isCentered();
   const ruler = $('ruler');
@@ -367,6 +394,7 @@ function bind() {
     row.onpointerdown = (e) => {
       if (e.target !== row || centered) return; // mode centré : toucher le vide désélectionne (bindPan)
       state.selectedId = null;
+      state.soundSel = null;
       player.seek(timeFromEvent(e));
       emit('selection');
     };
@@ -657,7 +685,17 @@ function moveBlock(e, clip, type) {
     window.removeEventListener('blur', finish);
     cancelAnimationFrame(frame);
     liftedId = null;
-    if (!ghost) return;
+    if (!ghost) {
+      if (visual && !isCentered() && ev.type === 'pointerup' && state.selectedId === clip.id) {
+        const t = timeOnBlock(state.time, group.start, group.end);
+        if (t !== state.time) {
+          if (state.playing) player.pause();
+          player.seek(t);
+          updatePlayhead(true);
+        }
+      }
+      return;
+    }
     const drop = ev.type === 'pointerup' && state.clips.includes(clip);
     if (drop) {
       x = ev.clientX; y = ev.clientY;
