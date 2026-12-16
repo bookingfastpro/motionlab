@@ -82,7 +82,8 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
       </Pressable>)}</View>
   </ScrollView>
 }
-export const library:Record<string,any[]>={...collection,LUT:LUTS,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements}
+import {accents} from '../src/accents.js'
+export const library:Record<string,any[]>={...collection,'Superpositions':accents,LUT:LUTS,'Modèles':MONTAGES,'Filtres':FILTERS,'Effets +':movements}
 const thumbs=new Map()
 function Sample({item}:any){
   const [uri,set]=useState(thumbs.get(item))

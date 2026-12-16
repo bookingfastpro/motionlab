@@ -1,16 +1,20 @@
 // Calques vectoriels légers, sans vidéo ou fichier distant.
-export const accents=[
+import {overlays,drawOverlay} from './overlays.js';
+const originals=[
   ['halo','Anneau solaire','ffbe52'],['pulse','Écho lumineux','4cffe8'],['nova','Supernova','ff976c'],['stars','Poussière d’or','ffe580'],
   ['flare','Reflet optique','93c4ff'],['prism','Prisme','c097ff'],['sunbeam','Rayons','ffd876'],['bokeh','Bokeh','ffac95'],
   ['comic','Lignes d’action','ffffff'],['scribble','Cercle au feutre','ffea5d'],['arrows','Triple flèche','45ffd1'],['focus','Viseur','fd6174'],
   ['burst','Traits pop','ff6895'],['orbit','Traînée orbitale','b599ff'],['rain','Pluie de néons','59cfff'],['corners','Cadre animé','ffffff']
 ].map(([key,name,color],i)=>({id:'accent-'+key,name,key,accent:true,cat:i<8?'Lumières':'Graphismes',
   style:{element:'accent-'+key,color:'#'+color,animSpeed:1},clip:{out:2.4,animOut:{type:'fade',dur:.38}}}));
+export const accents=[...originals,...overlays];
 const byId=new Map(accents.map(a=>[a.id,a]));
 export const accentOf=c=>byId.get(c.style?.element);
 export const accentIntro=1.48;
 const tau=Math.PI*2;
 export function drawAccent(g,c,local,W,H){
+  const item=accentOf(c);
+  if(item?.overlay)return drawOverlay(g,c,local,W,H,item.key);
   const k=Math.min(W,H)*c.scale/400,x=W*(.5+c.x),y=H*(.5+c.y);
   const t=Math.min(1,Math.max(0,(local-c.in)*c.style.animSpeed/accentIntro));
   const color=c.style.color,p=1-(1-t)**3,r=28+110*p;

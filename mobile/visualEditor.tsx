@@ -160,7 +160,7 @@ function ModelOptions({parts,media,replace,update,browse,busy}:any){
   </>
 }
 
-export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
+export function VisualEditor({openOverlays,clip,panel,ready,preview,apply,position}:any){
   const model=panel==='Modèle',transition=panel==='Transition',motion=panel==='Effets +',lut=panel==='LUT',gallery=motion||lut||panel==='Filtres'
   const [base]=useState<any[]>(()=>model?linkedClips(clip):[clip])
   const [request,change]=useState<any>(null)
@@ -257,6 +257,9 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
   return <View style={{flex:1,gap:8}}>
     {gallery?<Gallery title={panel} filterFrame={filterPreview?frame:undefined} current={fx?.id} audition
       choose={(a:any)=>patch({[field]:a.id?lut?{...fx,id:a.id}:motion?{id:a.id,amount:1,rate:1}:{id:a.id,amount:100}:null},motion?clip.start:time,motion,Math.min(clipEnd(clip),clip.start+3))}>
+      {motion&&<Pressable accessibilityRole="button" onPress={openOverlays} style={[kit.row,{padding:10,borderRadius:12,backgroundColor:'#272733'}]}>
+        <Icon id="spark" color={gold}/><Text style={[kit.label,{flex:1}]}>Superpositions</Text><Text style={{color:gold}}>›</Text>
+      </Pressable>}
       {lut&&fx?<View style={{gap:6}}>
         <View style={kit.row}>
           <Text style={[kit.label,{flex:1}]}>{LUTS.find(p=>p.id===fx.id)?.name}</Text>

@@ -49,17 +49,22 @@ export function initFxPack({player,projectId,edit}){
     cancelAnimationFrame(raf);
     restore?.();restore=null;
   }
+  const search=$('fxSearch');
+  const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  search.oninput=()=>{category='Toutes';render();};
   function render(){
     stop();
-    const options=mode==='motion'?movements:accents;
+    const options=mode==='motion'?movements:[...accents].sort((a,b)=>Number(!!b.overlay)-Number(!!a.overlay));
     const cats=[...new Set(options.map(o=>o.cat))];
+    $('fxSearchRow').hidden=mode!=='accent';
+    if(mode==='accent')cats.unshift('Toutes');
     if(!cats.includes(category))category=cats[0];
     panel.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
     chips.replaceChildren();
     for(const name of cats){
       const b=document.createElement('button');b.textContent=name;
       b.classList.toggle('active',name===category);
-      b.onclick=()=>{category=name;render();};
+      b.onclick=()=>{search.value='';category=name;render();};
       chips.append(b);
     }
     const active=chips.querySelector('.active');
@@ -69,7 +74,12 @@ export function initFxPack({player,projectId,edit}){
       drawer.scrollTop+=grid.getBoundingClientRect().top-chips.getBoundingClientRect().bottom;
     repaints.length=0;
     grid.replaceChildren();
-    for(const item of options.filter(m=>m.cat===category)){
+    const query=mode==='accent'?normalize(search.value):'';
+    const results=options.filter(m=>(category==='Toutes'||m.cat===category)&&normalize(m.name+' '+m.cat).includes(query));
+    $('fxCount').textContent=results.length+' / '+options.length;
+    if(!results.length)grid.textContent='Aucun résultat. Essaie une autre recherche.';
+    for(const item of results){
+      const duration=item.overlay?item.clip.out:2.4;
       const tile=document.createElement('div');tile.className='text-tile';
       tile.innerHTML='<button class="tpl-card"><canvas width="288" height="180"></canvas><span></span></button><button class="text-demo"><svg><use href="#i-play"/></svg></button>';
       const button=tile.firstElementChild,play=tile.lastElementChild,g=tile.querySelector('canvas').getContext('2d');
@@ -92,17 +102,20 @@ export function initFxPack({player,projectId,edit}){
         const start=performance.now();
         function frame(now){
           const t=(now-start)/1000;
-          if(t>2.4||panel.hidden||!tile.isConnected)return stop();
+          if(t>duration||panel.hidden||!tile.isConnected)return stop();
           paint(Math.max(0,t));raf=requestAnimationFrame(frame);
         }
         raf=requestAnimationFrame(frame);
       }
       play.onclick=demo;
-      autoPreview(g.canvas,t=>{if(restore!==still)paint(t==null?.65:t%2.4);});
+      autoPreview(g.canvas,t=>{if(restore!==still)paint(t==null?.65:t%duration);});
       button.onclick=()=>{
         stop();
         if(item.accent){
-          player.pause();addText(item.name,item.style,structuredClone(item.clip));edit();return;
+          player.pause();
+          addText(item.name,item.style,structuredClone(item.clip));
+          if(item.overlay)player.seek(state.time+.6);
+          edit();return;
         }
         const c=target();
         if(!c){demo();toast('Sélectionne une vidéo ou une photo sur la timeline.');return;}

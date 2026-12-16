@@ -228,6 +228,7 @@ function elementControls(item) {
   }
   if(item.accent) return [
     card(item.name),colr('Couleur',st('color')),
+    ...(item.overlay?[colr('Seconde couleur',st('secondary'))]:[]),
     rng('Vitesse',st('animSpeed'),.5,3,.05,{unit:'×',dec:2,reset:1,center:false}),
     rng('Opacité',prop('opacity',1),0,1,.01,{unit:'%',k:100,reset:1}),
   ];

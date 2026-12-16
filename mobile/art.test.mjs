@@ -18,6 +18,15 @@ import {motions} from '../src/editorial.js'
 const K=JsiSkApi(await CanvasKitInit())
 const faces=new Map([['Montserrat',K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))]])
 const elementClip=a=>({id:'c',...a.clip,text:a.text??a.name,style:a.style,start:1,in:0,speed:1,scale:1,opacity:1})
+test('Les 50 superpositions restent animées en paysage, après les deux premières secondes',()=>{
+  const overlays=collection['Éléments'].filter(a=>a.overlay)
+  assert.equal(overlays.length,50)
+  for(const a of overlays){
+    const c={...elementClip(a),x:0,y:0}
+    const frame=t=>Buffer.from(artwork(K,faces,320,180,c,t))
+    assert.ok(!frame(2.1).equals(frame(2.47)),a.id)
+  }
+})
 test('Les vignettes Skia montrent les mouvements, décors et fonds du catalogue',()=>{
   const frame=(c,t)=>{
     const pic=elementPicture(K,faces,90,54,c,0,t)

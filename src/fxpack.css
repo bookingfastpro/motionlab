@@ -19,3 +19,13 @@
 #fxGrid .tpl-card span { font-size:11px; }
 #fxChips { position:sticky; top:-18px; z-index:3; padding-block:8px; background:var(--g800); }
 @media(max-width:900px){#fxChips{top:22px;}}
+
+#fxSearchRow:not([hidden]) { display:flex; align-items:center; gap:8px; margin-top:10px; }
+#fxSearch { flex:1; min-width:0; background:var(--g850); color:var(--text); padding:9px; border-radius:9px; border:1px solid #ffffff20; font-size:13px; }
+#fxCount { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+
+@media (pointer:fine) {
+  #fxChips { scrollbar-width:thin; scrollbar-color:var(--g700) transparent; }
+  #fxChips::-webkit-scrollbar { display:block; height:6px; }
+  #fxChips::-webkit-scrollbar-thumb { background:var(--g700); border-radius:4px; }
+}

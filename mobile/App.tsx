@@ -450,7 +450,7 @@ function Studio(){
       insert([await importAsset({uri:asset.localUri,name:a.title+'.mp3',mimeType:'audio/mpeg'},'audio')])
     })
     }
-    if(panel==='Texte'||panel==='Éléments'||panel==='Sous-titres')return createTitle(a)
+    if(panel==='Texte'||panel==='Éléments'||panel==='Superpositions'||panel==='Sous-titres')return createTitle(a)
   }
   const activeVisual=useMemo(()=>visualAt(s,c),[c,revision,panel,panel?0:playing?0:time])
   const visualMedia=activeVisual?edit.mediaOf(activeVisual):null
@@ -518,7 +518,7 @@ function Studio(){
   const adjusting=!!c&&['Couleur','Ajuster','Qualité','Voix et bruit','Échelle','Vitesse'].includes(panel)
   const visualPanel=useMemo(()=>{
     if(!mode||!targetClip)return null
-    return <VisualEditor key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
+    return <VisualEditor openOverlays={()=>{transport(time);panelTo('Superpositions')}} key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
   },[panel,serial,targetClip,plan?.raw,mode])
   const canCut=c&&time>c.start+.05&&time<edit.clipEnd(c)-.05
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>

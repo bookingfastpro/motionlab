@@ -12,6 +12,7 @@ const noCard=new Set(['versus','passport','podium','discount','coupon','sold','c
 
 export function elementOptions(item){
   const fields=[],toggles=[],colors=[['color','Accent',item.style.color]]
+  if(item.overlay)colors.push(['secondary','Seconde couleur',item.style.secondary])
   const profile=!!item.style.button
   const editorial=!!item.key&&!item.widget&&!item.accent
   let level

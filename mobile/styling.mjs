@@ -39,6 +39,7 @@ export function copyCaptionSettings(clips,edited,allStyle,allPos){
 // Aperçus lisibles même pour les mots chronométrés et les entrées longues.
 export function stillTime(c,time){
   if(c.words?.length)return Math.max(c.in,Math.min(c.out,c.in+(time-c.start)*c.speed))
+  if(c.style?.element?.startsWith('overlay-'))return c.in+.9/(c.style.animSpeed||1)
   const intro=titleIntro(c)??Math.max(1.6,c.text.length/22+.1)
   return c.in+Math.max(.8,intro+.04)/(c.style?.animSpeed||1)
 }

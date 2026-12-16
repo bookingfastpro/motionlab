@@ -35,6 +35,7 @@ export function titleIntro(c) {
 }
 function titleMotionLength(c){
   if (widgetOf(c)) return widgetIntro;
+  if (accentOf(c)?.overlay) return (c.out-c.in)*(c.style.animSpeed||1);
   if (accentOf(c)) return accentIntro;
   if (editorialOf(c)) return editorialIntro;
   if (elementOf(c)) return elementIntro;

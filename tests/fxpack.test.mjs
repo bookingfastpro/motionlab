@@ -40,25 +40,26 @@ test('Mêmes poses transmises à la lecture et à la composition iOS',async()=>{
     assert.deepEqual(live.visual[0].poses,movie.composition.visual[0].poses,m.id);
   }
 });
-test('16 calques graphiques animés et stabilisés en fin d’effet',()=>{
+test('16 calques classiques et 50 superpositions animées distinctes',()=>{
   const shapes=new Set();
   for(const effect of accents){
     const c={...clip,...effect.clip,text:effect.name,style:effect.style};
-    assert.equal(titleLayer(c,0,60).intro,accentIntro);
+    assert.equal(titleLayer(c,0,60).intro,effect.overlay?3:accentIntro);
     const sample=t=>{
       const ops=[];
       let depth=0;
-      const g=new Proxy({globalAlpha:1,save(){depth++;},restore(){depth--;},createRadialGradient:()=>({addColorStop(){}})},
-        {get(o,k){return k in o?o[k]:(...args)=>{assert.ok(args.every(Number.isFinite));ops.push([k,...args]);};}});
+      const g=new Proxy({globalAlpha:1,save(){depth++;},restore(){depth--;},createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})},
+        {set(o,k,v){ops.push([k,v]);o[k]=v;return true;},get(o,k){return k in o?o[k]:(...args)=>{assert.ok(args.every(Number.isFinite));ops.push([k,...args]);};}});
       const box=drawText(g,c,t,540,960);
       assert.ok(box.w>0 && box.h>0 && !depth);
       return JSON.stringify(ops);
     };
     shapes.add(sample(.32));
-    assert.notEqual(sample(.2),sample(.75));
-    assert.equal(sample(1.48),sample(2));
+    assert.notEqual(sample(.2),sample(.75),effect.name);
+    if(effect.overlay)assert.notEqual(sample(1.48),sample(2),effect.name);
+    else assert.equal(sample(1.48),sample(2));
   }
-  assert.equal(shapes.size,16);
+  assert.equal(shapes.size,66);
 });
 test('Insertion de plusieurs photos dans l’ordre au-dessus de la vidéo, puis annulation groupée',()=>{
   state.media=[{id:'v',type:'video'},{id:'a',type:'image'},{id:'b',type:'image'}];
