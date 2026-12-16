@@ -1,4 +1,5 @@
 import { incomingTime } from './frameTiming.js';
+import { lutPreview } from './lutPreview.js';
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
 import { state, mediaOf, mediaTimeAt, isActive, clipEnd, projectDuration, emit, isPreviewReady, repairProxy, audioUrlOf } from './state.js';
 import { isIOS, hasNativeImport, makeSequence, nativeScrubFrame, livePreview } from './native.js';
@@ -235,11 +236,12 @@ function placeDirectFramed(c, e, v, f, alpha, w, h) {
 // ---------- définition de l'aperçu ----------
 // À l'arrêt : pleine définition (baseShort). En lecture sur téléphone : plus léger, et encore plus
 // si l'appareil n'arrive pas à suivre (mesuré pendant la lecture). L'export n'est jamais concerné.
-const PLAY_LEVELS = [720, 540, 432, 360];
+const PLAY_LEVELS = [1080, 900, 720, 540, 432, 360];
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-export const PREVIEW_SHORT = isIOS || COARSE ? 720 : 1080;
+const DESKTOP = !isIOS && !COARSE;
+export const PREVIEW_SHORT = DESKTOP ? 1080 : 720;
 let baseShort = PREVIEW_SHORT;
-const PLAY_START = isIOS || COARSE ? 540 : 720;
+const PLAY_START = DESKTOP ? 1080 : 540;
 let playShort = PLAY_START; // retenu pour toute la session
 let frameEma = 0, lastFrame = 0, slowFrames = 0, smoothFrames = 0;
 
@@ -850,8 +852,16 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.scale(z, z);
     ctx2d.translate(-(x + dw / 2), -(y + dh / 2));
   }
-  if (needsPixels(c) || c.removeBg) {
-    const k = effectScale(dw, dh, w, h, W, H, lightPreview());
+  const gpuLut = lightPreview() && DESKTOP && col.lut && !e.tile && !c.removeBg &&
+    cssFilter(col,0,S)==='none' && !needsPixels({...c,lut:null});
+  const gpuScale = gpuLut && effectScale(dw,dh,w,h,W,H,false);
+  const graded = gpuLut && lutPreview(frameSrc(e),col.lut,
+    Math.max(1,Math.round(dw*gpuScale)), Math.max(1,Math.round(dh*gpuScale)));
+  if (graded) {
+    ctx2d.filter = cssFilter(col,blurExtra,S);
+    ctx2d.drawImage(graded,x,y,dw,dh);
+  } else if (needsPixels(c) || c.removeBg) {
+    const k = effectScale(dw, dh, w, h, W, H, lightPreview() && playShort<=540);
     const ow = Math.max(1, Math.round(dw * k)), oh = Math.max(1, Math.round(dh * k));
     if (!off) { off = document.createElement('canvas'); offCtx = off.getContext('2d', { willReadFrequently: true }); }
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }
@@ -1696,8 +1706,19 @@ function tickLive(now) {
   return true;
 }
 
-function loop() {
+let nextPreviewFrame = 0;
+function loop(timestamp) {
   if (!state.playing) return;
+  // Sur les écrans rapides, éviter de retraiter la même image à 120 ou 240 Hz.
+  // Garder la phase à 60 Hz même si un raf arrive légèrement en retard.
+  if (DESKTOP && lightPreview() && Number.isFinite(timestamp)) {
+    if (timestamp + 1 < nextPreviewFrame) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    const step = 1000 / 60;
+    nextPreviewFrame = (timestamp - nextPreviewFrame >= step ? timestamp : nextPreviewFrame) + step;
+  }
   if (monitorIOS.session && tickLive(performance.now())) return;
   const end = projectDuration();
   const now = performance.now();
@@ -1805,6 +1826,7 @@ export function play() {
   if (!DIRECT_AUDIO || exporting) ensureAudio();
   if (state.time >= end - 0.01) state.time = 0;
   state.playing = true;
+  nextPreviewFrame = 0;
   playStartT = state.time;
   playStartPerf = performance.now();
   const entry = prepareSequence();
