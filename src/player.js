@@ -806,6 +806,15 @@ function mediaSize(e) {
 function paintSource(ctx, e, x, y, w, h) {
   const tile = e.tile;
   if (tile) ctx.drawImage(e.el, tile.x, tile.y, tile.side, tile.side, x, y, w, h);
+  else if (exporting && precise && !isIOS && e.kind === 'video' && typeof VideoFrame !== 'undefined') {
+    // Figer l’image décodée avant le prochain seek, même avec un décodeur matériel.
+    let frame;
+    try {
+      frame = new VideoFrame(e.el);
+      ctx.drawImage(frame, x, y, w, h);
+    } catch { ctx.drawImage(frameSrc(e), x, y, w, h); }
+    finally { frame?.close(); }
+  }
   else ctx.drawImage(frameSrc(e), x, y, w, h);
 }
 

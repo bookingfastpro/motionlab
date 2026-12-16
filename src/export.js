@@ -1,3 +1,4 @@
+import { pickVideoCodec } from './videoEncoder.js';
 import { firstFrameAt, videoFrameTiming } from './frameTiming.js';
 // Export iOS : copie directe, montage simple ou composition native avec les originaux.
 // WebCodecs et MediaRecorder sont réservés au navigateur.
@@ -27,30 +28,6 @@ function recommended(res, fps) {
 }
 
 // ---------- choix du codec ----------
-// niveaux H.264 (High) : [code, macroblocs/s, macroblocs par image, débit max Mb/s]
-const AVC_LEVELS = [
-  [0x28, 245760, 8192, 25], [0x29, 245760, 8192, 62.5], [0x2a, 522240, 8704, 62.5], [0x32, 589824, 22080, 168],
-  [0x33, 983040, 36864, 300], [0x34, 2073600, 36864, 300], [0x3c, 4177920, 139264, 300], [0x3d, 8355840, 139264, 300], [0x3e, 16711680, 139264, 800],
-];
-async function pickVideoCodec(w, h, fps, bitrate) {
-  const fs = Math.ceil(w / 16) * Math.ceil(h / 16), mbps = fs * fps;
-  const cands = [];
-  for (const [lv, maxMbps, maxFs, maxBr] of AVC_LEVELS) {
-    if (mbps <= maxMbps && fs <= maxFs && bitrate / 1e6 <= maxBr) { cands.push([`avc1.6400${lv.toString(16)}`, 'avc', 'H.264']); break; }
-  }
-  cands.push(['hvc1.1.6.L186.B0', 'hevc', 'HEVC'], ['vp09.00.61.08', 'vp9', 'VP9'], ['av01.0.16M.08', 'av1', 'AV1']);
-  const configs = cands.map(([codec, mux, label]) => {
-    const cfg = { codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality' };
-    if (mux === 'avc') cfg.avc = { format: 'avc' };
-    return { cfg, mux, label };
-  });
-  for (const item of configs) {
-    try {
-      if ((await VideoEncoder.isConfigSupported(item.cfg)).supported) return item;
-    } catch { /* suivant */ }
-  }
-  return null;
-}
 async function pickAudioCodec() {
   for (const [codec, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
     const cfg = { codec, sampleRate: SR, numberOfChannels: 2, bitrate: 192000 };
@@ -328,11 +305,6 @@ async function runEncode() {
   const [W, H] = player.canvasSize(state.aspect, res);
   const status = (t) => { if (!cancelled) $('exportStage').textContent = t; };
 
-  const video = await pickVideoCodec(W, H, fps, bitrate);
-  if (!video) {
-    throw new Error('Réglages indisponibles sur cet appareil. Essaie une résolution ou une fréquence plus basse.');
-  }
-
   // gros fichier : on écrit directement sur le disque (choix de l'emplacement)
   const estMb = ((opt.rate + 0.2) * duration) / 8;
   let fileHandle = null, writable = null;
@@ -343,11 +315,16 @@ async function runEncode() {
     } catch (err) { cancelled = err.name === 'AbortError'; throw err; }
   }
 
-  usingCanvas = true;
-  $('exportEngine').textContent = 'MotionLab · ' + video.label;
-  player.setExporting(true);
-  player.setResolution(res);
   try {
+    status('Test des encodeurs…');
+    const video = await pickVideoCodec(W, H, fps, bitrate, controller.signal);
+    controller.signal.throwIfAborted();
+    if (!video) throw new Error('Aucun encodeur disponible pour ces réglages. Essaie une résolution ou une fréquence plus basse.');
+    usingCanvas = true;
+    const engine = video.cfg.hardwareAcceleration === 'prefer-hardware' ? 'Priorité GPU' : 'Auto';
+    $('exportEngine').textContent = engine + ' · ' + video.label;
+    player.setExporting(true);
+    player.setResolution(res);
     status('Préparation du son…');
     const mix = await mixProject(duration, p => progress(p * 0.05, 'Mixage audio'));
     controller.signal.throwIfAborted();
@@ -425,7 +402,7 @@ async function runEncode() {
     muxer.finalize();
 
     saving();
-    let size;
+    let size, url;
     if (writable) {
       await writable.close();
       size = (await fileHandle.getFile()).size;
@@ -435,8 +412,9 @@ async function runEncode() {
       if (isNative) status('Enregistrement dans Photos…');
       const out = await deliverFile(blob, fileName('mp4'), { video: true });
       afterDelivery(out);
-      window.studioLastExport = { size, type: blob.type, url: out.url, codec: video.label, w: W, h: H, fps, bitrate: opt.rate };
+      url = out.url;
     }
+    window.studioLastExport = { url, size, type: 'video/mp4', engine, codec: video.label, w: W, h: H, fps, bitrate: opt.rate };
     return size;
   } catch (err) {
     if (writable) await writable.abort?.().catch(() => {});
