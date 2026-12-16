@@ -5,8 +5,8 @@ import {needsPixels,processPixels} from '../src/effects.js'
 import {gradeValues} from '../src/movieComposition.js'
 import {mobileLook,cubeGrade} from '../mobile/look.mjs'
 
-test('42 tables flottantes valides et interpolation fidèle aux nœuds Core Image',()=>{
-  assert.equal(new Set(LUTS.map(p=>p.id)).size,42)
+test('45 tables flottantes valides et interpolation fidèle aux nœuds Core Image',()=>{
+  assert.equal(new Set(LUTS.map(p=>p.id)).size,45)
   for(const {id} of LUTS){
     const lut={id}
     const table=gradeValues(cubeGrade(mobileLook({lut})))
@@ -55,7 +55,7 @@ test('Les réglages existants et la LUT sont combinés dans le cube natif',()=>{
 
 test('Naturel · gris neutres et progressifs, noirs et blancs préservés, vibrance sélective',()=>{
   const natural=LUTS.filter(p=>p.cat==='Naturel')
-  assert.equal(natural.length,6)
+  assert.equal(natural.length,9)
   for(const p of natural){
     const table=lutCube(p)
     const rgb=(r,g,b)=>{const a=[];sampleLut(table,r,g,b,a);return a}
@@ -70,7 +70,18 @@ test('Naturel · gris neutres et progressifs, noirs et blancs préservés, vibra
     const [red,,blue]=rgb(65,135,180)
     assert.ok(blue-red>115,p.name)
     const [r,g,b]=rgb(200,139,92)
-    assert.ok(Math.abs((g-b)/(r-b)-47/108)<.01&&r-b<116,p.name)
+    assert.ok(Math.abs((g-b)/(r-b)-47/108)<.01&&r-b<(p.power?125:116),p.name)
     assert.ok(rgb(128,128,128)[0]>128,p.name)
+  }
+})
+
+test('Naturel intense · noirs denses, contraste et saturation visibles sur le web et sur mobile',()=>{
+  for(const id of ['nature-punch','nature-deep','nature-pop']){
+    const lut={id}
+    const data=new Uint8ClampedArray([32,32,32,255,192,192,192,255,65,135,180,255])
+    processPixels({width:3,height:1,data},{lut})
+    assert.ok(data[0]<=22 && data[4]>=211 && data[10]-data[8]>=150,id)
+    const table=gradeValues(cubeGrade(mobileLook({lut})))
+    assert.deepEqual(table,lutCube(lut))
   }
 })

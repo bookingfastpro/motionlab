@@ -3,14 +3,17 @@
 // teintes des ombres et lumières (axes chaud et vert), végétation, ciel.
 // Profils sans virage de teinte. Contraste, lumière, vibrance, débouchage, protection de la peau.
 const natural=[
+  ['nature-punch','Contraste HD',0,2,47,0,85,1.55,24],
+  ['nature-deep','Noirs profonds',0,0.5,32,0,85,1.85,18],
+  ['nature-pop','Couleurs +',0,3,68,0,90,1.38,36],
   ['nature-hd','Naturel HD',10,3.6,20,3,65],
   ['nature-true','Fidèle',2,1,7,1,80],
   ['nature-light','Jour clair',4,6,14,4,70],
   ['nature-vivid','Éclat vif',12,3,33,2,70],
   ['nature-soft','Portrait vrai',-3,3,12,2,92],
   ['nature-shade','Ombres +',-6,4,17,10,75]
-].map(([id,name,curve,mid,vibrance,lift,protection])=>({
-  id,name,cat:'Naturel',params:[curve,mid,0,0,100,0,0,0,0,0,0],vibrance,lift,protection
+].map(([id,name,curve,mid,vibrance,lift,protection,power,base=0])=>({
+  id,name,cat:'Naturel',params:[curve,mid,0,0,100,0,0,0,0,0,0],vibrance,lift,protection,power,base
 }))
 const banks = {
   'Cinéma': [
@@ -100,10 +103,16 @@ export function lutCube(input){
     const bell=4*l*(1-l)
     // La vibrance favorise les couleurs peu saturées et préserve les teintes déjà vives.
     const skinTone=skin||profile.protection?clamp((r-b)*6)*clamp(1-Math.abs((g-b)/Math.max(.001,r-b)-.45)*2.8)*bell:0
-    const boost=profile.vibrance?profile.vibrance/100*(1-skinTone*profile.protection/100):0
-    const gain=boost?saturation*(1+boost*(1-clamp((Math.max(r,g,b)-Math.min(r,g,b))/.85))):saturation
+    const boost=profile.vibrance?1-skinTone*profile.protection/100:0
+    const gain=boost?saturation*(1+boost*(profile.base+profile.vibrance*(1-clamp((Math.max(r,g,b)-Math.min(r,g,b))/.85)))/100):saturation
     const lift=profile.lift?profile.lift/100*(1-l)**3:0
-    const value=l+bell*((l-.5)*slope+mid/100+lift)
+    // Garder une part linéaire pour distinguer les nuances proches du noir et du blanc.
+    let tone=l
+    if(profile.power){
+      const a=l**profile.power
+      tone=.16*l+.84*a/(a+(1-l)**profile.power)
+    }
+    const value=tone+4*tone*(1-tone)*((tone-.5)*slope+mid/100+lift)
     const y=toe/100+value*(1-(toe+shoulder)/100)
     const shade=(1-l)**2,light=l*l
     const warm=(.24+.76*bell)*(sw*shade+hw*light+warmth*.12)/100
