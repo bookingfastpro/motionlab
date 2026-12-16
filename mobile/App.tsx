@@ -165,13 +165,12 @@ function Studio(){
   },[])
   useEffect(()=>{if(!project)projects().then(setList).catch(fail)},[project])
   const [keyClip,showKeys]=useState<string|null>(null)
-  const select=useCallback((id:string|null)=>{
+  const select=useCallback((id:string|null,at=s.time,soundOnly=false)=>{
     showKeys(null)
-    transport()
-    s.soundSel=null;s.selectedId=id
+    s.soundSel=soundOnly?id:null;s.selectedId=id
+    transport(at)
     mark(n=>n+1)
   },[])
-  const sound=useCallback((id:string)=>{select(id);s.soundSel=id},[select])
   const join=useCallback((id:string)=>{select(id);panelTo('Transition')},[select])
   function open(p:Project){
     opening(ios&&s.clips.length>0);remember(p);setProject(p)
@@ -603,7 +602,7 @@ function Studio(){
       </View>
       </Animated.View>
       <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
-      <Timeline commit={commit} join={join} sound={sound} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
+      <Timeline commit={commit} join={join} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
       <View><ScrollView key={c?[c.id,s.soundSel?'sound':c.linkId?'model':kind].join(':'):'tools'} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>

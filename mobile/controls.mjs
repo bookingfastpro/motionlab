@@ -1,4 +1,6 @@
 import {blockRows} from '../src/cut.js'
+import {selectedLane,blockAt} from '../src/playheadSelection.js'
+import {clipEnd} from '../src/state.js'
 import {propsAt,setKeyed} from '../src/effects.js'
 
 export function clock(seconds){
@@ -37,14 +39,27 @@ export function trackLayout(state){
     const compact=!video||(row.clips.length>0&&row.clips.every(c=>compactBlock(row.track,c)))
     row.top=top
     row.height=compact?soundHeight:videoHeight
-    row.sound=video?row.clips.filter(c=>!c.linkId&&sources.has(c.mediaId)):[]
+    row.sounds=video?row.clips.filter(c=>!c.linkId&&sources.has(c.mediaId)):[]
     if(row.track===main)addTop=top+(row.height-44)/2
-    const spacing=gap+(row.sound.length?soundHeight+gap:0)
+    const spacing=gap+(row.sounds.length?soundHeight+gap:0)
     top+=row.height+spacing
     // Conserver l'espace alloué à la timeline, indépendamment des blocs plus fins.
     viewport+=(video?70:56)+spacing
   }
   return {rows,addTop,viewport}
+}
+
+// Figer la ligne au début du geste, y compris pendant le défilement par inertie.
+export function scrubLane(rows,state){
+  if(!state.selectedId)return null
+  const clip=state.clips.find(c=>c.id===state.selectedId)
+  const soundOnly=state.soundSel===state.selectedId
+  const lane=selectedLane(rows,clip,soundOnly,clipEnd)
+  if(!lane.length)return null
+  return (time,current)=> {
+    const id=blockAt(lane,time,current)
+    return id===current?null:{id,soundOnly}
+  }
 }
 
 // Les lignes de son ne sont jamais des destinations, mais leur hauteur

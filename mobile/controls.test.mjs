@@ -5,6 +5,30 @@ import {editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjus
 import {mobileLook,cubeGrade,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
+import {scrubLane} from './controls.mjs'
+import {timeOnBlock} from '../src/playheadSelection.js'
+import {clipEnd} from '../src/state.js'
+
+test('Défilement natif : suivre uniquement la ligne choisie, même après un espace vide',()=>{
+  const tracks=['V2','V1','A1'].map(id=>({id,kind:id==='A1'?'audio':'video'}))
+  const media=[{id:'m',type:'video',hasAudio:true},{id:'p',type:'image'}]
+  const clips=tracks.flatMap(({id:track})=>[0,2,5].map((start,i)=>({
+    id:track+i,track,start,in:1,out:5,speed:2,mediaId:i===1?'p':'m',text:track==='V2'?'Titre':null
+  })))
+  const {rows}=trackLayout({tracks,media,clips})
+  assert.equal(scrubLane(rows,{clips,selectedId:null}),null)
+  for(const {id} of tracks){
+    const follow=scrubLane(rows,{clips,selectedId:id+0})
+    assert.deepEqual(follow(2,id+0),{id:id+1,soundOnly:false})
+    assert.equal(follow(4.5,id+1),null)
+    assert.deepEqual(follow(5,id+1),{id:id+2,soundOnly:false})
+    assert.deepEqual(follow(.8,id+2),{id:id+0,soundOnly:false})
+  }
+  const sound=scrubLane(rows,{clips,selectedId:'V10',soundSel:'V10'})
+  assert.equal(sound(3,'V10'),null)
+  assert.deepEqual(sound(5,'V10'),{id:'V12',soundOnly:true})
+  assert.equal(timeOnBlock(5,0,clipEnd(clips[0])),1.999)
+})
 
 test('Compteur stable à la minute et aux centièmes',()=>{
   assert.equal(clock(59.999),'01:00.00')
