@@ -80,7 +80,7 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
       if(!raw.length)angle-=180*Math.round(angle/180);
       else angle+=360*Math.round((lastAngle-angle)/360);
       lastAngle=angle;
-      scale=options.zoom===false?1:d/initial;
+      scale=d/initial;
       x=(X+x)/2;y=(Y+y)/2;
     }else if(rows[0].length>=4){
       // Projeter un axe local pour conserver le décalage d'un titre
@@ -109,5 +109,7 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
   const out=relative(limit-last<=.09?limit:last);
   const style={...preset.style,planeTilt:options.tilt??preset.tilt,size:options.size||preset.style.size};
   const sceneOrigin={x:measurements[0].x,y:measurements[0].y};
-  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneOrigin,sceneSource:c.id,sceneAspect:aspect,sceneDamping:options.smooth??defaultDamping}};
+  // Conserver la mesure brute pour permettre de réactiver le zoom sans réanalyse.
+  const sceneZoom=options.zoom===true;
+  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneOrigin,sceneZoom,sceneSource:c.id,sceneAspect:aspect,sceneDamping:options.smooth??defaultDamping}};
 }

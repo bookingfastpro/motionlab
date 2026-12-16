@@ -1,4 +1,4 @@
-import {sceneKeys,invalidateScene} from './sceneDamping.js';
+import {sceneKeys,invalidateScene,followsZoom} from './sceneDamping.js';
 import {lutSettings,lutCube,sampleLut} from './luts.js';
 // Effets visuels : images clés, animations, transitions, filtres couleur, fond vert, masques.
 import { FILTERS } from './filters.js';
@@ -112,6 +112,10 @@ export function smoothPositions(c){
 /** Change une propriété ; si le clip a des images clés, crée/modifie celle du curseur. */
 export function setKeyed(c, key, v, t) {
   if (!c.keys || !c.keys.length) { c[key] = v; return; }
+  if(c.sceneSource&&((key==='scale'&&!followsZoom(c))||(key==='rot'&&c.sceneLocked))){
+    placeInScene(c,key,v,t,c.sceneAspect||1);
+    return;
+  }
   let k = keyAt(c, t);
   if (!k) {
     k = { t: local(c, t), ...propsAt(c, t) };
@@ -136,10 +140,8 @@ export function placeInScene(c,key,value,time,aspect){
     if(key==='scale')k.scale*=value/Math.max(.001,base.scale);
     else if(key==='rot')k.rot+=delta;
     else{
-      const pivot=c.sceneLocked?c.keys[0]:base;
-      const fixed=c.sceneLocked&&!c.sceneOrigin;
-      const angle=fixed?0:(k.rot-pivot.rot)*Math.PI/180;
-      const d=fixed?delta:delta*k.scale/Math.max(.001,pivot.scale);
+      const angle=c.sceneLocked&&!c.sceneOrigin?0:(k.rot-base.rot)*Math.PI/180;
+      const d=!followsZoom(c)&&!c.sceneOrigin?delta:delta*k.scale/Math.max(.001,base.scale);
       if(key==='x'){k.x+=d*Math.cos(angle);k.y+=d*Math.sin(angle)*aspect;}
       else{k.x-=d*Math.sin(angle)/aspect;k.y+=d*Math.cos(angle);}
     }

@@ -1,4 +1,4 @@
-import {defaultDamping} from './sceneDamping.js';
+import {defaultDamping,followsZoom} from './sceneDamping.js';
 import {LUTS,lutControls,lutSettings} from './luts.js';
 import {drawDemo} from './demoArt.js';
 import {postProcess} from './effects.js';
@@ -271,8 +271,10 @@ function elementControls(item) {
   ];
 }
 const TEXT = [
-  sw('Verrouiller taille et angle',prop('sceneLocked',false),{
-    when:(_,c)=>!!c?.sceneSource,hint:'Le texte suit la position du repère sans vibrer avec les variations de zoom et de rotation.'}),
+  sw('Suivre le zoom',{get:followsZoom,set:(c,v)=>{c.sceneZoom=v;}},{
+    when:(_,c)=>!!c?.sceneSource,hint:'Désactive pour garder la même taille pendant tout le suivi.'}),
+  sw('Suivre la rotation',{get:c=>!c.sceneLocked,set:(c,v)=>{c.sceneZoom=followsZoom(c);c.sceneLocked=!v;}},{
+    when:(_,c)=>!!c?.sceneSource}),
   rng('Stabilité du suivi',{get:c=>c.sceneDamping??defaultDamping,set:(c,v)=>{c.sceneDamping=v;}},0,100,1,
     {unit:'%',reset:defaultDamping,when:(_,c)=>!!c?.sceneSource}),
   { type:'button', id:'retryScene', label:'Refaire le suivi du titre', when:(_,c)=>!!c?.sceneSource },

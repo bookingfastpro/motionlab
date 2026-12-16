@@ -22,7 +22,7 @@ export async function sceneDialog(existing=null){
   const modal=document.createElement('dialog');
   modal.className='subject-dialog scene-dialog';
   modal.innerHTML=`<h3>Texte avec suivi</h3>
-    <p>Encadre un détail fixe et contrasté, comme un angle de façade. Évite les reflets. Un repère fixe la taille et l’angle du titre. Deux repères sur le même plan suivent aussi la rotation et le zoom.</p>
+    <p>Encadre un détail fixe et contrasté. Deux repères sur le même plan suivent aussi la rotation. La taille reste fixe sauf si tu actives « Suivre le zoom » dans Texte.</p>
     <section>
       <article><div><canvas aria-label="Choisir les repères sur la vidéo"></canvas><i hidden></i><i hidden></i></div>
         <nav><button data-point="0" aria-pressed="true">① Position</button><button data-point="1" disabled>② Direction</button><button data-reset>Effacer</button></nav>
@@ -119,7 +119,7 @@ export async function sceneDialog(existing=null){
   function draw(e){
     if(!anchor||busy)return;
     paths=null;boxes[point]=subjectBox(anchor,xy(e),m.width/m.height);
-    status.textContent=boxes.length===2?'Deux repères · position, angle et zoom':'Un repère · position';
+    status.textContent=boxes.length===2?'Deux repères · position et angle':'Un repère · position';
     paint();
   }
   canvas.onpointerdown=e=>{if(!busy&&e.isPrimary){canvas.setPointerCapture(e.pointerId);anchor=xy(e);draw(e);}};
@@ -139,6 +139,7 @@ export async function sceneDialog(existing=null){
         existing.out=existing.in+Math.min(limit-position,a.clip.out)*existing.speed;
         existing.sceneSetup=sceneSetup;
         existing.sceneLocked=a.clip.sceneLocked;
+        existing.sceneZoom=existing.sceneZoom===true;
         existing.sceneOrigin=a.clip.sceneOrigin;
         existing.sceneDamping=a.clip.sceneDamping;
         existing.sceneAspect=a.clip.sceneAspect;

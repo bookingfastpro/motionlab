@@ -1,13 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sceneTitle,sceneStyles,sceneTiming} from '../src/sceneTitle.js'
-import {propsAt,placeInScene,visibleKeys} from '../src/effects.js'
+import {propsAt,placeInScene,visibleKeys,setKeyed} from '../src/effects.js'
 import {titleLayer} from '../src/movieComposition.js'
 import {subjectTracker} from '../src/subjectTracker.js'
 
 const media={width:1920,height:1080}
 const clip={id:'video',start:3,speed:2,in:1,out:7}
 const near=(x,v)=>assert.ok(Math.abs(x-v)<1e-6,`${x} ≠ ${v}`)
+test('Le zoom du repère ne déplace pas un titre décentré, même après réglage manuel',()=>{
+  const video={id:'v',start:0,in:0,out:1,speed:1}
+  const rows=Array.from({length:61},(_,i)=>[i/60,.5,.5,1+i/60,0])
+  const c={...video,...sceneTitle(video,media,16/9,rows,null,{y:-10}).clip}
+  setKeyed(c,'scale',.75,.4)
+  for(let i=0;i<=120;i++){
+    const p=propsAt(c,i/120)
+    near(p.scale,.75);near(p.y,-.1)
+  }
+  c.sceneZoom=true
+  near(propsAt(c,1).scale,1.5)
+  c.sceneZoom=false
+  near(propsAt(c,1).scale,.75)
+  near(propsAt(c,1).y,-.1)
+})
 test('Un titre décentré verrouillé suit le repère sans répercuter la rotation et le zoom parasites',()=>{
   const video={id:'v',start:0,in:0,out:1,speed:1}
   const rows=Array.from({length:61},(_,i)=>[i/60,.4+i/600,.6,1+.03*Math.sin(i),.04*Math.sin(i)])
@@ -47,13 +62,21 @@ test('Titre suivi sur rush recoupé, vitesse double, miroir, stabilisation et ca
   assert.deepEqual(video,original)
   assert.throws(()=>sceneTitle(video,media,1,[],null),/perdu/)
 })
-test('Deux repères pilotent angle, centre et échelle avec un seul calque exportable',()=>{
+test('Deux repères suivent la rotation sans zoom implicite, même si leur écart double',()=>{
   const a=[[3,.4,.5],[4,.4,.5],[5,.4,.5]]
   const b=[[3,.6,.5],[3.5,.6,.6],[5,.4,.9]]
   const result=sceneTitle(clip,{width:500,height:500},1,a,b,{preset:'road',text:'AVENUE'})
   const title={...result,...result.clip,start:4,in:0,speed:1}
   near(title.keys.at(-1).rot,90)
   near(title.keys.at(-1).scale,2)
+  near(propsAt(title,5).scale,1)
+  near(propsAt(title,5).rot,90)
+  title.sceneZoom=true
+  near(propsAt(title,5).scale,2)
+  title.sceneLocked=true
+  near(propsAt(title,5).scale,2)
+  near(propsAt(title,5).rot,0)
+  title.sceneLocked=false
   near(title.keys.at(-1).y,.2)
   near(title.keys.at(-1).x,-.1)
   near(propsAt(title,4.125).rot,title.keys[1].rot*.25)
@@ -85,7 +108,7 @@ test('Décor • 60 i/s, secousses, zoom, rotation et variation de lumière sans
     expected.push([x,y,s,r])
     tracker.push(i/60,frame)
   }
-  const title={...video,...sceneTitle(video,{width:w,height:h},w/h,tracker.path[0],null,{y:0}).clip}
+  const title={...video,...sceneTitle(video,{width:w,height:h},w/h,tracker.path[0],null,{y:0,zoom:true}).clip}
   assert.equal(title.keys.length,60)
   assert.ok(visibleKeys(title,60).length<10)
   expected.forEach(([x,y,s,r],i)=>{

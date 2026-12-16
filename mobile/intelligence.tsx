@@ -152,7 +152,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
         {createScene?<Run icon="type" label={selecting&&writing?'Fermer le suivi du texte':'Texte avec suivi'} action={()=>{mark(null);select(!selecting||!writing);write(true);secondTo(null);aim(false)}}/>:
           <Text style={{color:'#bbbacd'}}>Valide le cadrage avant d’ajouter un texte avec suivi.</Text>}
         {selecting&&<>
-          <Text style={{color:'#c0bfcd'}}> {writing?'Encadre un détail. Ajoute un second repère sur le même plan pour suivre aussi la rotation et le zoom. Le texte sera centré entre les deux.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
+          <Text style={{color:'#c0bfcd'}}> {writing?'Encadre un détail. Deux repères sur le même plan suivent aussi la rotation. La taille reste fixe sauf si tu actives « Suivre le zoom » dans Contenu.':'Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.'}</Text>
           {still?.startsWith('data:image/jpeg;base64,')?<View style={{width:'100%',maxWidth:280*ratio,aspectRatio:ratio,alignSelf:'center',overflow:'hidden',borderRadius:10}}
             onLayout={e=>{area.current=e.nativeEvent.layout}}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>drawBox(e,true)} onResponderMove={e=>drawBox(e)}

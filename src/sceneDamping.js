@@ -45,14 +45,17 @@ export function steadyKeys(keys,aspect,amount=defaultDamping){
 
 // Annuler aussi le bras de levier entre le détail suivi et le texte.
 // Les anciens titres sans origine conservent leur trajectoire centrale.
-function translations(keys,aspect,origin){
+// Avant la séparation des contrôles, sceneLocked pilotait les deux axes.
+export const followsZoom=c=>c.sceneZoom??!c.sceneLocked;
+function constrain(keys,aspect,origin,locked,zoom){
   const first=keys[0];
   const dx=origin?(first.x-origin.x)*aspect:0,dy=origin?first.y-origin.y:0;
   return keys.map(k=>{
     const r=(k.rot-first.rot)*Math.PI/180,s=k.scale/(first.scale||1);
-    const a=1-s*Math.cos(r),b=s*Math.sin(r);
+    const scale=zoom?s:1,angle=locked?0:r;
+    const a=scale*Math.cos(angle)-s*Math.cos(r),b=s*Math.sin(r)-scale*Math.sin(angle);
     return {...k,x:k.x+(a*dx+b*dy)/aspect,y:k.y+a*dy-b*dx,
-      scale:first.scale,rot:first.rot};
+      scale:zoom?k.scale:first.scale,rot:locked?first.rot:k.rot};
   });
 }
 
@@ -62,12 +65,12 @@ const curves=new WeakMap();
 export const invalidateScene=keys=>curves.delete(keys);
 export function sceneKeys(c){
   const amount=c.sceneDamping??defaultDamping,aspect=c.sceneAspect||1;
-  const locked=!!c.sceneLocked,origin=c.sceneOrigin;
-  if((!amount&&!locked)||!c.keys?.length)return c.keys;
+  const locked=!!c.sceneLocked,zoom=followsZoom(c),origin=c.sceneOrigin;
+  if((!amount&&!locked&&zoom)||!c.keys?.length)return c.keys;
   let cached=curves.get(c.keys);
-  if(!cached||cached.amount!==amount||cached.aspect!==aspect||cached.locked!==locked||cached.origin!==origin){
-    const path=locked?translations(c.keys,aspect,origin):c.keys;
-    cached={amount,aspect,locked,origin,keys:steadyKeys(path,aspect,amount)};
+  if(!cached||cached.amount!==amount||cached.aspect!==aspect||cached.locked!==locked||cached.zoom!==zoom||cached.origin!==origin){
+    const path=locked||!zoom?constrain(c.keys,aspect,origin,locked,zoom):c.keys;
+    cached={amount,aspect,locked,zoom,origin,keys:steadyKeys(path,aspect,amount)};
     curves.set(c.keys,cached);
   }
   return cached.keys;
