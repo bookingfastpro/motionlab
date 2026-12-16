@@ -12,6 +12,11 @@ import {picture} from './library'
 import {aspect} from './model.mjs'
 import {analyze} from './analysisJob'
 import {followFace,stabilizePath} from './smart.mjs'
+import {STAB_LEVELS} from '../src/stabilization.js'
+
+const modes=Object.entries(STAB_LEVELS).map(([id,[label]])=>[id,label,
+  ({legere:'move',normale:'sliders',forte:'spark',fixe:'mask'} as Record<string,string>)[id]])
+let recent:{key:string,rows:number[][]}|undefined
 
 function Run({icon,label,action,active=false}:any){
   return <Pressable onPress={action} accessibilityRole="button"
@@ -24,17 +29,37 @@ export function AIControls({clip,update,lock}:any){
   const photo=media.type==='image'
   const [message,set]=useState('')
   const [busy,working]=useState(false)
-  const [strength,amount]=useState(Math.round((clip.stab?.strength??.72)*100))
-  const samples=useRef<number[][]|null>(null)
+  const [strength,amount]=useState(Math.round((clip.stab?.strength??1)*100))
+  const [level,choose]=useState<string>(clip.stab?.level||'forte')
+  const sourceKey=JSON.stringify([media.file,clip.in,clip.out])
+  const samples=useRef<number[][]|null>(recent?.key===sourceKey?recent.rows:null)
+  const pending=useRef<ReturnType<typeof setTimeout>|null>(null)
+  function stopPending(){if(pending.current)clearTimeout(pending.current)}
   const ticket=useRef(0)
-  useEffect(()=>()=>{ticket.current++},[])
+  useEffect(()=>()=>{ticket.current++;stopPending()},[])
   function cancel(){
     ticket.current++;working(false);lock(false);set('')
   }
   function test(next:any){
     update([next],clip.start,!photo,clipEnd(next))
   }
+  function adjust(mode:string,value:number,delay=0){
+    stopPending()
+    choose(mode);amount(value)
+    const data=samples.current
+    if(!data){
+      if(clip.stab)set('Touche Restabiliser pour analyser ce plan avec ces réglages.')
+      return
+    }
+    const apply=()=>{
+      try{test({...clip,stab:stabilizePath(data,value/100,mode)})}
+      catch(e:any){set(e.message)}
+    }
+    if(delay)pending.current=setTimeout(apply,delay)
+    else apply()
+  }
   async function run(task:string){
+    stopPending()
     const id=++ticket.current
     const active=()=>ticket.current===id
     const title=task==='face'?'Recherche du visage principal':'Mesure des mouvements'
@@ -47,8 +72,10 @@ export function AIControls({clip,update,lock}:any){
         const next=followFace(clip,media,aspect(s.aspect),data)
         test(next);set(photo?'Recadrage prêt':'Suivi prêt · '+data.filter(a=>a.length===3).length+' détections')
       }else{
+        const stab=stabilizePath(data,strength/100,level)
+        recent={key:sourceKey,rows:data}
         samples.current=data
-        test({...clip,stab:stabilizePath(data,strength/100)})
+        test({...clip,stab})
         set('Stabilisation prête. Tu peux ajuster l’intensité.')
       }
     }catch(e:any){if(active())set(e.message||'Analyse indisponible sur cet appareil.')}
@@ -77,12 +104,18 @@ export function AIControls({clip,update,lock}:any){
         <Text style={{color:'#c0bfcd'}}>Interpolation Lanczos et renforcement des contours pour les photos recadrées. L’original est conservé.</Text>
       </View>}
       {!photo&&<View style={kit.card}>
-        <Run icon="move" label="Stabiliser la vidéo" action={()=>run('stabilize')}/>
-        <ScrubValue title="Stabilisation" icon="sliders" unit="%" min={10} max={100} value={strength} onChange={(v:number)=>{
-          amount(v)
-          if(samples.current)update([{...clip,stab:stabilizePath(samples.current,v/100)}],clip.start,true,clipEnd(clip))
-        }}/>
-        {!!clip.stab&&<Run icon="reset" label="Retirer la stabilisation" action={()=>test({...clip,stab:null})}/>}
+        <Text style={kit.label}>Stabilisation</Text>
+        <Strip options={modes} value={level} choose={(v:string)=>adjust(v,strength)}/>
+        <Text style={{color:'#c0bfcd'}}>{level==='fixe'?'Cadrage immobile avec un recadrage plus marqué.':
+          level==='forte'?'Pour la marche et les secousses prononcées.':
+          level==='normale'?'Pour les panoramiques et la prise de vue à main levée.':'Pour les petits tremblements.'}</Text>
+        <ScrubValue title="Intensité" icon="sliders" unit="%" min={10} max={100} value={strength}
+          onChange={(v:number)=>adjust(level,v,140)}/>
+        <Run icon="move" label={clip.stab?'Restabiliser':'Stabiliser la vidéo'} action={()=>run('stabilize')}/>
+        {!!clip.stab&&<>
+          <Text style={{color:gold}}>Zoom de stabilisation · {Math.round(100*clip.stab.zoom)} %</Text>
+          <Run icon="reset" label="Retirer la stabilisation" action={()=>{stopPending();set('');test({...clip,stab:null})}}/>
+        </>}
       </View>}
     </>}
   </>

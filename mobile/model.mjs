@@ -1,4 +1,5 @@
 import {modelPose} from '../src/modelpreview.js'
+import {stabAt} from '../src/stabilization.js'
 import {layerFrames} from '../src/frameTiming.js'
 import {mobileLook} from './look.mjs'
 import {animFx,BLENDS,MASKS} from '../src/effects.js'
@@ -159,16 +160,13 @@ export function buildPlan(s,platform,short=720,settings=null){
     }
     const samples=c.stab?.samples
     if(samples?.length||[c.animIn,c.animOut].some(x=>x?.type==='blur')){
-      let j=0
       item.adjustments=item.poses.map((_,i)=>{
         const t=timeAt(i)
         const blur=animFx(c,t).blur||0
         if(!samples?.length)return [blur]
         const at=c.in+(t-c.start)*c.speed
-        while(j+1<samples.length&&samples[j+1].t<=at)j++
-        const a=samples[j],b=samples[j+1]||a
-        const k=Math.max(0,Math.min(1,(at-a.t)/(b.t-a.t||1)))
-        return [blur,...['dx','dy','da'].map(key=>a[key]+(b[key]-a[key])*k),c.stab.zoom||1.08]
+        const {dx,dy,da}=stabAt(c.stab,at)
+        return [blur,dx,dy,da,c.stab.zoom||1.08]
       })
     }
     if(item.poses.some(p=>p.length!==15||!p.every(Number.isFinite)))throw Error('Position de calque invalide')

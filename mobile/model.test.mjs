@@ -9,6 +9,8 @@ import {modelPose} from '../src/modelpreview.js'
 import {insertModel,modelPlacement,modelDraft,acceptModel} from './lanes.mjs'
 import {trackLayout,modelLane,videoHeight} from './controls.mjs'
 import {checkpoint,createTrack} from '../src/state.js'
+import {stabilizePath} from './smart.mjs'
+import {stabilizeTrajectory,cropFor} from '../src/stabilization.js'
 
 const blank=JSON.stringify(state)
 const media=(id,type='video',duration=5)=>({id,type,duration,width:1280,height:720,fps:60,file:id+'.mp4'})
@@ -16,6 +18,30 @@ beforeEach(()=>{
   resetHistory()
   Object.assign(state,JSON.parse(blank),{media:[media('a'),media('b'),media('song','audio',60)]})
   appendClips(['a','b','song'])
+})
+test('iOS • le suivi natif garde les corrections du bureau, y compris les rotations et les coupes',()=>{
+  const rows=Array.from({length:300},(_,i)=>[i/60,6*Math.sin(i),4*Math.cos(i),.03*Math.sin(i/2),+(i>=150),216,384])
+  const path=rows.map(([t,x,y,a,scene])=>({t,x,y,a,scene}))
+  const clip=state.clips[0]
+  for(const mode of ['legere','normale','forte','fixe']){
+    const stab=stabilizePath(rows,1,mode)
+    assert.deepEqual(stab.samples,stabilizeTrajectory(path,216,384,mode).samples)
+    assert.ok(stab.samples[150].cut)
+    const weak=stabilizePath(rows,.5,mode)
+    assert.ok(weak.zoom<stab.zoom)
+    assert.ok(weak.samples.every(({dx,dy,da},i)=>da===stab.samples[i].da/2&&cropFor(dx,dy,da,216/384)<=weak.zoom))
+    clip.stab=stab
+    const preview=buildPlan(state,'ios',720).visual[0].adjustments
+    const output=buildPlan(state,'ios',1080,{fps:120}).visual[0].adjustments
+    assert.equal(preview.length,300)
+    assert.equal(output.length,600)
+    for(let i=0;i<300;i++){
+      const {dx,dy,da}=stab.samples[i]
+      assert.deepEqual(preview[i],[0,dx,dy,da,stab.zoom])
+      assert.deepEqual(output[2*i],preview[i])
+      assert.deepEqual(output[2*i+1],preview[i])
+    }
+  }
 })
 test('Les deux moteurs gardent les originaux, la piste longue et le cadrage',()=>{
   for(const platform of ['ios','android']){

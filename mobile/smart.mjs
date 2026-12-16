@@ -1,5 +1,6 @@
 import {clipEnd} from '../src/state.js'
 import {propsAt} from '../src/effects.js'
+import {stabilizeTrajectory,cropFor} from '../src/stabilization.js'
 
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x))
 // Garder le cadrage précédent pendant les détections manquées. Les autres
@@ -28,8 +29,28 @@ export function followFace(clip,media,aspect,observations){
   return {...clip,fit:'cover',scale:keys[0].scale,x:keys[0].x,y:keys[0].y,keys:keys.length===1?null:keys}
 }
 
-export function stabilizePath(rows,strength){
+// Un seul extrait en cache. Le déplacement du curseur ne relance ni le
+// décodage ni la régression sur toute la trajectoire.
+let cached
+export function stabilizePath(rows,strength,level='forte'){
   if(rows.length<2)throw Error('Extrait trop court pour la stabilisation.')
+  if(rows[0].length===7){
+    const [,,,,,w,h]=rows[0]
+    if(cached?.rows!==rows||cached.level!==level){
+      const path=rows.map(([t,x,y,a,scene])=>({t,x,y,a,scene}))
+      cached={rows,level,base:stabilizeTrajectory(path,w,h,level)}
+    }
+    const base=cached.base
+    if(strength===1)return {...base,exact:true,strength}
+    let zoom=1
+    const samples=base.samples.map(p=>{
+      const dx=p.dx*strength,dy=p.dy*strength,da=p.da*strength
+      zoom=Math.max(zoom,cropFor(dx,dy,da,w/h))
+      return {...p,dx,dy,da}
+    })
+    return {level,samples,zoom:zoom<1.0001?1:zoom*1.002,strength,exact:true}
+  }
+  // Ancien moteur à translations normalisées.
   const radius=Math.round(4+strength*14)
   let x=0,y=0,scene=0
   const path=rows.map(([t,dx,dy])=>{

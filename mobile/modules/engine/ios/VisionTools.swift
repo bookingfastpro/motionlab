@@ -6,7 +6,7 @@ import Vision
 import UIKit
 import ImageIO
 
-private func toolError(_ text: String) -> NSError {
+func toolError(_ text: String) -> NSError {
     NSError(domain:"MotionLab.Vision",code:1,userInfo:[NSLocalizedDescriptionKey:text])
 }
 
@@ -37,16 +37,16 @@ private func check(_ token: Progress) throws {
 
 func analyzeFrames(_ uri:String, _ task:String, _ from:Double, _ to:Double, _ photo:Bool, _ token:Progress) throws -> [[Double]] {
     guard let file=URL(string:uri), file.isFileURL, from.isFinite, to.isFinite, to>from else { throw toolError("Durée invalide.") }
-    let faces = task == "face"
-    let step = faces ? 0.4 : 1.0/20
+    if task == "stabilize" { return try cameraPath(file,from,to,token) }
+    guard task == "face" else { throw toolError("Analyse inconnue.") }
+    let step = 0.4
     let count = photo ? 1 : max(1,Int(ceil((to-from)/step)))
     let generator = AVAssetImageGenerator(asset:AVURLAsset(url:file))
-    let side:CGFloat = faces ? 640 : 320
+    let side:CGFloat = 640
     generator.maximumSize=CGSize(width:side,height:side)
     generator.appliesPreferredTrackTransform=true
     generator.requestedTimeToleranceBefore=CMTime(seconds:step*0.49,preferredTimescale:60000)
     generator.requestedTimeToleranceAfter=CMTime(seconds:step*0.49,preferredTimescale:60000)
-    var previous:CGImage?
     var result=[[Double]]()
     for i in 0..<count {
         try check(token)
@@ -63,26 +63,13 @@ func analyzeFrames(_ uri:String, _ task:String, _ from:Double, _ to:Double, _ ph
             } else {
                 image=try generator.copyCGImage(at:CMTime(seconds:time,preferredTimescale:60000),actualTime:nil)
             }
-            if faces {
+            do {
                 let detect=VNDetectFaceRectanglesRequest()
                 try VNImageRequestHandler(cgImage:image,options:[:]).perform([detect])
                 let boxes=(detect.results ?? []).map { $0.boundingBox }
                 if let b=boxes.max(by:{ a,b in a.width * a.height < b.width * b.height }) {
                     result.append([time,Double(b.midX),1-Double(b.midY)])
                 } else { result.append([time]) }
-            } else {
-                var x=0.0, y=0.0
-                if let previous {
-                    // Translation de la précédente vers la nouvelle image, en unités normalisées.
-                    let registration=VNTranslationalImageRegistrationRequest(targetedCGImage:previous,options:[:])
-                    try VNImageRequestHandler(cgImage:image,options:[:]).perform([registration])
-                    if let m=registration.results?.first?.alignmentTransform {
-                        x=Double(m.tx)/Double(image.width)
-                        y = -Double(m.ty)/Double(image.height)
-                    }
-                }
-                previous=image
-                result.append([time,x,y])
             }
             token.completedUnitCount=Int64((i+1)*1000/count)
         }
