@@ -30,7 +30,7 @@ import {Timeline,Button,gold,clock} from './timeline'
 import {s,projects,load,save,readArchive,archive,activate,Project,importAsset,root,engine} from './projects'
 import {formats,aspect,buildPlan,parseCaptions} from './model.mjs'
 import * as edit from '../src/state.js'
-import {toggleKey,keyNav,propsAt} from '../src/effects.js'
+import {toggleKey,keyNav,propsAt,canSmoothPositions,smoothPositions} from '../src/effects.js'
 import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture} from './library'
@@ -560,6 +560,7 @@ function Studio(){
         </Animated.View>
         {c&&keyClip===c.id&&!panel&&!playing&&!s.soundSel&&!c.linkId&&
           <KeyGuide clip={c} time={time} seek={transport} close={()=>showKeys(null)}
+            smooth={()=>commit(()=>{c.keys=smoothPositions(c)},true)}
             toggle={()=>commit(()=>toggleKey(c,s.time),true)}/>}
       </View>
       <Animated.View style={{transform:[{translateY:anim.travel}]}}>
@@ -717,7 +718,7 @@ const css=StyleSheet.create({
   sheet:{position:'absolute',bottom:0,left:-9,right:-9,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
 })
 
-function KeyGuide({clip,time,seek,close,toggle}:any){
+function KeyGuide({clip,time,seek,close,toggle,smooth}:any){
   const {times,on,previous,next}=keyNav(clip,time)
   const active=edit.isActive(clip,time)
   const count=times.length
@@ -735,5 +736,8 @@ function KeyGuide({clip,time,seek,close,toggle}:any){
       <Tap id="play" access="Revoir le mouvement" disabled={count<2} run={()=>seek(times[0],true,times[count-1])}/>
       <Tap id="close" access="Fermer les images clés" run={close}/>
     </View>
+    {canSmoothPositions(clip)&&<Pressable accessibilityRole="button" onPress={smooth} style={{padding:8,flexDirection:'row',gap:6}}>
+      <Icon id="sliders" size={16} color={gold}/><Text style={{color:gold}}>Lisser les positions rapprochées</Text>
+    </Pressable>}
   </View>
 }

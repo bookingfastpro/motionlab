@@ -68,7 +68,8 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
     const dist=b?Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY):0
     if(!gesture.current||!!gesture.current.dist!==!!dist){
       if(!gesture.current)pause()
-      gesture.current={x,y,dist,base:current.current||propsAt(clip,s.time)}
+      const time=gesture.current?.time??s.time
+      gesture.current={x,y,dist,time,base:current.current||propsAt(clip,time)}
       return
     }
     const start=gesture.current
@@ -78,9 +79,9 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
     set(current.current)
   }
   function finish(ok:boolean){
-    const pose=current.current
+    const pose=current.current,time=gesture.current?.time??s.time
     current.current=null
-    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])placeInScene(clip,key,pose[key],s.time,width/height)},true)
+    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])placeInScene(clip,key,pose[key],time,width/height)},true)
     gesture.current=null
     set(null)
   }

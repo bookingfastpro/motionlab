@@ -330,8 +330,9 @@ function startPinch() {
   if (!c || c.linkId || p.d < 10) return;
   if (!cvDrag?.moved) checkpoint(); // (un déplacement en cours a déjà son point d'annulation)
   cvDrag = null;
-  cvPinch = { c, d0: p.d, mx0: p.mx, my0: p.my, s0: valueAt(c, 'scale', state.time), x0: valueAt(c, 'x', state.time), y0: valueAt(c, 'y', state.time) };
   if (state.playing) player.pause();
+  const t=state.time;
+  cvPinch = { c, t, d0: p.d, mx0: p.mx, my0: p.my, s0: valueAt(c, 'scale', t), x0: valueAt(c, 'x', t), y0: valueAt(c, 'y', t) };
 }
 
 cv.addEventListener('pointerdown', (e) => {
@@ -345,7 +346,9 @@ cv.addEventListener('pointerdown', (e) => {
   if (state.selectedId !== id || state.soundSel) { state.selectedId = id; state.soundSel = null; emit('selection'); }
   const c = selectedClip();
   if (c?.linkId) { cvDrag = null; return; }
-  cvDrag = { id: e.pointerId, c, x0: e.clientX, y0: e.clientY, cx: valueAt(c, 'x', state.time), cy: valueAt(c, 'y', state.time), moved: false };
+  if(c.keys?.length && state.playing)player.pause();
+  const t=state.time;
+  cvDrag = { id: e.pointerId, c, t, x0: e.clientX, y0: e.clientY, cx: valueAt(c, 'x', t), cy: valueAt(c, 'y', t), moved: false };
 });
 cv.addEventListener('pointermove', (e) => {
   if (!touchPts.has(e.pointerId)) return;
@@ -354,17 +357,17 @@ cv.addEventListener('pointermove', (e) => {
   if (cvPinch && touchPts.size >= 2) {
     const p = twoPts(), c = cvPinch.c;
     const s = Math.max(0.05, Math.min(8, cvPinch.s0 * (p.d / cvPinch.d0)));
-    placePreview(c, 'scale', Math.abs(s - 1) < 0.02 ? 1 : s, state.time); // aimant à la taille d'origine
-    placePreview(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), state.time);
-    placePreview(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), state.time);
+    placePreview(c, 'scale', Math.abs(s - 1) < 0.02 ? 1 : s, cvPinch.t); // aimant à la taille d'origine
+    placePreview(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), cvPinch.t);
+    placePreview(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), cvPinch.t);
     player.draw();
     return;
   }
   const d = cvDrag;
   if (!d || e.pointerId !== d.id) return;
   if (!d.moved) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 3) return; checkpoint(); d.moved = true; }
-  placePreview(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), state.time);
-  placePreview(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), state.time);
+  placePreview(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), d.t);
+  placePreview(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), d.t);
   player.draw();
 });
 const cvRelease = (e) => {

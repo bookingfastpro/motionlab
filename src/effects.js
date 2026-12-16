@@ -21,6 +21,17 @@ export const KEYED = ['x', 'y', 'scale', 'rot', 'opacity'];
 const DEF = { x: 0, y: 0, scale: 1, rot: 0, opacity: 1 };
 const KEY_EPS = 1 / 60;
 
+// Tangente monotone commune aux deux segments. La vitesse s'annule à un
+// changement de direction, sans dépasser les positions choisies.
+function tangent(a,b,c,key) {
+  if (!a || !c) return 0;
+  const left=b.t-a.t, right=c.t-b.t;
+  if (!(left>0 && right>0)) return 0;
+  const u=(b[key]-a[key])/left, v=(c[key]-b[key])/right;
+  if (!(u*v>0)) return 0;
+  return 3*(left+right)/((2*right+left)/u+(right+2*left)/v);
+}
+
 /** Valeur d'une propriété animable à l'instant t (timeline). */
 export function valueAt(c, key, t) {
   const keys = c.sceneSource?sceneKeys(c):c.keys;
@@ -36,10 +47,67 @@ export function valueAt(c, key, t) {
     else hi=mid;
   }
   const a=keys[i],b=keys[hi],p=(lt-a.t)/(b.t-a.t);
+  if (keys.length>2 && (key==='x'||key==='y') && !c.sceneSource && !c.tracking && !c.frame && !c.linkId) {
+    const m=tangent(keys[i-1],a,b,key),n=tangent(a,b,keys[hi+1],key);
+    return a[key]+(b[key]-a[key])*p*p*(3-2*p)+(b.t-a.t)*p*(1-p)*((1-p)*m-p*n);
+  }
   return a[key]+(b[key]-a[key])*(c.sceneSource?p:ease.inOut(p));
 }
 export const propsAt = (c, t) => Object.fromEntries(KEYED.map((k) => [k, valueAt(c, k, t)]));
-export const keyAt = (c, t) => c.keys?.find((k) => Math.abs(k.t - local(c, t)) < KEY_EPS) || null;
+export function keyAt(c,t) {
+  const at=local(c,t);
+  let nearest=null,distance=KEY_EPS;
+  for(const k of c.keys||[]){
+    const d=Math.abs(k.t-at);
+    if(d<distance){ nearest=k;distance=d; }
+    if(k.t>=at)break;
+  }
+  return nearest;
+}
+
+// Correction explicite des anciens gestes enregistrés pendant la lecture.
+// Les extrémités, les pauses entre gestes et les autres propriétés restent intactes.
+function closeKeys(c,a,k,b){
+  return a&&b&&a.t>=c.in&&b.t<=c.out&&k.t>a.t&&b.t>k.t&&
+    Math.max(k.t-a.t,b.t-k.t)<=.1*c.speed+1e-8;
+}
+export function canSmoothPositions(c){
+  return !c.sceneSource&&!c.tracking&&!c.frame&&!c.linkId&&
+    !!c.keys?.some((k,i,ks)=>closeKeys(c,ks[i-1],k,ks[i+1]));
+}
+export function smoothPositions(c){
+  if(!canSmoothPositions(c))return c.keys;
+  const keys=c.keys;
+  let path=keys.map(k=>({...k}));
+  // Une alternance rapide de petites corrections peut laisser un rebond
+  // aux extrémités d'un filtre centré. Rejoindre les deux bornes dans ce
+  // seul cas, axe par axe, en conservant les grands allers-retours.
+  for(const axis of ['x','y']){
+    let start=0;
+    for(let i=1;i<keys.length;i++){
+      const a=keys[i-1],k=keys[i],b=keys[i+1];
+      if(closeKeys(c,a,k,b)&&(k[axis]-a[axis])*(b[axis]-k[axis])<0)continue;
+      if(i-start>=5){
+        const first=keys[start];
+        const line=t=>first[axis]+(k[axis]-first[axis])*(t-first.t)/(k.t-first.t);
+        let small=true;
+        for(let j=start+1;j<i;j++)if(Math.abs(keys[j][axis]-line(keys[j].t))>.015){small=false;break;}
+        if(small)for(let j=start+1;j<i;j++)path[j][axis]=line(keys[j].t);
+      }
+      start=i;
+    }
+  }
+  for(let pass=0;pass<2;pass++){
+    path=path.map((k,i)=>{
+      const a=path[i-1],b=path[i+1];
+      if(!closeKeys(c,a,k,b))return k;
+      const p=(k.t-a.t)/(b.t-a.t);
+      const mid=key=>(k[key]+a[key]*(1-p)+b[key]*p)/2;
+      return {...k,x:mid('x'),y:mid('y')};
+    });
+  }
+  return path;
+}
 
 /** Change une propriété ; si le clip a des images clés, crée/modifie celle du curseur. */
 export function setKeyed(c, key, v, t) {

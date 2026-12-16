@@ -19,7 +19,7 @@ import {
 import { detectBeats } from './audio.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
-  propsAt, valueAt, setKeyed, toggleKey, keyAt, keyNav, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
+  propsAt, valueAt, setKeyed, toggleKey, keyAt, keyNav, canSmoothPositions, smoothPositions, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
 import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
@@ -86,6 +86,7 @@ const shortOpts = (dict) => Object.entries(dict).map(([k, full]) => [k, SHORT[k]
 const BASE = [
   card('Position et taille', { aside: 'keyframes' }),
   { type: 'xy' },
+  { type:'button', id:'smoothKeys', label:'Lisser les positions rapprochées', when:(_,c)=>canSmoothPositions(c) },
   rng('Taille', kprop('scale'), 0.1, 4, 0.01, { k: 100, unit: '%', reset: 1 }),
   rng('Rotation', kprop('rot'), -180, 180, 1, { unit: '°', reset: 0 }),
   rng('Opacité', kprop('opacity'), 0, 1, 0.01, { k: 100, unit: '%', reset: 1 }),
@@ -637,7 +638,15 @@ export function renderProps() {
   // --- liaisons ---
   const live = (textChanged) => { if (textChanged) timeline.render(); player.refresh(); };
   let started = false;
-  const begin = () => { if (!started) { checkpoint(); started = true; } };
+  const begin = (keyed=false) => {
+    if(started)return;
+    if(keyed && c.keys?.length && state.playing){
+      // Garder le contrôle sous le pointeur pendant la pause.
+      pausingForKey=true;
+      try{player.pause();}finally{pausingForKey=false;}
+    }
+    checkpoint();started=true;
+  };
   const end = () => { started = false; emit('props'); };
 
   body.querySelectorAll('.ctl[data-i]').forEach((el) => {
@@ -650,7 +659,7 @@ export function renderProps() {
         r.value = v; n.value = disp(ctl, v); rangeFill(r, ctl);
         if (rb) rb.hidden = near(v, ctl.reset);
       };
-      r.oninput = () => { begin(); ctl.set(c, +r.value); sync(+r.value); live(false); };
+      r.oninput = () => { begin(ctl.keyed); ctl.set(c, +r.value); sync(+r.value); live(false); };
       r.onchange = end;
       r.ondblclick = () => { if (ctl.reset != null) { begin(); ctl.set(c, ctl.reset); sync(ctl.reset); end(); } };
       n.onchange = () => {
@@ -713,7 +722,7 @@ export function renderProps() {
     };
     pad.onpointerdown = (e) => {
       pad.setPointerCapture(e.pointerId);
-      begin();
+      begin(true);
       const move = (ev) => {
         const r = pad.getBoundingClientRect();
         let x = ((ev.clientX - r.left) / r.width - 0.5) * 2, y = ((ev.clientY - r.top) / r.height - 0.5) * 2;
@@ -722,7 +731,7 @@ export function renderProps() {
       };
       move(e);
       pad.onpointermove = move;
-      pad.onpointerup = () => { pad.onpointermove = null; pad.onpointerup = null; end(); };
+      pad.onpointercancel = pad.onpointerup = () => { pad.onpointermove = pad.onpointerup = pad.onpointercancel = null; end(); };
     };
     pad.ondblclick = () => { begin(); setXY(0, 0, true); };
     $('xyCenter').onclick = () => { begin(); setXY(0, 0, true); };
@@ -827,6 +836,13 @@ export function renderProps() {
   }
 
   // images clés
+  if($('smoothKeys')) $('smoothKeys').onclick=()=>{
+    player.pause();
+    checkpoint();
+    c.keys=smoothPositions(c);
+    emit();
+    toast('Positions lissées · Annuler pour rétablir');
+  };
   if ($('keyBtn')) $('keyBtn').onclick = () => {
     player.pause();
     if(state.time<c.start||state.time>=clipEnd(c))player.seek(c.start);
@@ -1047,7 +1063,9 @@ export function renderProps() {
 }
 
 /** Les réglages animés changent avec le temps : on rafraîchit le panneau quand le curseur bouge. */
+let pausingForKey=false;
 export function refreshIfKeyed() {
+  if(pausingForKey)return;
   const c = selectedClip();
   if (!c?.linkId && c?.keys?.length && propsTabOf(c) === 'base') renderProps();
 }
