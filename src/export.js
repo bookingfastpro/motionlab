@@ -226,7 +226,7 @@ function endUi() {
     player.pause();
     player.endPrecise();
     player.setExporting(false);
-    player.setResolution(720);
+    player.setResolution(player.PREVIEW_SHORT);
     player.seek(previousTime);
   }
 }
@@ -271,7 +271,7 @@ async function startExport() {
           } finally {
             player.endPrecise();
             player.setExporting(false);
-            player.setResolution(720);
+            player.setResolution(player.PREVIEW_SHORT);
             player.seek(previousTime);
             usingCanvas=false;
           }

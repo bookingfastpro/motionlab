@@ -64,7 +64,7 @@ export function canvasSize(aspect, shortSide) {
 export function init(c) {
   canvas = c;
   ctx2d = canvas.getContext('2d');
-  setResolution(720);
+  setResolution(PREVIEW_SHORT);
   ensureLayer();
   if (!isIOS) return;
   let suspended = false;
@@ -237,7 +237,8 @@ function placeDirectFramed(c, e, v, f, alpha, w, h) {
 // si l'appareil n'arrive pas à suivre (mesuré pendant la lecture). L'export n'est jamais concerné.
 const PLAY_LEVELS = [720, 540, 432, 360];
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-let baseShort = 720;
+export const PREVIEW_SHORT = isIOS || COARSE ? 720 : 1080;
+let baseShort = PREVIEW_SHORT;
 const PLAY_START = isIOS || COARSE ? 540 : 720;
 let playShort = PLAY_START; // retenu pour toute la session
 let frameEma = 0, lastFrame = 0, slowFrames = 0, smoothFrames = 0;
@@ -807,6 +808,14 @@ function paintSource(ctx, e, x, y, w, h) {
 }
 
 /** Dessine l'image d'un média (sans transformation d'animation : elle est déjà appliquée au contexte). */
+export function effectScale(dw, dh, w, h, W, H, playback) {
+  // Seule la lecture interactive utilise le budget réduit. Pour les gros zooms,
+  // ne pas calculer davantage de pixels que la source ou une image UHD.
+  return playback ? Math.min(1, 960 / Math.max(dw, dh))
+    : Math.min(1, w / dw, h / dh, 8192 / Math.max(dw,dh),
+        Math.sqrt(Math.max(W*H, 3840*2160) / (dw*dh)));
+}
+
 function drawMediaFx(c, e, v, blurExtra) {
   const size = mediaSize(e);
   if (!size) return null;
@@ -842,7 +851,7 @@ function drawMediaFx(c, e, v, blurExtra) {
     ctx2d.translate(-(x + dw / 2), -(y + dh / 2));
   }
   if (needsPixels(c) || c.removeBg) {
-    const k = Math.min(1, 960 / Math.max(dw, dh));
+    const k = effectScale(dw, dh, w, h, W, H, lightPreview());
     const ow = Math.max(1, Math.round(dw * k)), oh = Math.max(1, Math.round(dh * k));
     if (!off) { off = document.createElement('canvas'); offCtx = off.getContext('2d', { willReadFrequently: true }); }
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }

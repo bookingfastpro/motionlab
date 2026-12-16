@@ -823,7 +823,7 @@ onChange((what, detail) => {
   if (libKey !== lastLibKey) renderLibrary();
   if (what !== 'transport') {
     if (what === 'remove' && state.playing) player.seek(state.time);
-    else if (!(what === 'selection' && state.playing && hasNativeImport)) player.refreshPreview(720);
+    else if (!(what === 'selection' && state.playing && hasNativeImport)) player.refreshPreview(player.PREVIEW_SHORT);
     timeline.render();
     if (what === 'remove' && state.time === 0) timeline.updatePlayhead(true);
     renderProps();

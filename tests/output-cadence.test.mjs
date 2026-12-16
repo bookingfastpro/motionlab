@@ -6,6 +6,15 @@ import { modelTiming } from '../src/cut.js';
 import { processPixels } from '../src/effects.js';
 
 const rates = [24, 25, 30, 50, 60, 120];
+test('Les LUT gardent les détails HD et 4K à la pause et à l’export', async()=>{
+  globalThis.localStorage={getItem:()=>null};
+  const {effectScale}=await import('../src/player.js');
+  for(const [w,h] of [[1920,1080],[1080,1920],[3840,2160],[2160,3840]]){
+    assert.equal(effectScale(w,h,w,h,w,h,false),1);
+    assert.equal(effectScale(w,h,w,h,w,h,true)*Math.max(w,h),960);
+    assert.equal(effectScale(w*8,h*8,w,h,w,h,false),1/8);
+  }
+});
 test('Horodatages WebCodecs sans trou, sans chevauchement ni image en trop', () => {
   for (const fps of rates) {
     let end = 0;
