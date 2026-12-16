@@ -107,7 +107,7 @@ export function AIControls({createScene,clip,time,update,lock}:any){
         }
         const title=sceneTitle(clip,media,aspect(s.aspect),paths[0],paths[1],{overlap:timing.overlap,preset:preset.id,text:words,x:horizontal,y:offset,angle,smooth})
         if(start+title.clip.out<clipEnd(clip)-.001)Alert.alert('Repère perdu','Le texte s’arrête après '+title.clip.out.toFixed(2)+' s, au dernier repère fiable.')
-        createScene(title,start)
+        createScene({...title,clip:{...title.clip,sceneLocked:paths.length===1}},start)
         return
       }
       const data=await analyze<number[][]>(key=>task==='subject'?

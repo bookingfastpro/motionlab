@@ -108,5 +108,6 @@ export function sceneTitle(c,m,aspect,rows,other,options={}){
   const limit=options.end??c.out;
   const out=relative(limit-last<=.09?limit:last);
   const style={...preset.style,planeTilt:options.tilt??preset.tilt,size:options.size||preset.style.size};
-  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneSource:c.id,sceneAspect:aspect,sceneDamping:options.smooth??defaultDamping}};
+  const sceneOrigin={x:measurements[0].x,y:measurements[0].y};
+  return {text:options.text?.trim()||preset.text,style,clip:{out,keys,sceneOrigin,sceneSource:c.id,sceneAspect:aspect,sceneDamping:options.smooth??defaultDamping}};
 }

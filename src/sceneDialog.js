@@ -22,7 +22,7 @@ export async function sceneDialog(existing=null){
   const modal=document.createElement('dialog');
   modal.className='subject-dialog scene-dialog';
   modal.innerHTML=`<h3>Texte avec suivi</h3>
-    <p>Encadre un détail contrasté. Avec deux repères, vise deux points du même plan, de gauche à droite. Le titre suit leur milieu, leur angle et leur écart.</p>
+    <p>Encadre un détail fixe et contrasté, comme un angle de façade. Évite les reflets. Un repère fixe la taille et l’angle du titre. Deux repères sur le même plan suivent aussi la rotation et le zoom.</p>
     <section>
       <article><div><canvas aria-label="Choisir les repères sur la vidéo"></canvas><i hidden></i><i hidden></i></div>
         <nav><button data-point="0" aria-pressed="true">① Position</button><button data-point="1" disabled>② Direction</button><button data-reset>Effacer</button></nav>
@@ -131,12 +131,15 @@ export async function sceneDialog(existing=null){
       if(!state.clips.includes(c)||mediaOf(c)!==m){modal.close();return;}
       const a=result();
       const sceneSetup={...config(),boxes};
+      a.clip.sceneLocked=boxes.length===1;
       if(existing){
         if(!state.clips.includes(existing)){modal.close();return;}
         checkpoint();
         existing.keys=a.clip.keys.map(k=>({...k,t:existing.in+k.t*existing.speed}));
         existing.out=existing.in+Math.min(limit-position,a.clip.out)*existing.speed;
         existing.sceneSetup=sceneSetup;
+        existing.sceneLocked=a.clip.sceneLocked;
+        existing.sceneOrigin=a.clip.sceneOrigin;
         existing.sceneDamping=a.clip.sceneDamping;
         existing.sceneAspect=a.clip.sceneAspect;
         state.time=position;emit();

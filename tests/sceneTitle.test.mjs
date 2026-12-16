@@ -8,6 +8,33 @@ import {subjectTracker} from '../src/subjectTracker.js'
 const media={width:1920,height:1080}
 const clip={id:'video',start:3,speed:2,in:1,out:7}
 const near=(x,v)=>assert.ok(Math.abs(x-v)<1e-6,`${x} ≠ ${v}`)
+test('Un titre décentré verrouillé suit le repère sans répercuter la rotation et le zoom parasites',()=>{
+  const video={id:'v',start:0,in:0,out:1,speed:1}
+  const rows=Array.from({length:61},(_,i)=>[i/60,.4+i/600,.6,1+.03*Math.sin(i),.04*Math.sin(i)])
+  const c={...video,...sceneTitle(video,media,16/9,rows,null,{angle:20,y:-10,x:6}).clip,sceneLocked:true}
+  const before=structuredClone(c.keys)
+  const first=propsAt(c,0)
+  for(let i=0;i<61;i++){
+    const p=propsAt(c,i/60)
+    near(p.x,first.x+i/600);near(p.y,first.y);near(p.rot,20);near(p.scale,1)
+  }
+  assert.deepEqual(c.keys,before)
+  c.sceneLocked=false
+  assert.notEqual(propsAt(c,.4).rot,20)
+  c.sceneLocked=true
+  placeInScene(c,'x',.3,.5,16/9)
+  near(propsAt(c,1).x,.35)
+  near(propsAt(c,1).y,first.y)
+})
+test('Anciennes clés sans cadre enregistré, verrouillage réversible même sans lissage',()=>{
+  const keys=[0,1,2].map(t=>({t,x:t*.1,y:t*.2,rot:t*10,scale:1+t,opacity:1}))
+  const c={keys,sceneSource:'v',sceneLocked:true,sceneDamping:0,start:0,in:0,out:2,speed:1}
+  near(propsAt(c,1).rot,0);near(propsAt(c,1).scale,1)
+  placeInScene(c,'x',.25,1,1)
+  near(propsAt(c,2).x,.35);near(propsAt(c,2).y,.4)
+  c.sceneLocked=false
+  near(propsAt(c,1).rot,10);near(propsAt(c,1).scale,2)
+})
 test('Titre suivi sur rush recoupé, vitesse double, miroir, stabilisation et cadrage',()=>{
   const rows=[[3,.25,.5],[4,.3,.5],[5,.35,.5]]
   const video={...clip,flip:true,fit:'cover',rot:90,x:.1,stab:{samples:[{t:0,dx:.1,dy:0,da:0}],zoom:1.2}}

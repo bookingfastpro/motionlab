@@ -96,6 +96,8 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
       onChange({...clip,style:{...value}});go('Style');sub(false);replay()
     }}/>:<ScrollView key={tab} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:14,paddingBottom:15}}>
       {tab==='Contenu'&&<>
+        {clip.sceneSource&&<Toggle icon="move" label="Verrouiller taille et angle" value={!!clip.sceneLocked}
+          change={(v:boolean)=>onChange({...clip,sceneLocked:v})}/>}
         {clip.sceneSource&&<ScrubValue title="Stabilité du suivi" icon="sliders" min={0} max={100} unit="%"
           value={clip.sceneDamping??defaultDamping} onChange={(v:number)=>onChange({...clip,sceneDamping:v})}/>}
         {clip.sceneSource&&<Pressable style={[kit.row,kit.input]} accessibilityRole="button"

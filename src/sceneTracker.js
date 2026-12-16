@@ -17,7 +17,9 @@ function reference(image,box){
   const [l,t,w,h]=box;
   const bw=w*image.w,bh=h*image.h;
   const cx=(l+w/2)*image.w-.5,cy=(t+h/2)*image.h-.5;
-  const n=Math.max(9,Math.min(27,Math.ceil(Math.min(bw,bh))));
+  // Densifier le dernier niveau pour que les reflets et les détails fins
+  // ne dominent pas le résultat en passant entre les points de la grille.
+  const n=Math.max(9,Math.min(45,Math.ceil(Math.min(bw,bh))));
   const samples=[];
   let sum=0,sq=0;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
@@ -97,7 +99,10 @@ function fit(ref,img,pose,level){
     M[5]=M[1];M[10]=M[2];M[11]=M[7];M[15]=M[3];M[16]=M[8];M[17]=M[13];
     const energy=M[0]+M[6];
     if(M[0]*M[6]-M[1]*M[1]<energy*energy*.0005)break;
-    M[12]+=energy;M[18]+=energy;
+    // Pénaliser les variations de l'axe local davantage quand le motif
+    // se déforme. La translation reste libre, même à grande vitesse.
+    const stiffness=energy*(1+350*Math.min(1,Math.max(0,(1-score)*8)));
+    M[12]+=stiffness;M[18]+=stiffness;
     if(!solve(M))break;
     const k=Math.max(1,Math.hypot(M[4],M[9])/2,Math.hypot(M[14],M[19])/.06);
     x+=M[4]/k;y+=M[9]/k;a+=M[14]/k;b+=M[19]/k;

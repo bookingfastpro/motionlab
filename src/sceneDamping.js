@@ -6,7 +6,9 @@ export function steadyKeys(keys,aspect,amount=defaultDamping){
   if(!amount||keys.length<5)return keys;
   const level=Math.min(1,amount/100);
   const W=1080*Math.max(1,aspect),H=1080*Math.max(1,1/aspect);
-  const tolerance=level*3;
+  // La fin du curseur permet de filtrer aussi les oscillations de
+  // plusieurs pixels d'un ancien suivi. Ne pas retarder une coupe.
+  const tolerance=level*3+5*Math.max(0,(level-.55)/.45)**2;
   const radius=.055+.09*level;
   return keys.map((p,i)=>{
     if(!i||i===keys.length-1)return p;
@@ -41,16 +43,31 @@ export function steadyKeys(keys,aspect,amount=defaultDamping){
   });
 }
 
+// Annuler aussi le bras de levier entre le détail suivi et le texte.
+// Les anciens titres sans origine conservent leur trajectoire centrale.
+function translations(keys,aspect,origin){
+  const first=keys[0];
+  const dx=origin?(first.x-origin.x)*aspect:0,dy=origin?first.y-origin.y:0;
+  return keys.map(k=>{
+    const r=(k.rot-first.rot)*Math.PI/180,s=k.scale/(first.scale||1);
+    const a=1-s*Math.cos(r),b=s*Math.sin(r);
+    return {...k,x:k.x+(a*dx+b*dy)/aspect,y:k.y+a*dy-b*dx,
+      scale:first.scale,rot:first.rot};
+  });
+}
+
 // Conserver les clés originales du projet. Les cinq propriétés de chaque
 // image et les exports partagent la même courbe tant que rien ne change.
 const curves=new WeakMap();
 export const invalidateScene=keys=>curves.delete(keys);
 export function sceneKeys(c){
   const amount=c.sceneDamping??defaultDamping,aspect=c.sceneAspect||1;
-  if(!amount||!c.keys?.length)return c.keys;
+  const locked=!!c.sceneLocked,origin=c.sceneOrigin;
+  if((!amount&&!locked)||!c.keys?.length)return c.keys;
   let cached=curves.get(c.keys);
-  if(!cached||cached.amount!==amount||cached.aspect!==aspect){
-    cached={amount,aspect,keys:steadyKeys(c.keys,aspect,amount)};
+  if(!cached||cached.amount!==amount||cached.aspect!==aspect||cached.locked!==locked||cached.origin!==origin){
+    const path=locked?translations(c.keys,aspect,origin):c.keys;
+    cached={amount,aspect,locked,origin,keys:steadyKeys(path,aspect,amount)};
     curves.set(c.keys,cached);
   }
   return cached.keys;

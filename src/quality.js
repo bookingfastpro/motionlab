@@ -130,8 +130,17 @@ async function seekAnalysis(media,start,end,onProgress,signal,box){
       signal?.throwIfAborted();
       const t=start+i/fps;
       await seek(v,t);
-      g.drawImage(v,0,0,w,h);
-      tracker.push(t,grayOf(g,w,h));
+      // Une recherche peut retourner la même trame deux fois, en particulier
+      // à 59,94 i/s. Associer les pixels à leur vrai temps de présentation.
+      let frame,stamp=t;
+      if(scene&&typeof VideoFrame!=='undefined'){
+        try{frame=new VideoFrame(v);}catch{/* vidéo HTML uniquement */}
+      }
+      try{
+        if(frame&&Math.abs(frame.timestamp/1e6-t)<.15)stamp=Math.max(start,frame.timestamp/1e6);
+        g.drawImage(frame||v,0,0,w,h);
+      }finally{frame?.close();}
+      tracker.push(stamp,grayOf(g,w,h));
       if(tracker.lost)break;
       onProgress?.((i+1)/n);
     }
