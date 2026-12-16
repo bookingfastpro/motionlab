@@ -1,4 +1,6 @@
 // Préparer les affiches au build. Aucun montage ni décodage vidéo dans la grille.
+// Attendre les polices et library.js avant de dessiner et d'ajouter les affiches.
+import './assets.mjs'
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs'
 import CanvasKitInit from 'canvaskit-wasm'
 import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'

@@ -1,6 +1,5 @@
 // Reprendre uniquement le compositeur, sans embarquer le pont Capacitor.
 import {readFileSync,writeFileSync} from 'node:fs'
-import './assets.mjs'
 import './samples.mjs'
 const swift = name => readFileSync('../ios/App/App/'+name+'.swift','utf8').replaceAll('\r','')
 const part = (source,from,to) => {
