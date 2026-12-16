@@ -7,7 +7,8 @@ import { iosExport } from './iosExport.js';
 import { projectFonts } from './fontLibrary.js';
 
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
-import { state, projectDuration } from './state.js';
+import { state, projectDuration, mediaOf, clipType } from './state.js';
+import { desktopAvailable, desktopEncode, directClip } from './desktopExport.js';
 import { mixProject, SR } from './audiomix.js';
 import * as player from './player.js';
 import { toast } from './ui.js';
@@ -18,12 +19,24 @@ const RES = [[720, '720p'], [1080, '1080p'], [1440, '2K'], [2160, '4K']];
 const FPS = [24, 25, 30, 50, 60, 120];
 const CODECS = [['auto','Auto'],['avc','H.264'],['hevc','H.265'],['av1','AV1'],['vp9','VP9']];
 let codecChoice = 'auto';
+let nvenc = false;
+let nvencProbe;
+const useNVENC = () => nvenc && $('expEngineChoice').value !== 'web' && ['auto','hevc'].includes(codecChoice);
+$('expEngineChoice').onchange = () => {
+  if ($('expEngineChoice').value==='nvenc') codecChoice='hevc';
+  renderOptions();
+};
 let codecTimer, codecRevision = 0;
 function showCodecSupport(w,h) {
   const revision = ++codecRevision;
   clearTimeout(codecTimer);
   const hint = $('expCodecHint');
   hint.hidden = true;
+  if (useNVENC()) {
+    hint.hidden = false;
+    hint.textContent = 'NVIDIA NVENC · H.265 (HEVC) · MP4 local';
+    return;
+  }
   if (codecChoice !== 'auto' && codecChoice !== 'hevc') return;
   const fps = opt.fps, bitrate = opt.rate * 1e6;
   const supports = async (rate,mode) => {
@@ -68,13 +81,18 @@ function segHtml(id, items, cur) {
   return items.map(([v, l]) => `<button data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${l}</button>`).join('');
 }
 function renderOptions() {
-  const chooseCodec = canEncode() && !hasNativeImport;
+  const chooseCodec = (nvenc || canEncode()) && !hasNativeImport;
+  $('expEngineRow').hidden = !nvenc;
   $('expCodecRow').hidden = !chooseCodec;
   if (chooseCodec) {
     $('expCodec').innerHTML = segHtml('expCodec', CODECS, codecChoice);
     for (const button of $('expCodec').querySelectorAll('button')) {
       button.setAttribute('aria-pressed',String(button.dataset.v === codecChoice));
-      button.onclick = () => { codecChoice = button.dataset.v; renderOptions(); };
+      button.onclick = () => {
+        codecChoice = button.dataset.v;
+        if ($('expEngineChoice').value==='nvenc' && codecChoice!=='hevc') $('expEngineChoice').value='auto';
+        renderOptions();
+      };
     }
   }
   $('expRes').innerHTML = segHtml('expRes', RES, opt.res);
@@ -94,10 +112,10 @@ function renderOptions() {
   const mb = ((opt.rate + 0.2) * dur) / 8;
   $('expInfo').innerHTML = `<span><b>${w} × ${h}</b> px</span><span><b>${opt.fps}</b> i/s</span><span>≈ <b>${mb >= 1000 ? `${(mb / 1000).toFixed(1)} Go` : `${Math.max(1, Math.round(mb))} Mo`}</b></span>`;
   const note = [];
-  if (chooseCodec) note.push(codecChoice === 'auto'
+  if (chooseCodec && !useNVENC()) note.push(codecChoice === 'auto'
     ? 'Priorité matérielle. À vitesse proche, MotionLab privilégie le H.265 (HEVC).'
     : 'Le codec choisi sera testé avant l’export. Aucun changement automatique de codec.');
-  if (!canEncode() && !hasNativeImport) note.push('Export en temps réel limité à 60 i/s. La fluidité dépend de cet appareil.');
+  if (!canEncode() && !hasNativeImport && !useNVENC()) note.push('Export en temps réel limité à 60 i/s. La fluidité dépend de cet appareil.');
   else if (opt.fps > 30) note.push(`Animations et transitions calculées à ${opt.fps} i/s. Les rushs filmés à une cadence inférieure conservent leurs images d’origine.`);
   if (opt.res >= 2160) note.push('La 4K demande plus de temps et d’espace de stockage.');
   $('expNote').textContent = note.join(' ');
@@ -129,6 +147,13 @@ export function openExport() {
   $('exportOptions').hidden = false;
   $('exportStatus').textContent = hasNativeImport ? 'Encodage natif iOS · Codec automatique' : canEncode() ? '' : 'Export en temps réel limité à 1080p et 60 i/s.';
   $('exportStart').disabled = false;
+  if (!isNative && !nvenc) {
+    nvencProbe ??= desktopAvailable().then(available=>{
+      nvenc=available;
+      nvencProbe=null;
+      if (!running && !$('exportModal').hidden) renderOptions();
+    });
+  }
   renderOptions();
 }
 $('exportCancel').onclick = () => {
@@ -255,6 +280,10 @@ async function startExport() {
   const [width, height] = player.canvasSize(state.aspect, opt.res);
   const { fps } = opt, bitrate = opt.rate * 1e6;
   try {
+    if (nvencProbe && $('expEngineChoice').value!=='web' && ['auto','hevc'].includes(codecChoice)) {
+      progress(0,'Détection de NVIDIA NVENC');
+      await nvencProbe;
+    }
     await projectFonts(state.clips);
     controller.signal.throwIfAborted();
     let size;
@@ -310,7 +339,8 @@ async function startExport() {
       window.studioLastExport = { size: result.size, type: 'video/mp4', codec: result.codec, w: width, h: height, fps, bitrate: opt.rate,
         engine: result.engine, elapsedMs: Math.round(performance.now() - started) };
       $('exportEngine').textContent = (result.copied ? 'Copie directe · ' : 'iOS · ') + result.codec;
-    } else if (canEncode()) size = await runEncode();
+    } else if (useNVENC()) size = await runDesktop(width,height,fps,bitrate,duration);
+    else if (canEncode()) size = await runEncode();
     else size = await runRealtime();
     controller.signal.throwIfAborted();
     $('exportModal').dataset.phase = 'done';
@@ -334,6 +364,57 @@ async function startExport() {
     encoder = null;
     endUi();
   }
+}
+
+async function runDesktop(width,height,fps,bitrate,duration) {
+  const source=directClip(state.clips,mediaOf,clipType,width,height,duration);
+  const signal=controller.signal;
+  $('exportEngine').textContent='NVIDIA NVENC · H.265';
+  let context;
+  const name=fileName('mp4');
+  let handle;
+  if (bitrate*duration/8>400e6 && window.showSaveFilePicker) {
+    try { handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'Vidéo MP4',accept:{'video/mp4':['.mp4']}}]}); }
+    catch (err) {cancelled=err.name==='AbortError';throw err;}
+  }
+  return desktopEncode({width,height,fps,bitrate,duration,source,signal,progress,
+    async mix(){
+      progress(.01,'Préparation du son');
+      const buffer=await mixProject(duration,p=>progress(.01+p*.03,'Mixage audio'));
+      return buffer && audioBufferToWav(buffer);
+    },
+    async render(t){
+      if (!context) {
+        usingCanvas=true;
+        player.setExporting(true);
+        player.setResolution(opt.res);
+        context=player.canvasEl().getContext('2d');
+      }
+      await player.renderAt(t,signal);
+      return new Promise((resolve,reject)=>context.canvas.toBlob(blob=>{
+        if(blob) resolve(blob);
+        else reject(Error('Impossible de préparer cette image.'));
+      },'image/png'));
+    },
+    async save(response){
+      let url;
+      const size=Number(response.headers.get('Content-Length'));
+      if (handle){
+        const writable=await handle.createWritable();
+        await response.body.pipeTo(writable,{signal});
+        saving();
+      } else {
+        const blob=await response.blob();
+        saving();
+        const out=await deliverFile(blob,name,{video:true});
+        afterDelivery(out);
+        url=out.url;
+      }
+      window.studioLastExport={size,url,type:'video/mp4',codec:'H.265 (HEVC)',engine:'NVIDIA NVENC',
+        direct:!!source,w:width,h:height,fps,bitrate:bitrate/1e6,elapsedMs:Math.round(performance.now()-started)};
+      return size;
+    }
+  });
 }
 
 // ---------- export image par image ----------
