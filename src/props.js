@@ -23,6 +23,7 @@ import {
 import * as player from './player.js';
 import { cleanStatus } from './audiomix.js';
 import { upscaleImage, autoReframe } from './ai.js';
+import { selectSubject } from './subjectDialog.js';
 import { autoAdjust, stabilize, hasAnalysis, STAB_LEVELS, smoothSlowmo, SMOOTH_MODES } from './quality.js';
 import { loadSegmenter } from './vision.js';
 import * as timeline from './timeline.js';
@@ -180,6 +181,7 @@ const AI = [
   card('Supprimer le fond'),
   sw('Détourer la personne', prop('removeBg', false), { hint: 'Garde uniquement les personnes. Mets un décor sur la piste du dessous.' }),
   card('Recadrage auto'),
+  { type:'button', id:'subjectBtn', label:'Suivre un sujet', when:t=>t==='video' },
   { type: 'button', id: 'reframeBtn', label: 'Suivre le visage' },
   { type: 'hint', text: 'Remplit l\'écran et garde le visage au centre. Idéal pour passer du 16:9 au 9:16.' },
   card('Agrandir', { when: (t) => t === 'image' }),
@@ -965,6 +967,7 @@ export function renderProps() {
     try { await fn((t) => aiMsg(t)); } catch (err) { console.error(err); aiMsg(`Erreur : ${err.message}. Vérifie ta connexion (le modèle se télécharge la première fois).`); }
     finally { if (btn.isConnected) btn.disabled = false; }
   };
+  if ($('subjectBtn')) $('subjectBtn').onclick = () => selectSubject(c);
   if ($('reframeBtn')) $('reframeBtn').onclick = () => aiRun($('reframeBtn'), (s) => autoReframe(c, (t) => { s(t); setTimeout(() => aiMsg(t), 0); }));
   if ($('upscaleBtn')) $('upscaleBtn').onclick = () => aiRun($('upscaleBtn'), (s) => upscaleImage(c, (t) => { s(t); setTimeout(() => aiMsg(t), 0); }));
   if (c.removeBg && tab.id === 'ai') {

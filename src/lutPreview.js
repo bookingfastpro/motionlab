@@ -13,10 +13,28 @@ const fragment = `#version 300 es
 precision highp float;
 uniform highp sampler2D frame;
 uniform highp sampler3D cube;
+uniform bool useCube;
+uniform vec3 detail;
+uniform vec3 balance;
 in vec2 uv;
 out vec4 result;
+vec3 around(vec2 d) {
+  return .25*(texture(frame,uv+vec2(d.x,0)).rgb+texture(frame,uv-vec2(d.x,0)).rgb+
+              texture(frame,uv+vec2(0,d.y)).rgb+texture(frame,uv-vec2(0,d.y)).rgb);
+}
 void main() {
   vec4 c = texture(frame,uv);
+  if(any(greaterThan(detail,vec3(0)))) {
+    vec2 stepUV=1.0/vec2(textureSize(frame,0));
+    vec3 localMean=around(stepUV*1.25);
+    vec3 delta=c.rgb-localMean;
+    float edge=smoothstep(.02,.18,length(delta));
+    c.rgb-=detail.x*(1.0-edge)*delta*.85;
+    c.rgb+=detail.y*(c.rgb-localMean)*1.25;
+    c.rgb+=detail.z*(c.rgb-around(stepUV*6.0))*.72;
+  }
+  c.rgb=clamp(c.rgb*balance,0.0,1.0);
+  if(!useCube){result=c;return;}
   vec3 p = c.rgb * 31.0;
   ivec3 i = min(ivec3(p),ivec3(30));
   vec3 f = p-vec3(i);
@@ -58,16 +76,25 @@ function createRenderer() {
   let last;
   canvas.addEventListener('webglcontextlost', e=>e.preventDefault());
   canvas.addEventListener('webglcontextrestored', ()=>{ render=undefined; });
-  return (source,settings,width,height)=>{
+  const detail=gl.getUniformLocation(program,'detail'),balance=gl.getUniformLocation(program,'balance');
+  const useCube=gl.getUniformLocation(program,'useCube');
+  return (source,settings,width,height,look)=>{
     if (gl.isContextLost()) return null;
-    const table = lutCube(settings);
-    if (!table) return null;
+    const table = settings && lutCube(settings);
+    if (!table && !look) return null;
+    gl.uniform1i(useCube,table?1:0);
+    gl.uniform3f(detail,(look?.denoise||0)/100,(look?.sharpen||0)/100,(look?.clarity||0)/100);
+    gl.uniform3fv(balance,look?.wb||[1,1,1]);
     if (canvas.width!==width || canvas.height!==height) {
       canvas.width=width;
       canvas.height=height;
       gl.viewport(0,0,width,height);
     }
-    if (last!==table) {
+    if (!table && !last) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA,1,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      last=true;
+    } else if (table && last!==table) {
       gl.activeTexture(gl.TEXTURE1);
       gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA32F,32,32,32,0,gl.RGBA,gl.FLOAT,table);
       last=table;
@@ -80,10 +107,10 @@ function createRenderer() {
 }
 
 let render;
-export function lutPreview(source,settings,width,height) {
+export function lutPreview(source,settings,width,height,look) {
   try {
     if (render===undefined) render=createRenderer();
-    return render?.(source,settings,width,height) ?? null;
+    return render?.(source,settings,width,height,look) ?? null;
   } catch {
     render=null;
     return null;

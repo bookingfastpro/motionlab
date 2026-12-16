@@ -91,6 +91,14 @@ public final class MotionEngineModule: Module {
             self.analysis.get(id)?.fractionCompleted ?? 0
         }
         Function("cancelAnalysis") { (id:String) -> Void in self.analysis.get(id)?.cancel() }
+        AsyncFunction("trackSubject") { (id:String,uri:String,from:Double,to:Double,box:[Double],promise:Promise) in
+            let jobs=self.analysis, token=jobs.start(id)
+            self.processing.async {
+                defer { jobs.finish(id) }
+                do { promise.resolve(try subjectPath(uri,from,to,box,token)) }
+                catch { promise.reject("TRACK",error.localizedDescription) }
+            }
+        }
         AsyncFunction("analyze") { (id:String,uri:String,task:String,from:Double,to:Double,photo:Bool,promise:Promise) in
             let jobs=self.analysis, token=jobs.start(id)
             self.processing.async {

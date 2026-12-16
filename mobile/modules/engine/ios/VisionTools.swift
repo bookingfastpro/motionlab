@@ -31,6 +31,59 @@ final class AnalysisJobs {
     }
 }
 
+// Vision reçoit des rectangles orientés, avec origine en bas à gauche.
+func subjectPath(_ uri:String,_ from:Double,_ to:Double,_ box:[Double],_ token:Progress) throws -> [[Double]] {
+    guard let url = URL(string:uri), url.isFileURL, from >= 0, to > from, box.count == 4,
+          box.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }), box[2]>0, box[3]>0 else {
+        throw toolError("Sélection invalide.")
+    }
+    let asset = AVURLAsset(url:url)
+    guard let track = asset.tracks(withMediaType:.video).first else { throw toolError("Vidéo introuvable.") }
+    let m = track.preferredTransform
+    let orientation:CGImagePropertyOrientation
+    if abs(m.b)>abs(m.a) {
+        orientation = m.b>0 ? (m.c<0 ? .right : .leftMirrored) : (m.c>0 ? .left : .rightMirrored)
+    } else {
+        orientation = m.a>0 ? (m.d>0 ? .up : .downMirrored) : (m.d<0 ? .down : .upMirrored)
+    }
+    let reader = try AVAssetReader(asset:asset)
+    let output = AVAssetReaderTrackOutput(track:track,outputSettings:[
+        kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else { throw toolError("Décodage indisponible.") }
+    reader.add(output)
+    reader.timeRange = CMTimeRange(start:CMTime(seconds:from,preferredTimescale:60000),
+                                   end:CMTime(seconds:to,preferredTimescale:60000))
+    guard reader.startReading() else { throw reader.error ?? toolError("Vidéo illisible.") }
+    defer { reader.cancelReading() }
+    let seed = CGRect(x:box[0],y:max(0,1-box[1]-box[3]),width:box[2],height:box[3])
+    let request = VNTrackObjectRequest(detectedObjectObservation:VNDetectedObjectObservation(boundingBox:seed))
+    request.trackingLevel = .accurate
+    let handler = VNSequenceRequestHandler()
+    var rows = [[Double]]()
+    var lost = false
+    while !lost, let frame = output.copyNextSampleBuffer() {
+        try check(token)
+        try autoreleasepool {
+            let t = CMSampleBufferGetPresentationTimeStamp(frame).seconds
+            guard t.isFinite, t < to, t >= (rows.last?.first ?? -1)+0.031 else { return }
+            guard let buffer = CMSampleBufferGetImageBuffer(frame) else { throw toolError("Image illisible.") }
+            try handler.perform([request],on:buffer,orientation:orientation)
+            guard let object = request.results?.first as? VNDetectedObjectObservation,
+                  object.confidence >= 0.4 else { lost = true; return }
+            let b = object.boundingBox
+            let x = Double(b.midX), y = 1-Double(b.midY)
+            guard (0...1).contains(x), (0...1).contains(y) else { lost = true; return }
+            if let last = rows.last, hypot(x-last[1],y-last[2]) > 0.25 { lost = true; return }
+            rows.append([rows.isEmpty ? from : t,x,y])
+            request.inputObservation = object
+            token.completedUnitCount = Int64(max(0,min(1000,1000*(t-from)/(to-from))))
+        }
+    }
+    if let error = reader.error { throw error }
+    return rows
+}
+
 private func check(_ token: Progress) throws {
     if token.isCancelled { throw toolError("Analyse annulée.") }
 }

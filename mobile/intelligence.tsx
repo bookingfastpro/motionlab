@@ -13,6 +13,9 @@ import {aspect} from './model.mjs'
 import {analyze} from './analysisJob'
 import {followFace,stabilizePath} from './smart.mjs'
 import {STAB_LEVELS} from '../src/stabilization.js'
+import {followSubject,subjectBox} from '../src/subject.js'
+import {sourceTime} from './controls.mjs'
+import {useStill} from './still'
 
 const modes=Object.entries(STAB_LEVELS).map(([id,[label]])=>[id,label,
   ({legere:'move',normale:'sliders',forte:'spark',fixe:'mask'} as Record<string,string>)[id]])
@@ -24,9 +27,22 @@ function Run({icon,label,action,active=false}:any){
     <Icon id={icon} color={gold} size={19}/><Text style={kit.label}>{label}</Text>
   </Pressable>
 }
-export function AIControls({clip,update,lock}:any){
+export function AIControls({clip,time,update,lock}:any){
   const media:any=mediaOf(clip)
   const photo=media.type==='image'
+  const [selecting,select]=useState(false)
+  const [box,mark]=useState<number[]|null>(null)
+  const [zoom,setZoom]=useState(135)
+  const start=time>=clip.start&&time<clipEnd(clip)?time:clip.start
+  const still=useStill(clip,media,start,900,selecting,true)
+  const ratio=media.width/media.height
+  const area=useRef({width:1,height:1})
+  const anchor=useRef({x:0,y:0})
+  function drawBox({nativeEvent:e}:any,first=false){
+    const p={x:e.locationX/area.current.width,y:e.locationY/area.current.height}
+    if(first)anchor.current=p
+    mark(subjectBox(anchor.current,p,ratio))
+  }
   const [message,set]=useState('')
   const [busy,working]=useState(false)
   const [strength,amount]=useState(Math.round((clip.stab?.strength??1)*100))
@@ -62,13 +78,21 @@ export function AIControls({clip,update,lock}:any){
     stopPending()
     const id=++ticket.current
     const active=()=>ticket.current===id
-    const title=task==='face'?'Recherche du visage principal':'Mesure des mouvements'
+    const title=task==='subject'?'Suivi du sujet':task==='face'?'Recherche du visage principal':'Mesure des mouvements'
     set(title+'…');working(true);lock(true)
     try{
-      const data=await analyze<number[][]>(key=>engine.analyze(key,new File(root,media.file).uri,task,clip.in,clip.out,photo),
+      const uri=new File(root,media.file).uri
+      const data=await analyze<number[][]>(key=>task==='subject'?
+        engine.trackSubject(key,uri,sourceTime(clip,start),clip.out,box):engine.analyze(key,uri,task,clip.in,clip.out,photo),
         active,(p:number)=>set(title+' · '+p+' %'))
       if(!active())return
-      if(task==='face'){
+      if(task==='subject'){
+        const next=followSubject(clip,media,aspect(s.aspect),data,zoom/100)
+        const end=Number(data.at(-1)?.[0])
+        set(end<clip.out-.15?'Sujet perdu après '+((end-sourceTime(clip,start))/clip.speed).toFixed(1)+' s. Le dernier cadrage est conservé.':'Suivi prêt · Vérifie le cadrage avant de valider.')
+        select(false)
+        update([next],start,true,clipEnd(clip))
+      }else if(task==='face'){
         const next=followFace(clip,media,aspect(s.aspect),data)
         test(next);set(photo?'Recadrage prêt':'Suivi prêt · '+data.filter(a=>a.length===3).length+' détections')
       }else{
@@ -91,6 +115,22 @@ export function AIControls({clip,update,lock}:any){
     </View>
     {!!message&&<Text accessibilityLiveRegion="polite" style={{color:gold}}>{message}</Text>}
     {busy?<Run icon="close" label="Annuler l’analyse" action={cancel}/>:<>
+      {!photo&&engine.trackSubject&&!clip.frame&&<View style={kit.card}>
+        <Run icon="move" label={selecting?'Fermer la sélection':'Suivre un sujet'} action={()=>{mark(null);select(!selecting)}}/>
+        {selecting&&<>
+          <Text style={{color:'#c0bfcd'}}>Touche le sujet ou trace un cadre autour de lui. Le suivi commence à cette image et crée des clés de position et de zoom.</Text>
+          {still?.startsWith('data:image/jpeg;base64,')?<View style={{width:'100%',maxWidth:280*ratio,aspectRatio:ratio,alignSelf:'center',overflow:'hidden',borderRadius:10}}
+            onLayout={e=>{area.current=e.nativeEvent.layout}}
+            onStartShouldSetResponder={()=>true} onResponderGrant={e=>drawBox(e,true)} onResponderMove={e=>drawBox(e)}
+            onResponderTerminationRequest={()=>false}>
+            <Image pointerEvents="none" source={{uri:still}} resizeMode="stretch" style={{width:'100%',height:'100%'}}/>
+            {box&&<View pointerEvents="none" style={{position:'absolute',left:(box[0]*100+'%') as any,top:(box[1]*100+'%') as any,
+              width:(box[2]*100+'%') as any,height:(box[3]*100+'%') as any,borderWidth:2,borderColor:gold,backgroundColor:'#ffd54a22'}}/>}
+          </View>:<Text style={kit.label}>{still===''?'Image indisponible. Place la tête de lecture sur une autre image.':'Préparation de l’image…'}</Text>}
+          <ScrubValue title="Zoom de suivi" icon="zoom-in" unit="%" min={100} max={250} value={zoom} onChange={setZoom}/>
+          {!!box&&<Run icon="play" active label="Lancer le suivi" action={()=>run('subject')}/>}
+        </>}
+      </View>}
       <View style={kit.card}>
         <Toggle icon="mask" label="Détourer les personnes" value={clip.removeBg} change={(v:boolean)=>update([{...clip,removeBg:v}],s.time>=clip.start&&s.time<clipEnd(clip)?s.time:clip.start)}/>
         <Text style={{color:'#c0bfcd'}}>Une vidéo placée en dessous devient le nouveau fond. Le détourage peut ralentir la lecture.</Text>

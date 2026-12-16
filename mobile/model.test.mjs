@@ -43,6 +43,16 @@ test('iOS • le suivi natif garde les corrections du bureau, y compris les rota
     }
   }
 })
+test('iOS • le traitement réduit des détails est réservé à la lecture',()=>{
+  state.clips[0].quality={enhance:80,denoise:60}
+  const preview=buildPlan(state,'ios').visual[0].grade
+  const output=buildPlan(state,'ios',2160,{fps:60}).visual[0].grade
+  assert.equal(preview.previewDetail,true)
+  assert.equal(output.previewDetail,undefined)
+  assert.equal(output.denoise,60)
+  assert.ok(output.sharpen>0&&output.clarity>0)
+  assert.deepEqual(preview,{...output,previewDetail:true})
+})
 test('Les deux moteurs gardent les originaux, la piste longue et le cadrage',()=>{
   for(const platform of ['ios','android']){
     const plan=buildPlan(state,platform,1080)

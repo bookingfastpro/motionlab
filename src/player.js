@@ -865,14 +865,18 @@ function drawMediaFx(c, e, v, blurExtra) {
   }
   const gpuLut = (lightPreview() || (desktopLut && precise)) && DESKTOP && col.lut && !e.tile && !c.removeBg &&
     cssFilter(col,0,S)==='none' && !needsPixels({...c,lut:null});
-  const gpuScale = gpuLut && effectScale(dw,dh,w,h,W,H,false);
-  const graded = gpuLut && lutPreview(frameSrc(e),col.lut,
-    Math.max(1,Math.round(dw*gpuScale)), Math.max(1,Math.round(dh*gpuScale)));
+  const gpuDetail = lightPreview() && !e.tile && !c.removeBg && !c.chroma?.on &&
+    (col.denoise || col.sharpen || col.clarity || col.wb) &&
+    !(col.temperature || col.tint || col.fade || col.vignette || col.grain || col.bloom ||
+      col.scanlines || col.rgbShift || col.shadowAmt || col.highlightAmt || col.duoAmt || col.leak || col.posterize);
+  const gpuScale = (gpuLut || gpuDetail) && effectScale(dw,dh,w,h,W,H,false);
+  const graded = (gpuLut || gpuDetail) && lutPreview(frameSrc(e),col.lut,
+    Math.max(1,Math.round(dw*gpuScale)), Math.max(1,Math.round(dh*gpuScale)),gpuDetail?col:null);
   if (graded) {
     ctx2d.filter = cssFilter(col,blurExtra,S);
     ctx2d.drawImage(graded,x,y,dw,dh);
   } else if (needsPixels(c) || c.removeBg) {
-    const k = effectScale(dw, dh, w, h, W, H, lightPreview() && playShort<=540);
+    const k = effectScale(dw, dh, w, h, W, H, lightPreview() && (playShort<=540 || col.denoise || col.clarity));
     const ow = Math.max(1, Math.round(dw * k)), oh = Math.max(1, Math.round(dh * k));
     if (!off) { off = document.createElement('canvas'); offCtx = off.getContext('2d', { willReadFrequently: true }); }
     if (off.width !== ow || off.height !== oh) { off.width = ow; off.height = oh; }

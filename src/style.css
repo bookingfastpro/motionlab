@@ -1375,3 +1375,12 @@ body.home-open .ctx-bar, body.home-open .rail { visibility: hidden; }
 #lutGallery small { color:var(--muted); font-size:11px; }
 
 #lutGallery .cat-chips button:first-child { grid-column:1 / -1; }
+.subject-dialog { margin:auto; padding:20px; width:min(92vw,680px); background:#20202b; color:#f6f6fc; border:1px solid #444452; border-radius:20px }
+.subject-dialog::backdrop { background:#05050bba }
+.subject-dialog p { margin:12px 0; color:#cccbdc; line-height:1.45 }
+.subject-dialog div { width:fit-content; position:relative; margin:auto }
+.subject-dialog canvas { display:block; max-width:100%; max-height:50dvh; touch-action:none; cursor:crosshair }
+.subject-dialog i { position:absolute; border:2px solid #ffd54a; background:#ffd54a20; pointer-events:none }
+.subject-dialog label,.subject-dialog footer { display:flex; align-items:center; gap:12px; justify-content:flex-end; margin-top:14px }
+.subject-dialog input { flex:1; accent-color:#ffd54a }
+.subject-dialog button { padding:10px 16px; border-radius:12px }

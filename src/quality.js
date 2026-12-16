@@ -71,6 +71,7 @@ export async function autoAdjust(c) {
 // ---------- stabilisation ----------
 
 import { analysisSize, cameraTracker, grayOf, stabilizeTrajectory } from './stabilization.js';
+import { subjectTracker } from './subjectTracker.js';
 export { STAB_LEVELS, estimateMotion, grayOf, stabAt } from './stabilization.js';
 
 const analyses=new WeakMap();
@@ -78,7 +79,7 @@ export function hasAnalysis(c) {
   const cached=analyses.get(c);
   return !!cached && cached.start===c.in && cached.end===c.out && cached.media===mediaOf(c);
 }
-function decodeFrames(blob,start,end,onProgress,signal) {
+function decodeFrames(blob,start,end,onProgress,signal,box) {
   return new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./stabilize-worker.js',import.meta.url),{type:'module'});
     let timer;
@@ -97,11 +98,22 @@ function decodeFrames(blob,start,end,onProgress,signal) {
     };
     worker.onerror=()=>finish(Error('Analyse indisponible'));
     watch();
-    worker.postMessage({blob,start,end});
+    worker.postMessage({blob,start,end,box});
   });
 }
 
-async function seekAnalysis(media,start,end,onProgress,signal){
+export async function trackSelection(media,start,end,box,onProgress,signal){
+  if(typeof VideoDecoder!=='undefined'&&typeof OffscreenCanvas!=='undefined'&&media.url?.startsWith('blob:')){
+    try{
+      const blob=await (await fetch(media.url,{signal})).blob();
+      signal.throwIfAborted();
+      return (await decodeFrames(blob,start,end,onProgress,signal,box)).path;
+    }catch{signal.throwIfAborted();}
+  }
+  return (await seekAnalysis(media,start,end,onProgress,signal,box)).path;
+}
+
+async function seekAnalysis(media,start,end,onProgress,signal,box){
   const v=await openVideo(media);
   try{
     const [w,h]=analysisSize(v.videoWidth,v.videoHeight);
@@ -109,8 +121,8 @@ async function seekAnalysis(media,start,end,onProgress,signal){
     cv.width=w;cv.height=h;
     const g=cv.getContext('2d',{willReadFrequently:true});
     g.imageSmoothingQuality='high';
-    const tracker=cameraTracker(w,h);
-    const fps=clamp(media.fps||60,1,120);
+    const tracker=box?subjectTracker(w,h,box):cameraTracker(w,h);
+    const fps=clamp(media.fps||60,1,box?30:120);
     const n=Math.ceil((end-start)*fps);
     for(let i=0;i<n;i++){
       signal?.throwIfAborted();
@@ -118,10 +130,20 @@ async function seekAnalysis(media,start,end,onProgress,signal){
       await seek(v,t);
       g.drawImage(v,0,0,w,h);
       tracker.push(t,grayOf(g,w,h));
+      if(tracker.lost)break;
       onProgress?.((i+1)/n);
     }
     return {path:tracker.path,w,h,exact:false};
   }finally{closeVideo(v);}
+}
+export async function selectionFrame(media,t,canvas){
+  const video=await openVideo(media);
+  try{
+    await seek(video,t);
+    const k=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
+    canvas.width=Math.round(video.videoWidth*k);canvas.height=Math.round(video.videoHeight*k);
+    canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+  }finally{closeVideo(video);}
 }
 
 export async function stabilize(c,level='normale',onProgress,signal){

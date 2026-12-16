@@ -273,7 +273,7 @@ export function VisualEditor({clip,panel,ready,preview,apply,position}:any){
       </View>}
       {motion&&fx&&<ScrubValue icon="speed" title="Vitesse" min={25} max={300} unit="%" value={Math.round((fx.rate||1)*100)} onChange={(v:number)=>patch({motion:{...fx,rate:v/100}},clip.start,true,clipEnd(clip))}/>}
     </Gallery>:<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:12,paddingBottom:16}}>
-      {panel==='IA'&&<AIControls key={generation} clip={target} update={update} lock={working}/>}
+      {panel==='IA'&&<AIControls key={generation} clip={target} time={time} update={update} lock={working}/>}
       {panel==='Ralenti'&&<RetimeControls key={generation} clip={target} update={update} pending={pending} status={status} dirty={mark}
         cancel={()=>{change(null);warn('');preview('',time,false,null)}}/>}
       {model&&<ModelOptions parts={parts} media={media} update={update} replace={replace} browse={browse} busy={busy}/>}
