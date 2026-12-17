@@ -13,6 +13,7 @@ import {Intro} from './intro'
 import {Adjust} from './adjust'
 import {AIControls,Narrate} from './intelligence'
 import {retimeEdits} from './smart.mjs'
+import {toggleClipSounds,clipSoundsMuted} from './edit.mjs'
 import {VisualEditor,visualPanels} from './visualEditor'
 import {TitleEditor,ModelTitles} from './titleEditor'
 import {acceptModel} from './lanes.mjs'
@@ -597,6 +598,9 @@ function Studio(){
             <Text numberOfLines={1} adjustsFontSizeToFit style={[css.muted,css.time]}>{clock(len)}</Text>
           </View>
           <Tap id="start" access={editing?'Début de l’élément':'Début'} run={()=>transport(editing?custom.clip.start:audition?.start??0)}/>
+          {!editing&&!audition&&s.clips.some((x:any)=>edit.clipType(x)==='video')&&(clipSoundsMuted()?
+            <Tap id="vol-off" access="Réactiver le son des clips" run={()=>commit(toggleClipSounds,true)}/>:
+            <Tap id="vol-mid" access="Désactiver son des clips" run={()=>commit(toggleClipSounds,true)}/>)}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':editing?'Rejouer sur la vidéo':'Lecture'} style={css.play} disabled={(!editing&&!plan?.raw&&!sample)||!!error||waiting} onPress={()=>playing?transport(time):editing?replayElement(custom.scope):audition?transport(time>=audition.end-.03?audition.start:time,true,audition.end):transport(time>=len-.02?0:time,true)}>
           <Icon id={playing?"pause":"play"} color="#17171c"/>

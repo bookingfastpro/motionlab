@@ -1,4 +1,27 @@
-import {clipEnd,clipGroup,closeFirstTrim,sourceDuration,state,timelineRows} from '../src/state.js'
+import {clipEnd,clipGroup,closeFirstTrim,sourceDuration,state,timelineRows,clipType,mediaOf} from '../src/state.js'
+
+// Son des clips vidéo, y compris le son séparé d'une vidéo. Musiques, bruitages et voix off ne sont pas touchés.
+function videoSounds(){
+  return state.clips.filter(c=>(c.audioOnly?!!c.extractedFrom:clipType(c)==='video')&&mediaOf(c)?.hasAudio!==false)
+}
+/** Vrai si tous les clips vidéo sont muets. */
+export function clipSoundsMuted(){
+  const clips=videoSounds()
+  return clips.length>0&&clips.every(c=>!c.volume)
+}
+/** Coupe le son de tous les clips vidéo, ou le rétablit à son niveau précédent. */
+export function toggleClipSounds(){
+  const clips=videoSounds()
+  if(!clipSoundsMuted()){
+    for(const c of clips)if(c.volume){c.soundBefore=c.volume;c.volume=0}
+    return true
+  }
+  // Rétablir seulement les sons coupés par ce bouton ; s'il n'y en a aucun, tout remettre à 100 %.
+  const saved=clips.filter(c=>c.soundBefore>0)
+  for(const c of saved.length?saved:clips)c.volume=c.soundBefore>0?c.soundBefore:1
+  for(const c of clips)delete c.soundBefore
+  return false
+}
 import {insertionPlan} from '../src/reorder.js'
 import {assignModelRow} from './lanes.mjs'
 // Une tolérance en points garde le même toucher à chaque niveau de zoom.
