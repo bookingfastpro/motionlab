@@ -171,7 +171,7 @@ export function render() {
       const prep = m && m.native && m.type === 'video' && (m.proxyState === 'making' || m.proxyState === 'checking');
       const badge = (c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '')
         + (prep ? `<span class="prep" data-prep="${m.id}"><i class="spin"></i>${m.proxyPct > 0 ? `${m.proxyPct} %` : 'Préparation…'}</span>` : '');
-      return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
+      return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;--grip-room:${pad + c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
         ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
     }).join('');
     let joins = '';
@@ -763,6 +763,7 @@ function startDrag(e, el) {
     for (const target of [node, wave]) {
       if (!target) continue;
       target.style.left = `${clip.start * state.pps}px`;
+      if (target === node) target.style.setProperty('--grip-room', `${pad + clip.start * state.pps}px`);
       target.style.width = `${Math.max(4, clipDuration(clip) * state.pps)}px`;
       if (target === wave || type === 'audio') target.style.backgroundPositionX = `${-clip.in * state.pps / clip.speed}px`;
     }
