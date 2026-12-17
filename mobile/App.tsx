@@ -21,7 +21,7 @@ import {ElementEditor,ElementLayer} from './elementEditor'
 import {elementItem} from './elementOptions.mjs'
 import {OpeningFrame,ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,AutoDemo,tools,library} from './ui'
-import {materialize,montage,clearOverlays} from './graphics'
+import {materialize,montage,clearOverlays,onProxyReady} from './graphics'
 import {overlayCache} from './textures.mjs'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
@@ -148,8 +148,11 @@ function Studio(){
   const seq=useRef(0)
   const clockRef=useRef<{time:number,at:number,standalone?:boolean}>({time:0,at:0})
   const stopAt=useRef<number|null>(null)
+  // Copie légère terminée pendant la lecture : l'aperçu y bascule à la prochaine pause.
+  const proxySwap=useRef(false)
   function transport(t=s.time,go=false,end:number|null=null){
     stopAt.current=end
+    if(!go&&proxySwap.current){proxySwap.current=false;rev(n=>n+1)}
     const pos=Math.min(pendingModel.current?.length??edit.projectDuration(),Math.max(0,t))
     if(!pendingModel.current)s.time=pos
     clockRef.current={time:pos,at:performance.now()}
@@ -225,6 +228,11 @@ function Studio(){
     prepare().catch(e=>{if(live){opening(false);setError(e.message)}}).finally(()=>{if(live)wait(false)})
     return ()=>{live=false}
   },[project,revision])
+  useEffect(()=>onProxyReady(name=>{
+    if(!project||!s.media.some((m:any)=>m.file&&name.endsWith('-'+m.file+'.mp4')))return
+    if(s.playing)proxySwap.current=true
+    else rev(n=>n+1)
+  }),[project])
   useEffect(()=>{
     if(!plan?.raw||!showFirst)return
     const fallback=setTimeout(()=>opening(false),2500)

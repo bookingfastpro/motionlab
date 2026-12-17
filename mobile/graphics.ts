@@ -60,6 +60,20 @@ export async function thumbnail(item:any){
   return f.uri
 }
 const jobs=new Map<string,Promise<void>>()
+// Copies légères refusées par iOS : l'original reste lu, sans relancer la conversion à chaque aperçu.
+const refused=new Set<string>()
+const proxyListeners=new Set<(name:string)=>void>()
+/** Prévient quand une copie légère vient d'être terminée en arrière-plan. */
+export function onProxyReady(fn:(name:string)=>void){
+  proxyListeners.add(fn)
+  return ()=>{proxyListeners.delete(fn)}
+}
+function makeProxy(file:string,name:string,fps:number){
+  if(!jobs.has(name))jobs.set(name,engine.proxy(new File(root,file).uri,cache.uri,name,fps)
+    .then(()=>{for(const fn of proxyListeners)fn(name)},(e:any)=>{refused.add(name);throw e})
+    .finally(()=>jobs.delete(name)))
+  return jobs.get(name)!
+}
 export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void,media:any[]=s.media,idle=()=>false){
   const {width,height}=plan
   const byId=new Map(clips.map(c=>[c.id,c]))
@@ -123,10 +137,13 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
       if(m&&Math.max(m.width,m.height)>1280){
         const name='source-preview-'+plan.fps+'-'+item.file+'.mp4'
         const proxy=new File(cache,name)
-        if(!proxy.exists){
-          if(!jobs.has(name))jobs.set(name,engine.proxy(new File(root,item.file).uri,cache.uri,name,plan.fps)
-            .finally(()=>jobs.delete(name)))
-          try{await jobs.get(name)}catch{ /* lecture de l’original si le format refuse la conversion */ }
+        // Lecture immédiate de l'original (décodage matériel d'AVPlayer) pendant que la copie se prépare
+        // en arrière-plan : convertir une 4K 60 longue bloquait l'ouverture plusieurs minutes.
+        // Seul le ralenti attend la copie, car il recalcule des images à partir du fichier.
+        if(!proxy.exists&&!refused.has(name)){
+          const job=makeProxy(item.file,name,plan.fps)
+          if(item.retime){try{await job}catch{ /* lecture de l’original si le format refuse la conversion */ }}
+          else job.catch(()=>{})
         }
         if(proxy.exists&&proxy.size>0)item.file=name
       }
