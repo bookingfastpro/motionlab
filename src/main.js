@@ -1,6 +1,7 @@
 import {
   state, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, importFiles, addClip,
   splitSelected, deleteSelected, addTrack, selectedClip, projectDuration, clipEnd, addText, pasteClip,
+  clipSoundsMuted, toggleClipSounds,
 } from './state.js';
 import * as player from './player.js';
 import * as timeline from './timeline.js';
@@ -599,6 +600,7 @@ function updateButtons() {
   $('deleteBtn').disabled = !c;
   $('dupBtn').disabled = !c || !!c.linkId;
   $('deleteBtn').title = c?.linkId ? 'Supprimer le modèle entier' : 'Supprimer (Suppr)';
+  updateClipSoundsButton();
   updateSplitButton();
   $('exportBtn').disabled = projectDuration() <= 0;
   // Les deux icônes restent en place pendant la transition lecture/pause.
@@ -674,6 +676,26 @@ $('toLastFrame').onclick = () => {
 $('splitBtn').onclick = () => { haptic('medium'); splitSelected(); };
 $('deleteBtn').onclick = () => { haptic('medium'); deleteSelected(); };
 $('dupBtn').onclick = () => { const c = selectedClip(); if (c) { haptic('light'); pasteClip(c, clipEnd(c)); } };
+// « Désactiver son des clips » : coupe ou rétablit en un clic le son de toutes les vidéos (pas la musique).
+function updateClipSoundsButton() {
+  const b = $('clipSoundsBtn');
+  const muted = clipSoundsMuted();
+  if (b.dataset.muted === String(muted) && b.disabled === !state.clips.some((x) => stateMod.clipType(x) === 'video')) return;
+  b.dataset.muted = String(muted);
+  b.disabled = !state.clips.some((x) => stateMod.clipType(x) === 'video');
+  const label = muted ? 'Réactiver le son des clips' : 'Désactiver son des clips';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-pressed', String(muted));
+  b.querySelector('use').setAttribute('href', muted ? '#i-vol-off' : '#i-vol-mid');
+}
+$('clipSoundsBtn').onclick = () => {
+  checkpoint();
+  const muted = toggleClipSounds();
+  haptic('light');
+  emit();
+  toast(muted ? 'Son des clips désactivé' : 'Son des clips réactivé');
+};
 $('addVideoTrack').onclick = () => addTrack('video');
 $('addAudioTrack').onclick = () => addTrack('audio');
 $('zoomIn').onclick = () => setZoom(state.pps * 1.3);
