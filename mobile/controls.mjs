@@ -21,6 +21,14 @@ export function editorSheet(body,tray,stage,ios,keyboard=0){
 }
 
 export const ruler=26, gap=5, soundHeight=38, videoHeight=62
+// Réserver de chaque côté une marge tactile dans le parent des poignées.
+// Les secondes et les pixels de l'image restent indépendants de cette marge.
+export const trimGrip=22
+export function blockFrame(start,duration,px,editable){
+  const grip=editable?trimGrip:0
+  const content=editable?duration*px:Math.max(3,duration*px-1)
+  return {left:trimGrip+start*px-grip,width:content+2*grip,grip}
+}
 // Les titres, éléments et sous-titres sont des clips texte sur des pistes vidéo.
 export function compactBlock(track,clip){
   return track.kind==='audio'||(!clip.linkId&&(clip.text!=null||!!clip.audioOnly))

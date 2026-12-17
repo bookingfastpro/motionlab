@@ -8,6 +8,22 @@ import {FILTERS} from '../src/filters.js'
 import {scrubLane} from './controls.mjs'
 import {timeOnBlock} from '../src/playheadSelection.js'
 import {clipEnd} from '../src/state.js'
+import {blockFrame,trimGrip} from './controls.mjs'
+
+test('Les poignées extérieures laissent les deux coupes au même instant, même à zéro et au zoom minimum',()=>{
+  for(const px of [14,60,141,240]){
+    for(const start of [0,4.267]){
+      for(const duration of [.1,2.38]){
+        const {left,width,grip}=blockFrame(start,duration,px,true)
+        assert.equal(grip,22)
+        assert.ok(left>=0)
+        assert.ok(Math.abs(left-trimGrip+grip-start*px)<1e-8)
+        assert.ok(Math.abs(left-trimGrip+width-grip-(start+duration)*px)<1e-8)
+        assert.equal(blockFrame(start,duration,px,false).grip,0)
+      }
+    }
+  }
+})
 
 test('Défilement natif : suivre uniquement la ligne choisie, même après un espace vide',()=>{
   const tracks=['V2','V1','A1'].map(id=>({id,kind:id==='A1'?'audio':'video'}))

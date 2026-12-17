@@ -9,7 +9,7 @@ import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 import {timeOnBlock} from '../src/playheadSelection.js'
 export const gold='#ffda52'
-import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane,scrubLane} from './controls.mjs'
+import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane,scrubLane,trimGrip,blockFrame} from './controls.mjs'
 export {clock}
 
 export function Button({label,run,primary=false,active=false,disabled=false,icon,access,symbol=primary?'check':undefined}:any){
@@ -37,41 +37,44 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
     </Pressable>
     {rows.map(({track,clips,height,sounds:voices}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
-      style={{marginBottom:gap,height,backgroundColor:'#22222e',borderRadius:9,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>
+      style={{marginBottom:gap,height,marginHorizontal:-trimGrip,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>
+      <View pointerEvents="none" style={{position:'absolute',left:trimGrip,right:trimGrip,height,backgroundColor:'#22222e',borderRadius:9}}/>
       {clips.map((c:any)=>{
         const kind=c.linkId?'video':clipType(c),thumb=(mediaOf(c) as any)?.thumb
         const {start,duration}=placement(c,gesture)
         const selected=s.selectedId===c.id&&!s.soundSel
+        const {left,width:blockWidth,grip}=blockFrame(start,duration,px,selected&&!c.linkId)
         const shift=gesture?.id===c.id?gesture.plan?.lane?.shift:0
         const compact=compactBlock(track,c)
         const blockHeight=compact?soundHeight:height
         return <Pressable key={c.id} hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
           height:blockHeight,top:(shift||0)+(height-blockHeight)/2,
-          left:start*px,width:Math.max(3,duration*px-1),zIndex:selected?2:0,opacity:gesture?.id===c.id?.78:1,borderColor:selected?gold:'transparent',
+          left,width:blockWidth,paddingHorizontal:grip+6,zIndex:selected?2:0,opacity:gesture?.id===c.id?.78:1,borderColor:selected?'white':'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
-          {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44}]} resizeMode="repeat" source={{uri:thumb}}/>}
-          <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700',paddingHorizontal:selected&&compact?13:0}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
+          {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44,left:Math.max(0,grip-2),right:Math.max(0,grip-2)}]} resizeMode="repeat" source={{uri:thumb}}/>}
+          <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700'}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
           {!compact&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
           {!c.linkId&&c.keys?.length>0&&visibleKeys(c,px).map((t:number,i:number)=>
             <View key={i} pointerEvents="none" style={{position:'absolute',bottom:3,
-              left:Math.max(0,Math.min(duration*px-13,(t-c.start)*px-6)),width:10,height:10,
+              left:grip+Math.max(0,Math.min(duration*px-13,(t-c.start)*px-6)),width:10,height:10,
               transform:[{rotate:'45deg'}],backgroundColor:gold,borderWidth:1.5,borderColor:'#15151a',zIndex:4}}/>)}
-          {selected&&!c.linkId&&(['left','right'] as const).map(side=><View key={side}
+          {grip>0&&(['left','right'] as const).map(side=><View key={side}
+            accessibilityLabel={side==='left'?'Rogner le début':'Rogner la fin'}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>begin(c.id,side,e)}
             onResponderTerminationRequest={()=>false}
-            style={{position:'absolute',[side]:0,width:Math.min(17,duration*px/3),height:'100%',backgroundColor:gold,justifyContent:'center',alignItems:'center'}}>
-            <View style={{width:2,height:18,backgroundColor:'#15151a'}}/>
+            style={{position:'absolute',[side]:-2,width:grip,top:-2,bottom:-2,zIndex:5,backgroundColor:'white',justifyContent:'center',alignItems:'center'}}>
+            <View pointerEvents="none" style={{width:3,height:20,borderRadius:2,backgroundColor:'#34343f'}}/>
           </View>)}
         </Pressable>
       })}
       {gesture?.plan?.snap!=null&&(gesture.plan.lane?gesture.plan.lane.track===track.id:clips.some((x:any)=>x.id===gesture.id))&&
-        <View pointerEvents="none" style={{position:'absolute',zIndex:4,top:-2,bottom:-2,left:gesture.plan.snap*px-1.5,width:3,borderRadius:2,backgroundColor:gold}}/>}
-      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
+        <View pointerEvents="none" style={{position:'absolute',zIndex:4,top:-2,bottom:-2,left:trimGrip+gesture.plan.snap*px-1.5,width:3,borderRadius:2,backgroundColor:gold}}/>}
+      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:trimGrip+c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
     </Pressable>
     {voices.length>0&&<Pressable onPress={()=>select(null)} style={{height:soundHeight,marginBottom:gap}}>
       {voices.map((x:any)=>{
         const {start,duration}=placement(x,gesture)
-        return <Pressable key={x.id} hitSlop={{top:2,bottom:2}} onPress={e=>{e.stopPropagation();select(x,true)}} style={[css.block,{left:start*px,width:Math.max(3,duration*px-1),borderColor:s.soundSel===x.id?gold:'transparent',backgroundColor:'#25433f'}]}>
+        return <Pressable key={x.id} hitSlop={{top:2,bottom:2}} onPress={e=>{e.stopPropagation();select(x,true)}} style={[css.block,{left:start*px,width:Math.max(3,duration*px-1),borderColor:s.soundSel===x.id?'white':'transparent',backgroundColor:'#25433f'}]}>
           <Text style={{color:'#7ddec0',fontSize:11}} numberOfLines={1}>{x.volume?'♫   '+Math.round(x.volume*100)+' %':'Muet'}</Text>
         </Pressable>})}
     </Pressable>}
@@ -176,7 +179,7 @@ export function Timeline({time,length,version,select,seek,playing,add,join,commi
         <Icon id="plus" color={gold} size={22}/>
       </Pressable>
     </ScrollView>
-    <View pointerEvents="none" style={{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:gold}}>
+    <View pointerEvents="none" style={{position:'absolute',left:'50%',marginLeft:-1,top:0,bottom:0,width:2,backgroundColor:gold}}>
       <View style={{backgroundColor:gold,height:15,width:14,left:-6,borderRadius:6}}/>
     </View>
   </View>
