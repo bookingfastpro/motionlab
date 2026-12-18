@@ -27,7 +27,7 @@ const StillLayer=React.memo(function StillLayer({clip,time,width,height,pose,tex
   const k=pose?pose.scale/base.scale:1
   const x=p[1]+(pose?(pose.x-base.x)*width:0),y=p[2]+(pose?(pose.y-base.y)*height:0)
   return <View style={{position:'absolute',left:x-p[8]/2,top:y-p[9]/2,width:p[8],height:p[9],opacity:p[0],
-    overflow:'hidden',borderRadius:p[10],transform:[{rotate:p[3]+'rad'},{scaleX:p[4]*k},{scaleY:p[5]*k}]}}>
+    overflow:'hidden',borderRadius:p[10],transform:[{rotate:p[3]+(pose?((pose.rot||0)-(base.rot||0))*Math.PI/180:0)+'rad'},{scaleX:p[4]*k},{scaleY:p[5]*k}]}}>
     <Image source={{uri}} resizeMode="stretch" fadeDuration={0} style={{position:'absolute',width:p[13],height:p[14],left:p[11]-p[6],top:p[12]-p[7]}}/>
     {pose&&<View style={[StyleSheet.absoluteFill,{borderWidth:1.5/k,borderColor:gold}]}/>}
   </View>
@@ -75,22 +75,80 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
     const start=gesture.current
     const scale=Math.max(.05,Math.min(8,start.base.scale*(dist?dist/Math.max(1,start.dist):1)))
     const snap=(v:number)=>Math.abs(v)<.012?0:v
-    current.current={x:snap(start.base.x+(x-start.x)/width),y:snap(start.base.y+(y-start.y)/height),scale:Math.abs(scale-1)<.025?1:scale}
+    current.current={...start.base,x:snap(start.base.x+(x-start.x)/width),y:snap(start.base.y+(y-start.y)/height),scale:Math.abs(scale-1)<.025?1:scale}
     set(current.current)
   }
   function finish(ok:boolean){
     const pose=current.current,time=gesture.current?.time??s.time
     current.current=null
-    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale'])placeInScene(clip,key,pose[key],time,width/height)},true)
+    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale','rot'])placeInScene(clip,key,pose[key]||0,time,width/height)},true)
     gesture.current=null
     set(null)
   }
+  // cadre de sélection (façon CapCut) : coins pour la taille, poignée pour pivoter
+  // même géométrie que l'aperçu (modelPose) : cadrage, recadrage et taille compris
+  const m:any=mediaOf(clip)
+  const base0=propsAt(clip,s.time),live=pose||base0
+  const g=m?.width&&!textures.has(clip.id)?modelPose(clip,s.time,width,height,m.width,m.height,true):[]
+  const k=live.scale/(base0.scale||1)
+  const bw=g.length?Math.abs(g[8]*g[4])*k:0,bh=g.length?Math.abs(g[9]*g[5])*k:0
+  const cx=g.length?g[1]+(live.x-base0.x)*width:0,cy=g.length?g[2]+(live.y-base0.y)*height:0
+  const turn=g.length?g[3]*180/Math.PI+((live.rot||0)-(base0.rot||0)):0
+  function handle(kind:string){
+    return {
+      onStartShouldSetResponder:()=>true,onResponderTerminationRequest:()=>false,
+      onResponderGrant:(e:any)=>{
+        pause()
+        const base=propsAt(clip,s.time),{locationX,locationY,pageX,pageY}=e.nativeEvent
+        gesture.current={time:s.time,base,pageX,pageY,lx:locationX,ly:locationY,
+          // centre du clip en coordonnées de page : déduit du point touché et de la position du doigt dans l'aperçu
+          px:pageX-(e.nativeEvent.locationX??0),py:pageY-(e.nativeEvent.locationY??0)}
+        frame.current?.measureInWindow((ox:number,oy:number)=>{if(gesture.current)gesture.current.origin=[ox+cx,oy+cy]})
+      },
+      onResponderMove:(e:any)=>{
+        const g=gesture.current
+        if(!g?.origin)return
+        const [ox,oy]=g.origin,{pageX,pageY}=e.nativeEvent
+        const dx=pageX-ox,dy=pageY-oy,b=g.base
+        if(kind==='rot'){
+          g.a0??=Math.atan2(dy,dx)
+          let a=(b.rot||0)+(Math.atan2(dy,dx)-g.a0)*180/Math.PI
+          a=((a+540)%360)-180
+          for(const t of [-180,-90,0,90,180])if(Math.abs(a-t)<4)a=t
+          current.current={...b,rot:Math.round(a)}
+        }else{
+          g.d0??=Math.max(1,Math.hypot(dx,dy))
+          const sc=Math.max(.05,Math.min(8,b.scale*Math.hypot(dx,dy)/g.d0))
+          current.current={...b,scale:Math.abs(sc-1)<.025?1:sc}
+        }
+        set(current.current)
+      },
+      onResponderRelease:()=>finish(true),onResponderTerminate:()=>finish(false),
+    }
+  }
+  const frame=useRef<any>(null)
+  const quick=(fn:()=>void)=>commit(fn,true)
   return <View style={{position:'absolute',width,height,overflow:'hidden'}} onStartShouldSetResponder={()=>true}
     onResponderGrant={sample} onResponderMove={sample} onResponderRelease={()=>finish(true)} onResponderTerminate={()=>finish(false)}>
     {!playing&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:s.background,opacity:pose?1:0}]}>
       {layers.map((layer:any)=><StillLayer key={layer.id} clip={layer} time={s.time} width={width} height={height}
         textures={textures} pose={layer===clip?pose||propsAt(clip,s.time):null}/>)}
-      {pose&&<Text style={{position:'absolute',top:8,color:gold,padding:5,borderRadius:6,backgroundColor:'#15151dcc',alignSelf:'center',fontVariant:['tabular-nums']}}>{Math.round(pose.scale*100)} %</Text>}
+      {pose&&<Text style={{position:'absolute',top:8,color:gold,padding:5,borderRadius:6,backgroundColor:'#15151dcc',alignSelf:'center',fontVariant:['tabular-nums']}}>{Math.round(pose.scale*100)} %{pose.rot?' · '+Math.round(pose.rot)+'°':''}</Text>}
+    </View>}
+    <View ref={frame} pointerEvents="none" style={StyleSheet.absoluteFill}/>
+    {!playing&&bw>0&&<View pointerEvents="box-none" style={{position:'absolute',left:cx-bw/2,top:cy-bh/2,width:bw,height:bh,borderWidth:1.5,borderColor:gold,transform:[{rotate:turn+'deg'}]}}>
+      {[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=><View key={u+'-'+v} {...handle('size')} hitSlop={14} accessibilityLabel="Agrandir ou réduire"
+        style={{position:'absolute',left:u*bw-8,top:v*bh-8,width:16,height:16,borderRadius:8,backgroundColor:'#fff',borderWidth:1.5,borderColor:gold}}/>)}
+      <View {...handle('rot')} hitSlop={12} accessibilityLabel="Pivoter" style={{position:'absolute',left:bw/2-14,top:Math.min(bh+10,height-cy+bh/2-34),width:28,height:28,borderRadius:14,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'}}>
+        <Icon id="reset" size={15} color="#1b1a22"/></View>
+    </View>}
+    {!playing&&!pose&&bw>0&&<View style={{position:'absolute',top:Math.max(6,Math.min(height-44,cy-bh/2-46)),alignSelf:'center',flexDirection:'row',gap:2,padding:3,borderRadius:11,backgroundColor:'#1b1a22ee',borderWidth:1,borderColor:'#ffffff22'}}>
+      {([['layer-video',clip.fit==='cover'?'Ajuster':'Remplir',()=>quick(()=>{clip.fit=clip.fit==='cover'?'contain':'cover'})],
+        ['move','Retourner',()=>quick(()=>{clip.flip=!clip.flip})],
+        ['al-center','Recentrer',()=>quick(()=>{for(const k of ['x','y'])placeInScene(clip,k,0,s.time,width/height)})],
+        ['reset','Origine',()=>quick(()=>{for(const [k,v] of [['x',0],['y',0],['scale',1],['rot',0]] as [string,number][])placeInScene(clip,k,v,s.time,width/height)})]] as [string,string,()=>void][]).map(([ic,label,run])=>
+        <Pressable key={label} onPress={run} accessibilityRole="button" accessibilityLabel={label} style={({pressed})=>({paddingHorizontal:8,height:34,flexDirection:'row',alignItems:'center',gap:4,borderRadius:8,opacity:pressed?.6:1})}>
+          <Icon id={ic} size={16}/><Text style={{color:'#e4e3ee',fontSize:11,fontWeight:'600'}}>{label}</Text></Pressable>)}
     </View>}
   </View>
 }

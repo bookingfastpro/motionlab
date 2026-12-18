@@ -1522,6 +1522,8 @@ export function draw() {
 }
 
 /** Clip visible le plus haut sous le point (coordonnées du canvas). */
+/** Boîte dessinée du clip `id` dans l'aperçu (pixels du canvas, avant rotation), ou null. */
+export function boxOf(id) { return boxes.find((b) => b.id === id) || null; }
 export function hitTest(x, y) {
   for (let i = boxes.length - 1; i >= 0; i--) {
     const b = boxes[i];

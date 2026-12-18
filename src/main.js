@@ -364,6 +364,7 @@ cv.addEventListener('pointermove', (e) => {
     placePreview(c, 'x', snap(cvPinch.x0 + ((p.mx - cvPinch.mx0) * kx) / cv.width), cvPinch.t);
     placePreview(c, 'y', snap(cvPinch.y0 + ((p.my - cvPinch.my0) * ky) / cv.height), cvPinch.t);
     player.draw();
+    updateSel();
     return;
   }
   const d = cvDrag;
@@ -372,6 +373,7 @@ cv.addEventListener('pointermove', (e) => {
   placePreview(d.c, 'x', snap(d.cx + ((e.clientX - d.x0) * kx) / cv.width), d.t);
   placePreview(d.c, 'y', snap(d.cy + ((e.clientY - d.y0) * ky) / cv.height), d.t);
   player.draw();
+  updateSel();
 });
 const cvRelease = (e) => {
   if (!touchPts.delete(e.pointerId)) return;
@@ -380,6 +382,189 @@ const cvRelease = (e) => {
 };
 cv.addEventListener('pointerup', cvRelease);
 cv.addEventListener('pointercancel', cvRelease);
+
+// ---------- cadre de sélection sur l'aperçu (façon CapCut) ----------
+// Quatre points d'angle pour agrandir ou réduire, une poignée pour pivoter, une barre d'options au-dessus.
+const selBox = document.createElement('div');
+selBox.className = 'stage-sel';
+selBox.hidden = true;
+selBox.innerHTML = '<i class="ss-h" data-h="nw"></i><i class="ss-h" data-h="ne"></i><i class="ss-h" data-h="se"></i><i class="ss-h" data-h="sw"></i>'
+  + `<button class="ss-rot" data-h="rot" aria-label="Pivoter (Maj : par pas de 15°)" title="Pivoter (Maj : par pas de 15°)">${icon('reset')}</button><span class="ss-angle" hidden></span>`;
+const selBar = document.createElement('div');
+selBar.className = 'stage-bar';
+selBar.setAttribute('role', 'toolbar');
+selBar.setAttribute('aria-label', 'Options du clip');
+selBar.hidden = true;
+cv.parentElement.append(selBox, selBar);
+const SEL_ACTIONS = {
+  replace: ['upload', 'Remplacer le média'], fit: ['layer-video', 'Remplir ou ajuster au cadre'], flip: ['move', 'Retourner'],
+  center: ['al-center', 'Recentrer'], freeze: ['freeze', 'Figer l’image (3 s)'], dup: ['copy', 'Dupliquer'], del: ['trash', 'Supprimer'], more: ['dots', 'Plus d’options'],
+};
+let selGeom = null, selKey = '';
+function selClipOnStage() {
+  const c = selectedClip();
+  if (!c || c.linkId || state.soundSel || state.playing || stateMod.clipType(c) === 'audio') return null;
+  const b = player.boxOf?.(c.id);
+  return b ? { c, b } : null;
+}
+function updateSel() {
+  const hit = selClipOnStage();
+  if (!hit) { selBox.hidden = true; selBar.hidden = true; selGeom = null; return; }
+  const { c, b } = hit, t = state.time;
+  const r = cv.getBoundingClientRect(), host = cv.parentElement.getBoundingClientRect();
+  const k = r.width / cv.width;
+  const rot = valueAt(c, 'rot', t) || 0;
+  const cx = r.left - host.left + (b.x + b.w / 2) * k, cy = r.top - host.top + (b.y + b.h / 2) * k;
+  const w = b.w * k, h = b.h * k;
+  selGeom = { c, cx, cy, w, h, rot, k, r };
+  selBox.hidden = false;
+  selBox.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px;transform:rotate(${rot}deg)`;
+  // la barre reste droite, au-dessus de la boîte (ou dessous si elle sort de l'aperçu)
+  const a = (rot * Math.PI) / 180, ext = Math.abs(w / 2 * Math.sin(a)) + Math.abs(h / 2 * Math.cos(a));
+  const type = stateMod.clipType(c);
+  const key = `${c.id}|${type}|${c.fit}|${c.flip}`;
+  if (key !== selKey) {
+    selKey = key;
+    const list = type === 'text' ? ['center', 'dup', 'del', 'more'] : ['replace', 'fit', 'flip', 'center', ...(type === 'video' ? ['freeze'] : []), 'dup', 'del', 'more'];
+    selBar.innerHTML = list.map((id) => {
+      const [ic, label] = SEL_ACTIONS[id];
+      const on = (id === 'fit' && c.fit === 'cover') || (id === 'flip' && c.flip);
+      return `<button data-sa="${id}" class="${on ? 'on' : ''}${id === 'del' ? ' danger' : ''}" title="${label}" aria-label="${label}"${id === 'fit' || id === 'flip' ? ` aria-pressed="${on}"` : ''}>${icon(ic)}</button>`;
+    }).join('');
+  }
+  selBar.hidden = false;
+  const bw = selBar.offsetWidth, top = cy - ext - 52;
+  selBar.style.left = `${Math.max(4, Math.min(host.width - bw - 4, cx - bw / 2))}px`;
+  // pas de place au-dessus (clip plein cadre) : la barre se pose dans le haut du clip, comme sur CapCut
+  selBar.style.top = `${top < 4 ? Math.max(4, cy - ext + 10) : top}px`;
+  // poignée de rotation dans le clip quand elle sortirait de l'aperçu
+  selBox.classList.toggle('rot-in', cy + ext + 44 > host.height);
+}
+const selDo = {
+  replace: () => { const i = $('replaceInput'); if (i) i.click(); else toast('Ouvre les réglages du clip pour remplacer le média.'); },
+  fit: (c) => { checkpoint(); c.fit = c.fit === 'cover' ? 'contain' : 'cover'; emit(); toast(c.fit === 'cover' ? 'Remplit le cadre' : 'Ajusté au cadre'); },
+  flip: (c) => { checkpoint(); c.flip = !c.flip; emit(); },
+  center: (c) => { checkpoint(); placePreview(c, 'x', 0, state.time); placePreview(c, 'y', 0, state.time); emit(); },
+  freeze: () => $('freezeBtn').click(),
+  dup: () => $('dupBtn').click(),
+  del: () => $('deleteBtn').click(),
+  more: (c, b) => openSelMenu(c, b),
+};
+selBar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sa]');
+  const c = selectedClip();
+  if (b && c) { haptic('light'); selDo[b.dataset.sa](c, b); }
+});
+// menu « … » : les mêmes actions que CapCut, plus nos raccourcis
+function openSelMenu(c, anchor) {
+  document.querySelector('.stage-menu')?.remove();
+  const type = stateMod.clipType(c), t = state.time;
+  const items = [
+    ['copy', 'Copier', 'Ctrl+C', () => { clipboard = JSON.parse(JSON.stringify(c)); toast('Clip copié'); }],
+    ['plus', 'Coller au curseur', 'Ctrl+V', () => clipboard && pasteClip(clipboard, state.time), !clipboard],
+    ['copy', 'Dupliquer', 'Ctrl+D', () => $('dupBtn').click()],
+    ['cut', 'Couper au curseur', 'S', () => $('splitBtn').click(), $('splitBtn').disabled],
+    ['trash', 'Supprimer', 'Suppr', () => $('deleteBtn').click()],
+    null,
+    type !== 'text' && ['upload', 'Remplacer le média', '', selDo.replace],
+    type === 'video' && ['freeze', 'Figer l’image (3 s)', '', () => $('freezeBtn').click(), $('freezeBtn').disabled],
+    type !== 'text' && ['move', c.flip ? 'Annuler le retournement' : 'Retourner horizontalement', '', () => selDo.flip(c)],
+    type !== 'text' && ['layer-video', c.fit === 'cover' ? 'Ajuster au cadre' : 'Remplir le cadre', '', () => selDo.fit(c)],
+    ['al-center', 'Recentrer', '', () => selDo.center(c)],
+    ['reset', 'Taille, position et rotation d’origine', '', () => { checkpoint(); for (const [k, v] of [['x', 0], ['y', 0], ['scale', 1], ['rot', 0]]) placePreview(c, k, v, t); emit(); }],
+    null,
+    ['sliders', 'Réglages du clip', '', () => openTool('props')],
+  ].filter((x) => x !== false);
+  const m = document.createElement('div');
+  m.className = 'stage-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = items.map((it, i) => it ? `<button role="menuitem" data-i="${i}"${it[4] ? ' disabled' : ''}>${icon(it[0])}<span>${it[1]}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}</button>` : '<hr>').join('');
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect(), mr = m.getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - mr.width - 8, r.right - mr.width))}px`;
+  m.style.top = `${r.bottom + 6 + mr.height > innerHeight ? Math.max(8, r.top - mr.height - 6) : r.bottom + 6}px`;
+  const close = () => { m.remove(); removeEventListener('pointerdown', outside, true); removeEventListener('keydown', esc, true); };
+  const outside = (e) => { if (!m.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; close(); items[+b.dataset.i][3](); };
+  setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', esc, true); });
+  m.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+}
+// poignées : taille (coins), rotation (en bas)
+let selDrag = null;
+selBox.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('[data-h]')?.dataset.h;
+  if (!h || !selGeom) return;
+  e.preventDefault(); e.stopPropagation();
+  selBox.setPointerCapture(e.pointerId);
+  const host = cv.parentElement.getBoundingClientRect();
+  const { c, cx, cy } = selGeom, t = state.time;
+  const px = e.clientX - host.left - cx, py = e.clientY - host.top - cy;
+  checkpoint();
+  if (state.playing) player.pause();
+  selDrag = { h, c, t, host, cx, cy, d0: Math.hypot(px, py) || 1, a0: Math.atan2(py, px), s0: valueAt(c, 'scale', t), r0: valueAt(c, 'rot', t) || 0 };
+  document.body.classList.add('stage-dragging');
+});
+selBox.addEventListener('pointermove', (e) => {
+  const d = selDrag;
+  if (!d) return;
+  const px = e.clientX - d.host.left - d.cx, py = e.clientY - d.host.top - d.cy;
+  if (d.h === 'rot') {
+    let a = d.r0 + ((Math.atan2(py, px) - d.a0) * 180) / Math.PI;
+    a = ((a + 540) % 360) - 180;
+    if (e.shiftKey) a = Math.round(a / 15) * 15;
+    else for (const m of [-180, -90, 0, 90, 180]) if (Math.abs(a - m) < 4) a = m; // aimant aux angles droits
+    placePreview(d.c, 'rot', Math.round(a * 10) / 10, d.t);
+    const lab = selBox.querySelector('.ss-angle');
+    lab.hidden = false; lab.textContent = `${Math.round(a)}°`;
+  } else {
+    let sc = d.s0 * (Math.hypot(px, py) / d.d0);
+    if (Math.abs(sc - 1) < 0.03) sc = 1; // aimant à la taille d'origine
+    placePreview(d.c, 'scale', Math.max(0.05, Math.min(8, sc)), d.t);
+  }
+  player.draw();
+  updateSel();
+});
+const selUp = () => {
+  if (!selDrag) return;
+  selDrag = null;
+  selBox.querySelector('.ss-angle').hidden = true;
+  document.body.classList.remove('stage-dragging');
+  emit('props');
+};
+selBox.addEventListener('pointerup', selUp);
+selBox.addEventListener('pointercancel', selUp);
+addEventListener('resize', () => requestAnimationFrame(updateSel));
+
+// format du projet en coin d'aperçu (comme CapCut) : un toucher pour passer en 9:16, 16:9, 1:1 ou 4:5
+const ratioBox = document.createElement('div');
+ratioBox.className = 'stage-ratio';
+const RATIOS = [['9:16', 'TikTok, Reels, Shorts'], ['16:9', 'YouTube, écran'], ['1:1', 'Carré'], ['4:5', 'Portrait Instagram']];
+ratioBox.innerHTML = `<button class="sr-cur" aria-haspopup="true" aria-expanded="false" title="Format de la vidéo"></button><div class="sr-list" role="menu" hidden>${RATIOS.map(([a, n]) =>
+  `<button role="menuitemradio" data-aspect="${a}"><i class="sr-shape" style="aspect-ratio:${a.replace(':', '/')}"></i><b>${a}</b><span>${n}</span></button>`).join('')}</div>`;
+cv.parentElement.append(ratioBox);
+const ratioCur = ratioBox.querySelector('.sr-cur'), ratioList = ratioBox.querySelector('.sr-list');
+function updateRatio() {
+  if (ratioCur.textContent !== state.aspect) ratioCur.textContent = state.aspect;
+  ratioList.querySelectorAll('[data-aspect]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.aspect === state.aspect)));
+}
+ratioCur.onclick = (e) => { e.stopPropagation(); ratioList.hidden = !ratioList.hidden; ratioCur.setAttribute('aria-expanded', String(!ratioList.hidden)); };
+ratioList.addEventListener('click', () => { ratioList.hidden = true; ratioCur.setAttribute('aria-expanded', 'false'); });
+document.addEventListener('pointerdown', (e) => { if (!ratioBox.contains(e.target)) ratioList.hidden = true; }, true);
+updateRatio();
+
+// grand écran : la lecture passe au centre de la barre de la timeline (plus de hauteur pour l'aperçu)
+const transportEl = document.querySelector('.transport'), transportHome = transportEl.parentElement;
+const tlBar = document.querySelector('.tl-toolbar'), tlSpacer = tlBar.querySelector('.spacer');
+const transportSpot = document.createElement('div');
+transportSpot.className = 'spacer';
+const wide = matchMedia('(min-width: 901px)');
+function placeTransport() {
+  if (wide.matches && transportEl.parentElement !== tlBar) { tlSpacer.after(transportEl, transportSpot); document.body.classList.add('transport-in-tl'); }
+  else if (!wide.matches && transportEl.parentElement === tlBar) { transportHome.append(transportEl); transportSpot.remove(); document.body.classList.remove('transport-in-tl'); }
+}
+wide.addEventListener('change', placeTransport);
+placeTransport();
 
 // ---------- médias ----------
 let lastLibKey = '';
@@ -763,6 +948,7 @@ $('zoom').oninput = (e) => setZoom(+e.target.value);
 $('exportBtn').onclick = openExport;
 
 player.onTick((ended) => {
+  if (!selBox.hidden || !state.playing) updateSel();
   timeline.updatePlayhead(state.playing);
   if (!state.playing) refreshIfKeyed();
   updateTimecode(true);
@@ -841,6 +1027,8 @@ onLayoutChange(() => timeline.render());
 // ---------- réaction aux changements ----------
 let lastSelected = null;
 onChange((what, detail) => {
+  if (what !== 'proxy') requestAnimationFrame(updateSel);
+  if (what !== 'proxy') updateRatio();
   if (state.playing) stopSoundPreview();
   if (what !== 'proxy' && what !== 'transport' && what !== 'selection' && current.id) scheduleSave();
   const nameInput = $('projectName');
