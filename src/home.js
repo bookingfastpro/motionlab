@@ -74,7 +74,8 @@ export function closeHome() {
 async function renderHome() {
   const all = await listProjects();
   // les projets vides (jamais remplis) ne sont pas listés, sauf celui qui est ouvert
-  const projects = all.filter((p) => !p.template && p.clips > 0);
+  // (un design vide, jamais rempli, n'est pas listé non plus)
+  const projects = all.filter((p) => !p.template && (p.kind === 'design' ? p.layers > 0 : p.clips > 0));
   const templates = all.filter((p) => p.template);
   const aspect = localStorage.getItem(ASPECT_KEY) || '9:16';
 
@@ -110,10 +111,11 @@ async function renderHome() {
 
 function card(p) {
   const name = p.template ? p.name.replace(/^⭐\s*/, '') : p.name;
+  const design = p.kind === 'design';
   return `<div class="hp" data-id="${p.id}">
-    <button class="hp-thumb" data-open="${p.id}" style="aspect-ratio:${ratio(p.aspect)}" aria-label="${esc(p.template ? `Utiliser le modèle ${name}` : `Ouvrir ${name}`)}">
-      ${p.thumb ? `<img src="${p.thumb}" alt="" loading="lazy" />` : icon('layer-video')}
-      <span class="hp-dur">${fmt(p.duration, false)}</span>
+    <button class="hp-thumb" data-open="${p.id}" style="aspect-ratio:${design ? `${p.w} / ${p.h}` : ratio(p.aspect)}" aria-label="${esc(p.template ? `Utiliser le modèle ${name}` : `Ouvrir ${name}`)}">
+      ${p.thumb ? `<img src="${p.thumb}" alt="" loading="lazy" />` : icon(design ? 'media' : 'layer-video')}
+      ${design ? `<span class="hp-kind">Image</span>${p.pages > 1 ? `<span class="hp-dur">${p.pages} pages</span>` : ''}` : `<span class="hp-dur">${fmt(p.duration, false)}</span>`}
     </button>
     <div class="hp-row">
       <div class="hp-txt"><b title="${esc(name)}">${esc(name)}</b><small>${p.template ? 'Modèle' : ago(p.updatedAt)}</small></div>
@@ -184,6 +186,7 @@ async function onClick(e) {
     $('homeFormats').querySelectorAll('.hf').forEach((b) => { const on = b === fmtBtn; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     return;
   }
+  if (t.closest('#homeNewImage')) { chooseDesignFormat(); return; }
   if (t.closest('#homeNew')) { startWithPick({ aspect: localStorage.getItem(ASPECT_KEY) || '9:16', pick: 'video/*,image/*' }); return; }
   const st = t.closest('[data-start]');
   if (st) {
@@ -201,6 +204,7 @@ async function onClick(e) {
     const p = all.find((x) => x.id === open.dataset.open);
     if (!p) return;
     haptic('light');
+    if (p.kind === 'design') return openDesign(p.id);
     if (p.template) {
       const nid = await duplicateProject(p.id, { name: `${p.name.replace(/^⭐\s*/, '')} – nouveau` });
       await openProject(nid);
@@ -265,4 +269,48 @@ async function menuAction(act, id) {
     toast(`Erreur : ${err.message}`, 'error');
   }
   renderHome();
+}
+
+// ---------- mode Image ----------
+/** Ouvre l'éditeur d'image ; à sa fermeture, retour à l'accueil (ou à l'éditeur vidéo après « Animer en vidéo »). */
+async function openDesign(target) {
+  const { openStudio } = await import('./design/editor.js');
+  await openStudio(target, {
+    onClose: async (reason = {}) => {
+      if (reason.openEditor) { hooks.onOpened(); closeHome(); return; }
+      await renderHome();
+    },
+  });
+}
+/** Choix du format d'une nouvelle image (formats courants, impression, taille libre). */
+async function chooseDesignFormat() {
+  await import('./design/design.css');
+  const { FORMATS, createDesign, customFormat, sizeLabel } = await import('./design/model.js');
+  const { newDesignId } = await import('./design/store.js');
+  const dlg = document.createElement('dialog');
+  dlg.className = 'st-dialog fmt-dialog';
+  const cats = [...new Set(FORMATS.map((f) => f.cat))];
+  dlg.innerHTML = `<header><h2>Nouvelle image</h2><button data-x aria-label="Fermer">${icon('close')}</button></header>
+    <div class="sp-formats">${cats.map((c) => `<h3>${esc(c)}</h3>${FORMATS.filter((f) => f.cat === c).map((f) => `<button class="sp-fmt" data-f="${f.id}"><i style="aspect-ratio:${f.w}/${f.h}"></i><span><b>${esc(f.name)}</b><small>${esc(sizeLabel({ ...f, dpi: 300, unit: f.unit || 'px' }))}</small></span></button>`).join('')}`).join('')}
+      <h3>Taille personnalisée</h3><div class="sp-fields"><label>Largeur<input type="number" data-cw value="1080"></label><label>Hauteur<input type="number" data-ch value="1080"></label>
+      <label>Unité<select data-cu><option value="px">px</option><option value="mm">mm</option><option value="cm">cm</option></select></label></div>
+      <button class="sp-primary" data-custom>Créer à cette taille</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.onclick = async (e) => {
+    if (e.target.closest('[data-x]') || e.target === dlg) return close();
+    let format = null;
+    const f = e.target.closest('[data-f]');
+    if (f) format = FORMATS.find((x) => x.id === f.dataset.f);
+    if (e.target.closest('[data-custom]')) {
+      try { format = customFormat(+dlg.querySelector('[data-cw]').value, +dlg.querySelector('[data-ch]').value, dlg.querySelector('[data-cu]').value); }
+      catch (err) { toast(err.message, 'error'); return; }
+    }
+    if (!format) return;
+    close();
+    haptic('light');
+    await openDesign({ rec: { id: newDesignId(), name: `${format.name} sans titre` }, design: createDesign(format) });
+  };
 }

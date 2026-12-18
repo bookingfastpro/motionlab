@@ -119,8 +119,17 @@ export function scheduleSave() {
 
 // ---------- liste des projets ----------
 export const listProjects = () => tx('projects', 'readonly', (s) => req(s.getAll()))
-  .then((all) => all.map(({ data, ...meta }) => ({ ...meta, aspect: data.aspect || '9:16', clips: data.clips.length, duration: data.clips.reduce((m, c) => Math.max(m, c.start + (c.out - c.in) / c.speed), 0) }))
+  .then((all) => all.map(({ data, ...meta }) => ({
+    ...meta, kind: data.kind || 'video', aspect: data.aspect || '9:16', clips: data.clips.length,
+    duration: data.clips.reduce((m, c) => Math.max(m, c.start + (c.out - c.in) / c.speed), 0),
+    // designs (mode Image) : taille et nombre de pages pour la carte de l'accueil
+    ...(data.kind === 'design' ? { w: data.design.w, h: data.design.h, pages: data.design.pages.length,
+      layers: data.design.pages.reduce((n, pg) => n + pg.layers.length, 0) } : {}),
+  }))
     .sort((a, b) => b.updatedAt - a.updatedAt));
+/** Enregistrement brut d'un projet (vidéo ou design), pour le mode Image. */
+export const getRecord = (id) => tx('projects', 'readonly', (s) => req(s.get(id)));
+export const putRecord = (rec) => tx('projects', 'readwrite', (s) => { s.put(rec); });
 
 let resetPlayer = () => {};
 export const setPlayerReset = (fn) => { resetPlayer = fn; };
@@ -242,7 +251,9 @@ export async function deleteProject(id) {
 export async function boot() {
   const last = localStorage.getItem('studio.last');
   const list = await listProjects();
-  const target = list.find((p) => p.id === last && !p.template) || list.find((p) => !p.template);
+  // les designs (mode Image) s'ouvrent depuis l'accueil, jamais dans l'éditeur vidéo
+  const videos = list.filter((p) => p.kind !== 'design');
+  const target = videos.find((p) => p.id === last && !p.template) || videos.find((p) => !p.template);
   if (target) await openProject(target.id);
   else await newProject();
 }
