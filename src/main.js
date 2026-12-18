@@ -89,7 +89,7 @@ function openTool(name) {
     body.classList.remove('drawer-closed');
   }
   tool = name;
-  document.querySelectorAll('.rail [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === name));
+  document.querySelectorAll('.rail [data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === (name === 'audio' ? 'sounds' : name)));
   if (name !== 'props') {
     document.querySelectorAll('.tool-panel').forEach((p) => { p.hidden = p.dataset.panel !== name; });
   }
@@ -594,6 +594,11 @@ function updateSplitButton() {
   const c = selectedClip();
   const disabled = !c || !!c.linkId || !(state.time > c.start && state.time < clipEnd(c));
   if ($('splitBtn').disabled !== disabled) $('splitBtn').disabled = disabled;
+  // figer : une vidéo sous la tête de lecture (sélectionnée ou non)
+  const t = state.time;
+  const video = (x) => stateMod.clipType(x) === 'video' && t >= x.start && t < clipEnd(x);
+  const freeze = !(c ? video(c) : state.clips.some(video));
+  if ($('freezeBtn').disabled !== freeze) $('freezeBtn').disabled = freeze;
 }
 function updateButtons() {
   $('undo').disabled = !canUndo();
@@ -604,6 +609,7 @@ function updateButtons() {
   $('deleteBtn').title = c?.linkId ? 'Supprimer le modèle entier' : 'Supprimer (Suppr)';
   updateClipSoundsButton();
   updateSplitButton();
+  $('stillBtn').disabled = projectDuration() <= 0;
   $('exportBtn').disabled = projectDuration() <= 0;
   // Les deux icônes restent en place pendant la transition lecture/pause.
   const pb = $('playBtn');
@@ -704,6 +710,11 @@ $('clipSoundsBtn').onclick = () => {
 $('addVideoTrack').onclick = () => addTrack('video');
 $('addAudioTrack').onclick = () => addTrack('audio');
 $('zoomIn').onclick = () => setZoom(state.pps * 1.3);
+// tout le montage dans la largeur de la timeline
+function fitTimeline() { const w = $('tlScroll').clientWidth - 60; setZoom(w / Math.max(1, projectDuration())); $('tlScroll').scrollLeft = 0; }
+$('fitTl').onclick = fitTimeline;
+// « Audio » regroupe la bibliothèque (musiques, bruitages) et l'import, la voix off, la voix IA
+document.querySelectorAll('.audio-switch [data-go]').forEach((b) => { b.onclick = () => openTool(b.dataset.go); });
 $('zoomOut').onclick = () => setZoom(state.pps / 1.3);
 
 // ---------- voix off ----------
@@ -772,6 +783,7 @@ window.addEventListener('keydown', (e) => {
   else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (!mod && e.key.toLowerCase() === 's') { e.preventDefault(); splitSelected(); }
+  else if (!mod && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); fitTimeline(); }
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); import('./capcutTools.js').then((m) => m.marker()); }
   else if (!mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); import('./capcutTools.js').then((m) => m.jumpMarker(e.key === 'ArrowRight' ? 1 : -1)); }
   else if (!mod && e.key.toLowerCase() === 't') { e.preventDefault(); addText(); }

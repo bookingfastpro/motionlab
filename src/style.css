@@ -1453,3 +1453,42 @@ dialog.scene-dialog { width:min(94vw,920px); max-height:94dvh; overflow:auto }
   background: var(--mk, #ffd23f); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); filter: drop-shadow(0 1px 2px #0008);
 }
 .tl-marker:hover, .tl-marker:focus-visible { transform: scale(1.25); outline: none; }
+
+/* réglages du clip : groupes en rail d'icônes (à droite sur grand écran), sous-onglets en pastilles */
+.irail { display: flex; gap: 2px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; background: var(--g800); }
+.irail::-webkit-scrollbar { display: none; }
+.irail button {
+  flex: 1 0 auto; min-width: 54px; flex-direction: column; gap: 4px; min-height: 0; padding: 8px 4px 9px; border-radius: 0;
+  background: transparent; color: var(--faint); font-size: 10.5px; font-weight: 600; position: relative;
+}
+.irail button svg { width: 19px; height: 19px; }
+.irail button:hover:not(.on) { color: var(--text); background: transparent; }
+.irail button.on { color: var(--text); }
+.irail button.on::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: -1px; height: 2px; border-radius: 2px; background: var(--beam); }
+.isub { display: flex; gap: 4px; margin: 10px 12px 0; padding: 3px; border-radius: 10px; background: var(--g850); }
+.isub button { flex: 1; min-height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.isub button:hover:not(.on) { color: var(--text); background: transparent; }
+.isub button.on { background: var(--g600); color: var(--text); }
+@media (min-width: 901px) {
+  #propsBody:has(> .irail) {
+    display: grid; grid-template-columns: minmax(0, 1fr) 66px; grid-template-rows: auto auto 1fr; align-items: start;
+    background: linear-gradient(var(--line), var(--line)) no-repeat right 66px top / 1px 100%;
+  }
+  #propsBody:has(> .irail) > .insp-hero { grid-column: 1; grid-row: 1; }
+  #propsBody:has(> .irail) > .isub { grid-column: 1; grid-row: 2; }
+  #propsBody:has(> .irail) > .insp-body { grid-column: 1; grid-row: 3; }
+  .irail {
+    grid-column: 2; grid-row: 1 / span 3; align-self: start; flex-direction: column; gap: 2px; padding: 10px 5px;
+    border-bottom: 0; overflow: visible; background: transparent;
+  }
+  .irail button { flex: 0 0 auto; width: 100%; min-width: 0; padding: 9px 2px 8px; border-radius: 10px; font-size: 10px; line-height: 1.15; text-align: center; }
+  .irail button.on { background: var(--g700); }
+  .irail button.on::after { left: -5px; right: auto; top: 24%; bottom: 24%; width: 3px; height: auto; }
+}
+@media (max-width: 900px) { .inspector .irail { top: 26px; } }
+
+/* « Audio » : bibliothèque ou import et voix, dans le même panneau */
+.audio-switch { display: flex; gap: 4px; padding: 3px; margin: 0 0 12px; border-radius: 10px; background: var(--g850); }
+.audio-switch button { flex: 1; min-height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.audio-switch button:hover:not(.on) { color: var(--text); background: transparent; }
+.audio-switch button.on { background: var(--g600); color: var(--text); }

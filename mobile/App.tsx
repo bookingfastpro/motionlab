@@ -178,6 +178,9 @@ function Studio(){
   useEffect(()=>{if(!project)projects().then(setList).catch(fail)},[project])
   useEffect(()=>{if(!project&&!design)listDesigns().then(setDesigns).catch(fail)},[project,design])
   const [keyClip,showKeys]=useState<string|null>(null)
+  // barre d'un clip : familles d'outils (façon éditeurs mobiles), une sous-barre s'ouvre au toucher
+  const [bar,setBar]=useState('')
+  useEffect(()=>setBar(''),[s.selectedId])
   const select=useCallback((id:string|null,at=s.time,soundOnly=false)=>{
     showKeys(null)
     s.soundSel=soundOnly?id:null;s.selectedId=id
@@ -647,46 +650,43 @@ function Studio(){
           {(s.markers||[]).length>0&&<Tap id="later" label="Repère" access="Aller au marqueur suivant" run={()=>{const m=nextMarker(s.time,1)||s.markers[0];transport(m.t)}}/>}</>:<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{parts.some((p:any)=>p.frame)&&<Tap id="tpl" label="Modifier" run={()=>show('Modèle')}/>}{modelTitles.length>0&&<Tap id="type" label="Textes" run={()=>show('Textes du modèle')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
-            {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>editElement('Contenu')}/>}
-            {['image','video'].includes(kind)&&<>
-              {ios&&<Tap id="sliders" label="Ajuster" run={()=>show('Ajuster')}/>}
-              {ios&&<Tap id="diamond" label="Images clés" run={()=>{
-                transport(edit.isActive(c,s.time)?s.time:c.start)
-                showKeys(keyClip===c.id?null:c.id)
-              }}/>}
-              <Tap id="filter" label="Filtres" run={()=>show('Filtres')}/>{ios&&<Tap id="palette" label="LUT" run={()=>show('LUT')}/>}<Tap id="fx" label="Effets +" run={()=>show('Effets +')}/></>}
-            {ios&&['image','video'].includes(kind)&&<Tap id="spark" label="IA" run={()=>show('IA')}/>}
-            {ios&&kind==='video'&&<Tap id="speed" label="Ralenti" run={()=>show('Ralenti')}/>}
-            {kind==='text'&&<Tap id={item?'palette':'type'} label="Style" run={()=>editElement('Style')}/>}
-            {ios&&kind==='text'&&<Tap id="voice" label="Voix off" run={()=>show('Voix off')}/>}
-            {kind!=='audio'&&<Tap id="anim" label="Animer" run={()=>kind==='text'?editElement('Animation'):show('Animer')}/>}
-            {['image','video'].includes(kind)&&<Tap id="palette" label="Couleur" run={()=>show('Couleur')}/>}
-            <Tap id="cut" label="Couper" disabled={!canCut} run={()=>commit(edit.splitSelected)}/>
-            <Tap id="trimStart" label="Garder la fin" disabled={!canCut} run={()=>trim(true)}/>
-            <Tap id="trimEnd" label="Garder le début" disabled={!canCut} run={()=>trim(false)}/>
-            {kind!=='audio'&&adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}
-            {['audio','video'].includes(kind)&&<Tap id="vol-mid" label="Volume" run={()=>show('Volume')}/>}
-            {ios&&['audio','video'].includes(kind)&&<>
-              <Tap id="captions" label="Transcrire" run={()=>show('Sous-titres')}/>
-              <Tap id="cut" label="Dérush" run={()=>show('Dérush')}/>
-              <Tap id="mic" label="Voix" run={()=>show('Voix et bruit')}/>
-            </>}
-            {kind==='video'&&<Tap id="unlink" label="Séparer le son" run={()=>commit(()=>edit.extractAudio(c))}/>}
-            {ios&&['video','image'].includes(kind)&&<>
-
-              <Tap id="hd" label="Qualité" run={()=>show('Qualité')}/>
-              <Tap id="mask" label="Masque" run={()=>show('Masque')}/>
-              <Tap id="blend" label="Fusion" run={()=>show('Fusion')}/>
-              <Tap id="drop" label="Fond vert" run={()=>show('Fond vert')}/>
-            </>}
-            {['video','audio'].includes(kind)&&<Tap id="speed" label="Vitesse" run={()=>show('Vitesse')}/>}
-            {kind==='video'&&<Tap id="speed" label="Courbe" run={()=>show('Courbe de vitesse')}/>}
-            {kind==='video'&&!!engine.still&&<Tap id="freeze" label="Figer" run={freeze}/>}
-            {kind!=='audio'&&<Tap id="move" label="Position" run={()=>kind==='text'?editElement('Position'):show('Position')}/>}
-            {!s.clips.some((x:any)=>x.linkId)&&<>
-              <Tap id="earlier" label="Avancer" run={()=>move(-1)}/><Tap id="later" label="Reculer" run={()=>move(1)}/>
-            </>}
-            <Tap id="copy" label="Dupliquer" run={()=>commit(()=>edit.pasteClip(c,edit.clipEnd(c)))}/>
+            {(()=>{
+              const visual=['image','video'].includes(kind),linked=s.clips.some((x:any)=>x.linkId)
+              const keys=()=>{transport(edit.isActive(c,s.time)?s.time:c.start);showKeys(keyClip===c.id?null:c.id)}
+              const groups:any={
+                cut:{icon:'cut',label:'Couper',items:[['cut','Couper',()=>commit(edit.splitSelected),!canCut],['trimStart','Garder la fin',()=>trim(true),!canCut],['trimEnd','Garder le début',()=>trim(false),!canCut],
+                  kind==='video'&&!!engine.still&&['freeze','Figer',freeze]]},
+                speed:{icon:'speed',label:'Vitesse',items:[['speed','Normale',()=>show('Vitesse')],kind==='video'&&['speed','Courbe',()=>show('Courbe de vitesse')],ios&&kind==='video'&&['speed','Ralenti',()=>show('Ralenti')]]},
+                look:{icon:'palette',label:'Couleur',items:[ios&&['sliders','Ajuster',()=>show('Ajuster')],['palette','Couleur',()=>show('Couleur')],['filter','Filtres',()=>show('Filtres')],ios&&['palette','LUT',()=>show('LUT')]]},
+                sound:{icon:'vol-mid',label:'Audio',items:[['vol-mid','Volume',()=>show('Volume')],ios&&['mic','Voix',()=>show('Voix et bruit')],kind==='video'&&['unlink','Séparer le son',()=>commit(()=>edit.extractAudio(c))],
+                  ios&&['captions','Transcrire',()=>show('Sous-titres')],ios&&['cut','Dérush',()=>show('Dérush')]]},
+                layer:{icon:'move',label:'Calque',items:[['move','Position',()=>kind==='text'?editElement('Position'):show('Position')],ios&&visual&&['diamond','Images clés',keys],
+                  ios&&visual&&['mask','Masque',()=>show('Masque')],ios&&visual&&['blend','Fusion',()=>show('Fusion')],ios&&visual&&['drop','Fond vert',()=>show('Fond vert')],ios&&visual&&['hd','Qualité',()=>show('Qualité')],
+                  !linked&&['earlier','Avancer',()=>move(-1)],!linked&&['later','Reculer',()=>move(1)]]},
+              }
+              const T=(x:any)=>x&&<Tap key={x[0]+x[1]} id={x[0]} label={x[1]} disabled={!!x[3]} run={x[2]}/>
+              const G=(id:string)=>{const g=groups[id],list=g.items.filter(Boolean)
+                return list.length===1?T(list[0]):<Tap key={id} id={g.icon} label={g.label+' ›'} access={g.label+' : '+list.map((x:any)=>x[1]).join(', ')} run={()=>setBar(id)}/>}
+              if(bar&&groups[bar])return <>
+                <Tap id="back" access="Retour à la barre du clip" run={()=>setBar('')}/>
+                <Text style={{color:gold,fontWeight:'700',fontSize:13,alignSelf:'center',paddingHorizontal:4}}>{groups[bar].label}</Text>
+                {groups[bar].items.filter(Boolean).map(T)}</>
+              return <>
+                {kind==='text'&&T(['edit','Modifier',()=>editElement('Contenu')])}
+                {kind==='text'&&T([item?'palette':'type','Style',()=>editElement('Style')])}
+                {G('cut')}
+                {['video','audio'].includes(kind)&&G('speed')}
+                {kind!=='audio'&&T(['anim','Animer',()=>kind==='text'?editElement('Animation'):show('Animer')])}
+                {visual&&T(['fx','Effets +',()=>show('Effets +')])}
+                {visual&&G('look')}
+                {['audio','video'].includes(kind)&&G('sound')}
+                {ios&&kind==='text'&&T(['voice','Voix off',()=>show('Voix off')])}
+                {kind!=='audio'&&adjacentBlock(s,c)&&T(['trans','Transition',()=>show('Transition')])}
+                {ios&&visual&&T(['spark','IA',()=>show('IA')])}
+                {kind!=='audio'&&G('layer')}
+                {T(['copy','Dupliquer',()=>commit(()=>edit.pasteClip(c,edit.clipEnd(c)))])}
+              </>
+            })()}
           </>}
           {!s.soundSel&&<Tap id="trash" label="Supprimer" run={()=>commit(edit.deleteSelected)}/>}
         </>}

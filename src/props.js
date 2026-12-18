@@ -361,6 +361,20 @@ const TABS = [
   { id: 'sound', label: 'Son', icon: 'audio', when: (t) => t === 'video' || t === 'audio', controls: SOUND },
 ];
 const lastTab = {};
+const lastSub = {};
+/** Réglages regroupés comme dans les éditeurs mobiles : un rail d'icônes, des sous-onglets dans chaque groupe. */
+const GROUPS = [
+  { id: 'text', label: 'Texte', icon: 'text', tabs: ['text'] },
+  { id: 'basic', label: 'Basique', icon: 'move', tabs: ['base'] },
+  { id: 'anim', label: 'Animation', icon: 'anim', tabs: ['anim'] },
+  { id: 'trans', label: 'Transition', icon: 'trans', tabs: ['trans'] },
+  { id: 'look', label: 'Couleur', icon: 'filter', tabs: ['color', 'lut'] },
+  { id: 'fx', label: 'Effets', icon: 'fx', tabs: ['fx'] },
+  { id: 'smart', label: 'Outils IA', icon: 'spark', tabs: ['ai', 'quality'] },
+  { id: 'sound', label: 'Audio', icon: 'audio', tabs: ['sound'] },
+];
+const SUBLABEL = { color: 'Réglages', lut: 'LUT', ai: 'Intelligence', quality: 'Qualité' };
+const groupOfTab = (id) => GROUPS.find((g) => g.tabs.includes(id));
 let transCat = 'Tous';
 timeline.setTabOpener((id) => { for (const k of ['video', 'image', 'text', 'model']) lastTab[k] = id; });
 
@@ -645,7 +659,18 @@ export function renderProps() {
       </div></div>
       </div>
     </div>
-    <nav class="itabs" role="tablist">${c.linkId ? '<button data-tab="model">Modèle</button>' : ''}${tabs.map((tb) => `<button role="tab" data-tab="${tb.id}" class="${tb === tab ? 'on' : ''}" aria-selected="${tb === tab}">${icon(tb.icon)}<span>${tb.label}</span></button>`).join('')}</nav>
+    ${(() => {
+      // rail d'icônes (groupes) + sous-onglets du groupe ouvert
+      const groups = GROUPS.map((g) => ({ ...g, list: g.tabs.map((id) => tabs.find((tb) => tb.id === id)).filter(Boolean) })).filter((g) => g.list.length);
+      const cur = groupOfTab(tab.id);
+      const rail = `<nav class="irail" role="tablist" aria-label="Réglages du clip">${c.linkId ? '<button data-tab="model"><span>Modèle</span></button>' : ''}${groups.map((g) => {
+        const on = g.id === cur?.id;
+        const go = on ? tab.id : (g.list.find((tb) => tb.id === lastSub[g.id]) || g.list[0]).id;
+        return `<button role="tab" data-tab="${go}" class="${on ? 'on' : ''}" aria-selected="${on}" title="${esc(g.label)}">${icon(g.icon)}<span>${esc(g.label)}</span></button>`;
+      }).join('')}</nav>`;
+      const subs = cur && cur.tabs.length > 1 ? `<div class="isub" role="tablist">${groups.find((g) => g.id === cur.id).list.map((tb) => `<button role="tab" data-tab="${tb.id}" class="${tb === tab ? 'on' : ''}" aria-selected="${tb === tab}">${esc(SUBLABEL[tb.id] || tb.label)}</button>`).join('')}</div>` : '';
+      return rail + subs;
+    })()}
     <div class="insp-body">${buildBody(controls, c, type)}
       <button class="text-btn" id="resetTab">${icon('reset')}Réinitialiser « ${tab.label} »</button>
     </div>`;
@@ -654,7 +679,12 @@ export function renderProps() {
   activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   body.querySelectorAll('[data-tab]').forEach((b) => {
-    b.onclick = () => { lastTab[c.linkId ? 'model' : type] = b.dataset.tab; body.parentElement.scrollTop = 0; renderProps(); };
+    b.onclick = () => {
+      lastTab[c.linkId ? 'model' : type] = b.dataset.tab;
+      const g = groupOfTab(b.dataset.tab);
+      if (g) lastSub[g.id] = b.dataset.tab;
+      body.parentElement.scrollTop = 0; renderProps();
+    };
   });
 
   // --- liaisons ---

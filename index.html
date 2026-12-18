@@ -93,12 +93,11 @@
     <nav class="rail" aria-label="Outils">
       <button data-tool="media" class="active"><svg><use href="#i-media"/></svg><span>Médias</span></button>
       <button data-tool="montages"><svg><use href="#i-tpl"/></svg><span>Modèles</span></button>
-      <button data-tool="fxpack"><svg><use href="#i-fx"/></svg><span>Effets +</span></button>
-      <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
       <button data-tool="elements"><svg viewBox="0 0 24 24"><path d="M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3ZM18 2v6m-3-3h6"/></svg><span>Éléments</span></button>
+      <button data-tool="sounds"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
+      <button data-tool="text"><svg><use href="#i-text"/></svg><span>Texte</span></button>
       <button data-tool="captions"><svg><use href="#i-captions"/></svg><span>Sous-titres</span></button>
-      <button data-tool="sounds"><svg viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/></svg><span>Son</span></button>
-      <button data-tool="audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
+      <button data-tool="fxpack"><svg><use href="#i-fx"/></svg><span>Effets +</span></button>
       <button data-tool="filters"><svg><use href="#i-filter"/></svg><span>Filtres</span></button>
       <button data-tool="props" class="mobile-only"><svg><use href="#i-sliders"/></svg><span>Réglages</span></button>
     </nav>
@@ -240,7 +239,8 @@
       </div>
 
       <div class="tool-panel" data-panel="sounds" id="soundBank" hidden>
-        <h2 class="panel-h">Son</h2>
+        <h2 class="panel-h">Audio</h2>
+        <div class="audio-switch" role="tablist"><button role="tab" aria-selected="true" class="on">Bibliothèque</button><button role="tab" aria-selected="false" data-go="audio">Importer et voix</button></div>
         <div class="sound-tabs">
           <button data-kind="music" aria-pressed="true">Musiques</button>
           <button data-kind="fx" aria-pressed="false">Bruitages</button>
@@ -255,6 +255,7 @@
       <!-- Audio -->
       <div class="tool-panel" data-panel="audio" hidden>
         <h2 class="panel-h">Audio</h2>
+        <div class="audio-switch" role="tablist"><button role="tab" aria-selected="false" data-go="sounds">Bibliothèque</button><button role="tab" aria-selected="true" class="on">Importer et voix</button></div>
         <label class="tile">
           <input type="file" id="musicInput" accept="audio/*" hidden />
           <span class="tile-icon"><svg><use href="#i-audio"/></svg></span>
@@ -317,13 +318,17 @@
 
   <section class="timeline">
     <div class="tl-toolbar">
-      <div class="tool-group">
+      <div class="tool-group" role="group" aria-label="Couper et dupliquer">
         <button id="splitBtn" class="icon-btn" title="Couper au curseur (S)"><svg><use href="#i-cut"/></svg></button>
+        <button id="dupBtn" class="icon-btn" title="Dupliquer (Ctrl+D)"><svg><use href="#i-copy"/></svg></button>
+        <button id="deleteBtn" class="icon-btn" title="Supprimer (Suppr)"><svg><use href="#i-trash"/></svg></button>
+      </div>
+      <div class="tool-group" role="group" aria-label="Image et repères">
         <button id="freezeBtn" class="icon-btn" title="Figer l’image au curseur (3 s)" aria-label="Figer l’image"><svg><use href="#i-freeze"/></svg></button>
         <button id="markerBtn" class="icon-btn" title="Ajouter ou retirer un marqueur (M)" aria-label="Marqueur"><svg><use href="#i-marker"/></svg></button>
         <button id="stillBtn" class="icon-btn" title="Exporter l’image affichée (PNG)" aria-label="Exporter l’image"><svg><use href="#i-camera"/></svg></button>
-        <button id="dupBtn" class="icon-btn" title="Dupliquer (Ctrl+D)"><svg><use href="#i-copy"/></svg></button>
-        <button id="deleteBtn" class="icon-btn" title="Supprimer (Suppr)"><svg><use href="#i-trash"/></svg></button>
+      </div>
+      <div class="tool-group" role="group" aria-label="Son">
         <button id="clipSoundsBtn" class="icon-btn" title="Désactiver son des clips" aria-label="Désactiver son des clips" aria-pressed="false"><svg><use href="#i-vol-mid"/></svg></button>
       </div>
       <div class="tool-group">
@@ -332,6 +337,7 @@
       </div>
       <div class="spacer"></div>
       <div class="tool-group zoom">
+        <button id="fitTl" class="chip-btn" title="Voir tout le montage (Maj+Z)">Ajuster</button>
         <button id="zoomOut" class="icon-btn" title="Dézoomer (−)"><svg><use href="#i-zoom-out"/></svg></button>
         <input type="range" id="zoom" min="10" max="300" value="60" aria-label="Zoom de la timeline" />
         <button id="zoomIn" class="icon-btn" title="Zoomer (+)"><svg><use href="#i-zoom-in"/></svg></button>
