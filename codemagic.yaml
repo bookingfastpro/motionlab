@@ -78,7 +78,7 @@ workflows:
           # la clé peut être collée telle quelle ou en base64 sur une ligne
           KEY="$CERTIFICATE_PRIVATE_KEY"
           case "$KEY" in *BEGIN*) ;; *) KEY="$(printf '%s' "$KEY" | base64 --decode)" ;; esac
-          has_cert() { ls "$HOME/Library/Developer/Xcode/UserData/Certificates"/*.p12 "$HOME/Library/MobileDevice/Certificates"/*.p12 >/dev/null 2>&1; }
+          has_cert() { ls "$HOME/Library/Developer/Xcode/UserData/Certificates" "$HOME/Library/MobileDevice/Certificates" 2>/dev/null | grep -q '\.p12$'; }
           # le portail Apple crée les certificats Developer ID en version « G2 »
           for TYPE in DEVELOPER_ID_APPLICATION_G2 DEVELOPER_ID_APPLICATION; do
             has_cert && break
