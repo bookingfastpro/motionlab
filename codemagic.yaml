@@ -78,14 +78,14 @@ workflows:
           # la clé peut être collée telle quelle ou en base64 sur une ligne
           KEY="$CERTIFICATE_PRIVATE_KEY"
           case "$KEY" in *BEGIN*) ;; *) KEY="$(printf '%s' "$KEY" | base64 --decode)" ;; esac
-          CERTS="$HOME/Library/MobileDevice/Certificates"
+          has_cert() { ls "$HOME/Library/Developer/Xcode/UserData/Certificates"/*.p12 "$HOME/Library/MobileDevice/Certificates"/*.p12 >/dev/null 2>&1; }
           # le portail Apple crée les certificats Developer ID en version « G2 »
           for TYPE in DEVELOPER_ID_APPLICATION_G2 DEVELOPER_ID_APPLICATION; do
-            ls "$CERTS"/*.p12 >/dev/null 2>&1 && break
+            has_cert && break
             app-store-connect certificates list --type "$TYPE" --certificate-key "$KEY" --save || true
           done
           # aucun certificat pour cette clé : création (réservée au titulaire du compte Apple)
-          if ! ls "$CERTS"/*.p12 >/dev/null 2>&1; then
+          if ! has_cert; then
             app-store-connect certificates create --type DEVELOPER_ID_APPLICATION --certificate-key "$KEY" --save
           fi
           keychain add-certificates
