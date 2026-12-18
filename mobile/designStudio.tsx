@@ -15,6 +15,7 @@ import {gold} from './timeline'
 import {ScrubValue} from './preview'
 import {painter} from './paint.js'
 import {faces} from './graphics'
+import {makePageCache} from './pageCache.js'
 import {ART,artLayer,deviceLayers,isDevice} from '../src/design/art.js'
 import {TEXT_STYLES_100,TEXT_CATS} from '../src/design/textStyles.js'
 import {FontBrowser} from './library'
@@ -60,8 +61,11 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   const [tool,setTool]=useState<any>(null)
   const [busy,setBusy]=useState('')
   const [stage,setStage]=useState({w:0,h:0})
-  const [guides,setGuides]=useState<any[]>([])
-  const [ink2,setInk]=useState<number[][]|null>(null)
+  // pendant un geste, seule la page se redessine (une fois par image d'écran), pas tout l'éditeur
+  const live=useRef<any>({guides:[],ink:null,redraw:null,frame:0})
+  const cache=useRef<any>(null)
+  cache.current??=makePageCache(K,faces)
+  const frame=()=>{const v=live.current;if(!v.frame)v.frame=requestAnimationFrame(()=>{v.frame=0;v.redraw?.()})}
   const origin=useRef({x:0,y:0}), pageView=useRef<any>(null)
   const saveTimer=useRef<any>(null)
 
@@ -82,14 +86,14 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   const d=D.current
   const pg=d?.pages[Math.min(page,d.pages.length-1)]
   const k=d&&stage.w?Math.min((stage.w-24)/d.w,(stage.h-24)/d.h):0
-  const picture=useMemo(()=>d&&k?pagePicture(d,pg,images.current,k):null,[ver,page,k,d])
   const layers=pg?sel.map(id=>M.layerById(pg,id)).filter(Boolean):[]
   const l:any=layers[0]
 
   // ---------- modifications ----------
   function save(){
     clearTimeout(saveTimer.current)
-    saveTimer.current=setTimeout(()=>{saveDesign(rec.current,D.current,images.current).catch(()=>{})},700)
+    // jamais pendant un geste : la sauvegarde (miniature comprise) attend que le doigt se lève
+    saveTimer.current=setTimeout(()=>{if(G.current.mode)save();else saveDesign(rec.current,D.current,images.current).catch(()=>{})},1000)
   }
   function change(fn:(d:any,p:any)=>any,history=true){
     if(history)hist.current.push(D.current)
@@ -97,11 +101,11 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     bump(n=>n+1);save()
     return r
   }
-  const live=useRef(0)
+  const lastTweak=useRef(0)
   function tweak(fn:(d:any,p:any)=>any){
     // réglage continu (curseur) : une seule étape d'annulation par geste
-    if(Date.now()-live.current>700)hist.current.push(D.current)
-    live.current=Date.now()
+    if(Date.now()-lastTweak.current>700)hist.current.push(D.current)
+    lastTweak.current=Date.now()
     fn(D.current,D.current.pages[page]);bump(n=>n+1);save()
   }
   function add(layer:any){
@@ -140,7 +144,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   function grant(e:any){
     const touches=e.nativeEvent.touches
     const [px,py]=pt(touches[0]||e.nativeEvent)
-    if(tool?.kind==='draw'){G.current={mode:'draw',points:[[px,py]]};setInk([[px,py]]);return}
+    if(tool?.kind==='draw'){G.current={mode:'draw',points:[[px,py]]};live.current.ink=G.current.points;frame();return}
     const hit=M.hitLayer(pg,px,py)
     if(!hit){G.current={mode:'none'};setSel([]);return}
     const now=Date.now()
@@ -153,7 +157,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   }
   function move(e:any){
     const g=G.current,touches=e.nativeEvent.touches
-    if(g.mode==='draw'){const p=pt(touches[0]);g.points.push(p);setInk([...g.points]);return}
+    if(g.mode==='draw'){g.points.push(pt(touches[0]));frame();return}
     if(touches.length>=2&&sel.length===1&&l&&!l.locked){
       const [a,b]=[pt(touches[0]),pt(touches[1])]
       const dist=Math.hypot(a[0]-b[0],a[1]-b[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI
@@ -164,7 +168,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       if(l.type==='group'){l.ow??=o.ow??o.w;l.oh??=o.oh??o.h}
       l.x=cx-l.w/2;l.y=cy-l.h/2
       l.rot=M.snapAngle(((o.rot||0)+ang-g.ang+360)%360)
-      bump(n=>n+1);return
+      frame();return
     }
     if(g.mode!=='move'||!g.moving.length)return
     const [x,y]=pt(touches[0])
@@ -173,15 +177,17 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     if(!g.pushed){hist.current.push(D.current);g.pushed=true}
     const snap=M.snapMove({...g.box,x:g.box.x+dx,y:g.box.y+dy},pg,d,g.moving.map((m:any)=>m.id),8/k)
     g.moving.forEach((m:any,i:number)=>{m.x=g.start[i][0]+dx+snap.dx;m.y=g.start[i][1]+dy+snap.dy})
-    setGuides(snap.guides);bump(n=>n+1)
+    live.current.guides=snap.guides;frame()
   }
   function release(){
     const g=G.current
+    live.current.ink=null;live.current.guides=[]
     if(g.mode==='draw'){
-      setInk(null)
       if(g.points.length>1)change((dd,p)=>M.addLayer(p,M.drawLayer(g.points,{color:tool.color,width:tool.width,pen:tool.pen})))
-    }else if(g.pushed){save()}
-    setGuides([]);G.current={}
+      else frame()
+    }else if(g.pushed){save();bump(n=>n+1)}
+    else frame()
+    G.current={}
   }
   // poignées : taille (coin), largeur (côté droit), rotation (en bas)
   function handle(kind:string){
@@ -203,9 +209,9 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
           if(l.type==='text')l.h=textHeight(l)
           l.y=cy-l.h/2
         }
-        bump(n=>n+1)
+        frame()
       },
-      onResponderRelease:()=>{save();G.current={}},
+      onResponderRelease:()=>{save();bump(n=>n+1);G.current={}},
     }
   }
 
@@ -271,16 +277,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       {k>0&&<View ref={pageView} onLayout={()=>setTimeout(measure,30)} style={{width:pageW,height:pageH,backgroundColor:'#fff'}}
         onStartShouldSetResponder={()=>true} onMoveShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
         onResponderGrant={e=>{measure();grant(e)}} onResponderMove={move} onResponderRelease={release} onResponderTerminate={release}>
-        <Canvas style={{width:pageW,height:pageH}} pointerEvents="none">{picture&&<Picture picture={picture}/>}</Canvas>
-        {ink2&&<Canvas style={StyleSheet.absoluteFill} pointerEvents="none"><Picture picture={inkPicture(ink2,tool,k)}/></Canvas>}
-        {guides.map((g,i)=><View key={i} pointerEvents="none" style={g.axis==='x'?{position:'absolute',left:g.pos*k,top:0,bottom:0,width:1,backgroundColor:'#ff3df0'}:{position:'absolute',top:g.pos*k,left:0,right:0,height:1,backgroundColor:'#ff3df0'}}/>)}
-        {layers.map((x:any)=><View key={x.id} pointerEvents="box-none" style={{position:'absolute',left:x.x*k,top:x.y*k,width:x.w*k,height:x.h*k,transform:[{rotate:`${x.rot||0}deg`}],borderWidth:2,borderColor:x.locked?'#ff6b7a':ink}}>
-          {layers.length===1&&!x.locked&&<>
-            <View {...handle('size')} style={[st.handle,{right:-14,bottom:-14}]}/>
-            {(x.type==='text'||x.type==='shape')&&<View {...handle('width')} style={[st.handle,st.side,{right:-9,top:'50%',marginTop:-14}]}/>}
-            <View {...handle('rot')} style={[st.rot,{left:'50%',marginLeft:-15,bottom:-46}]}><Icon id="rotate" size={16} color="#2b2a35"/></View>
-          </>}
-        </View>)}
+        <Stage d={d} pg={pg} k={k} images={images.current} cache={cache.current} sel={sel} tool={tool} handle={handle} live={live.current} ver={ver}/>
       </View>}
       {!!busy&&<View style={[StyleSheet.absoluteFill,st.center,{backgroundColor:'#000a',gap:10}]}><ActivityIndicator color={gold}/><Text style={st.white}>{busy}</Text></View>}
     </View>
@@ -294,6 +291,26 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText}}/>
     </KeyboardAvoidingView>}
   </View>
+}
+/** La page et ce qui la recouvre : redessinée seule pendant les gestes (live.redraw). */
+function Stage({d,pg,k,images,cache,sel,tool,handle,live}:any){
+  const [,tick]=useState(0)
+  useEffect(()=>{live.redraw=()=>tick(n=>n+1);return ()=>{live.redraw=null;cancelAnimationFrame(live.frame);live.frame=0}},[live])
+  const pageW=d.w*k,pageH=d.h*k
+  const picture=cache.picture(d,pg,images,k)
+  const layers=sel.map((id:string)=>M.layerById(pg,id)).filter(Boolean)
+  return <>
+    <Canvas style={{width:pageW,height:pageH}} pointerEvents="none"><Picture picture={picture}/></Canvas>
+    {live.ink&&tool&&<Canvas style={StyleSheet.absoluteFill} pointerEvents="none"><Picture picture={inkPicture(live.ink,tool,k)}/></Canvas>}
+    {live.guides.map((g:any,i:number)=><View key={i} pointerEvents="none" style={g.axis==='x'?{position:'absolute',left:g.pos*k,top:0,bottom:0,width:1,backgroundColor:'#ff3df0'}:{position:'absolute',top:g.pos*k,left:0,right:0,height:1,backgroundColor:'#ff3df0'}}/>)}
+    {layers.map((x:any)=><View key={x.id} pointerEvents="box-none" style={{position:'absolute',left:x.x*k,top:x.y*k,width:x.w*k,height:x.h*k,transform:[{rotate:`${x.rot||0}deg`}],borderWidth:2,borderColor:x.locked?'#ff6b7a':ink}}>
+      {layers.length===1&&!x.locked&&<>
+        <View {...handle('size')} style={[st.handle,{right:-14,bottom:-14}]}/>
+        {(x.type==='text'||x.type==='shape')&&<View {...handle('width')} style={[st.handle,st.side,{right:-9,top:'50%',marginTop:-14}]}/>}
+        <View {...handle('rot')} style={[st.rot,{left:'50%',marginLeft:-15,bottom:-46}]}><Icon id="rotate" size={16} color="#2b2a35"/></View>
+      </>}
+    </View>)}
+  </>
 }
 function inkPicture(points:number[][],tool:any,k:number){
   const rec=K.PictureRecorder(),c=rec.beginRecording(K.XYWHRect(0,0,4000,4000)),p=K.Paint()
@@ -321,7 +338,7 @@ function Tile({svg,title,run,disabled}:any){
   return <Pressable disabled={disabled} onPress={run} accessibilityLabel={title} style={[st.tile,disabled&&{opacity:.4}]}>
     <View style={[st.tileIco,{backgroundColor:TILE[svg]||'#555'}]}>{svgIcon(svg,22,'#ffffff')}</View><Text style={st.tileText} numberOfLines={2}>{title}</Text></Pressable>
 }
-function ArtThumb({id,size=56}:any){
+const ArtThumb=React.memo(function ArtThumb({id,size=56}:any){
   const pic=useMemo(()=>{
     const a=(ART as any)[id],r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,size,size)),g=painter(K,c,faces)
     const box=size-8,w=a.ratio>=1?box:box*a.ratio,h=a.ratio>=1?box/a.ratio:box
@@ -329,9 +346,9 @@ function ArtThumb({id,size=56}:any){
     return r.finishRecordingAsPicture()
   },[id,size])
   return <Canvas style={{width:size,height:size}}><Picture picture={pic}/></Canvas>
-}
+})
 const previewDesign:any={kind:'design',w:1080,h:720,unit:'px',media:[],pages:[]}
-function StyleThumb({style,dark}:any){
+const StyleThumb=React.memo(function StyleThumb({style,dark}:any){
   const [pic,setPic]=useState<any>(null)
   useEffect(()=>{
     let live=true
@@ -340,7 +357,7 @@ function StyleThumb({style,dark}:any){
     return ()=>{live=false}
   },[style.id,dark])
   return <View style={{width:150,height:100,borderRadius:8,overflow:'hidden',backgroundColor:dark?'#17161d':'#ffffff'}}>{pic&&<Canvas style={{width:150,height:100}}><Picture picture={pic}/></Canvas>}</View>
-}
+})
 function Swatches({colors,current,pick}:any){
   return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
     {typeof c!=='string'&&<View style={{position:'absolute',right:0,top:0,bottom:0,width:'50%',backgroundColor:c.stops[1].color}}/>}</Pressable>)}</View>

@@ -131,10 +131,10 @@ export function pagePicture(d:any,page:any,images:Map<string,Picture>,scale:numb
   try{renderPage(g,d,page,images,{scale,quality:'preview',...opts})}finally{g.dispose()}
   return rec.finishRecordingAsPicture()
 }
-function pageImage(d:any,page:any,images:Map<string,Picture>,scale:number,transparent=false){
+function pageImage(d:any,page:any,images:Map<string,Picture>,scale:number,transparent=false,quality='export'){
   const s=surface(d.w*scale,d.h*scale)
   const g=painter(K,s.getCanvas(),faces)
-  try{renderPage(g,d,page,images,{scale,quality:'export',placeholders:false,transparent})}finally{g.dispose()}
+  try{renderPage(g,d,page,images,{scale,quality,placeholders:false,transparent})}finally{g.dispose()}
   s.flush()
   return s.makeImageSnapshot()
 }
@@ -162,11 +162,11 @@ export async function exportFiles(d:any,images:Map<string,Picture>,{type='png',s
   }
   return uris
 }
-/** Miniature JPEG (accueil). */
+/** Miniature JPEG (accueil) : qualité écran, les photos filtrées viennent du cache de l'aperçu. */
 export function coverOf(d:any,images:Map<string,Picture>){
   try{
     const k=360/Math.max(d.w,d.h)
-    return 'data:image/jpeg;base64,'+pageImage(d,d.pages[0],images,k).encodeToBase64(ImageFormat.JPEG,75)
+    return 'data:image/jpeg;base64,'+pageImage(d,d.pages[0],images,k,false,'preview').encodeToBase64(ImageFormat.JPEG,75)
   }catch{return null}
 }
 /** Un calque (ou le fond) seul, sur une image transparente au format vidéo : passage en vidéo. */

@@ -142,3 +142,40 @@ test('Bibliothèque : 82 illustrations, 100 styles de texte et 100 modèles se d
   assert.equal(parts[2].part,'top')
   assert.ok(parts[1].x>parts[0].x&&parts[1].x+parts[1].w<parts[0].x+parts[0].w)
 })
+
+test('Éditeur iPhone : le rendu par calques en cache est identique et un déplacement ne redessine rien', async ()=>{
+  const {makePageCache}=await import('./pageCache.js')
+  const {TEMPLATES:ALL}=await import('../src/design/templates.js')
+  const d=M.createDesign(M.formatOf('ig-post')),k=0.25,images=new Map([['p',photo()]])
+  d.media.push({id:'p',w:200,h:100})
+  const cached=(cache,page)=>{
+    const s=surface(d.w*k,d.h*k);cache.draw(s.getCanvas(),d,page,images,k);s.flush()
+    return s.makeImageSnapshot().readPixels(0,0,{width:Math.round(d.w*k),height:Math.round(d.h*k),colorType:4,alphaType:3})
+  }
+  const same=(a,b,id)=>{
+    let off=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])+Math.abs(a[i+3]-b[i+3])>24)off++
+    assert.ok(off/(a.length/4)<0.002,`${id} : ${off} pixels différents`)
+  }
+  const ref=(page)=>{
+    const s=surface(d.w*k,d.h*k),g=painter(K,s.getCanvas(),faces)
+    renderPage(g,d,page,images,{scale:k,quality:'preview'});g.dispose();s.flush()
+    return s.makeImageSnapshot().readPixels(0,0,{width:Math.round(d.w*k),height:Math.round(d.h*k),colorType:4,alphaType:3})
+  }
+  for(const t of ALL){const page=templatePage(t,d);same(cached(makePageCache(K,faces),page),ref(page),t.id)}
+  // calques tournés, transparents, fusionnés, groupés, photo recadrée
+  const page={bg:{type:'gradient',angle:45,stops:[{color:'#223344',at:0},{color:'#ffcc00',at:1}]},layers:[
+    Object.assign(M.textLayer(d,'title',{text:'Tourné',color:'#ff3366'}),{rot:33,opacity:0.7,shadow:{color:'#000',blur:12,x:4,y:6}}),
+    Object.assign(M.shapeLayer(d,'star'),{rot:-20,blend:'multiply',fill:'#00aaff'}),
+    Object.assign(M.imageLayer(d,{id:'p',w:200,h:100}),{rot:12,flipX:true}),
+  ]}
+  same(cached(makePageCache(K,faces),page),ref(page),'calques variés')
+  // glisser, tourner : aucun calque n'est redessiné ; changer la couleur : seulement celui-là
+  const cache=makePageCache(K,faces)
+  cache.picture(d,page,images,k)
+  const n=cache.stats.recorded
+  for(let i=0;i<30;i++){page.layers[0].x+=5;page.layers[1].rot+=3;cache.picture(d,page,images,k)}
+  assert.equal(cache.stats.recorded,n)
+  same(cached(cache,page),ref(page),'après déplacement')
+  page.layers[0].color='#00ff00';cache.picture(d,page,images,k)
+  assert.equal(cache.stats.recorded,n+1)
+})

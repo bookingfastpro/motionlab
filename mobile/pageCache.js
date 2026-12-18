@@ -1,0 +1,67 @@
+// Rendu de l'éditeur d'image iPhone, calque par calque et mis en cache : un calque n'est redessiné
+// que si son contenu change. Déplacer ou tourner un calque rejoue son dessin enregistré à sa nouvelle
+// place, sans recalculer texte, effets ni illustrations. Même résultat que renderPage (render.js).
+import {drawLayer,drawBackground} from '../src/design/render.js'
+import {painter} from './paint.js'
+
+const FAR=1e5
+/** `K` : l'API Skia ; `faces` : les polices chargées. */
+export function makePageCache(K,faces){
+  const layers=new Map() // id -> {key, pic} : dessin du calque dans son propre repère
+  let bg={key:'',pic:null}
+  const stats={recorded:0}
+  const bounds=K.XYWHRect(-FAR,-FAR,2*FAR,2*FAR)
+  function record(draw){
+    stats.recorded++
+    const r=K.PictureRecorder(),g=painter(K,r.beginRecording(bounds),faces)
+    try{draw(g)}finally{g.dispose()}
+    return r.finishRecordingAsPicture()
+  }
+  // les photos chargées plus tard changent le dessin sans changer le calque
+  const loaded=(images)=>'|'+images.size
+  function layerPicture(l,images,opts){
+    const {x,y,rot,...content}=l
+    const key=JSON.stringify(content)+loaded(images)
+    const hit=layers.get(l.id)
+    if(hit&&hit.key===key)return hit.pic
+    const pic=record(g=>drawLayer(g,{...l,x:0,y:0,rot:0},images,opts))
+    layers.set(l.id,{key,pic})
+    return pic
+  }
+  function background(d,page,images,opts){
+    const key=JSON.stringify([d.w,d.h,page.bg,!!opts.transparent])+loaded(images)
+    if(bg.key!==key)bg={key,pic:record(g=>drawBackground(g,d,page,images,opts))}
+    return bg.pic
+  }
+  /** Dessine la page sur un canvas Skia, à l'échelle `scale`. */
+  function draw(canvas,d,page,images,scale,opts={}){
+    const o={quality:'preview',...opts}
+    canvas.save()
+    canvas.scale(scale,scale)
+    canvas.clipRect(K.XYWHRect(0,0,d.w,d.h),1,true)
+    canvas.drawPicture(background(d,page,images,o))
+    for(const l of page.layers){
+      if(l.hidden)continue
+      const pic=layerPicture(l,images,o)
+      canvas.save()
+      canvas.translate(l.x+l.w/2,l.y+l.h/2)
+      if(l.rot)canvas.rotate(l.rot,0,0)
+      canvas.translate(-l.w/2,-l.h/2)
+      canvas.drawPicture(pic)
+      canvas.restore()
+    }
+    canvas.restore()
+  }
+  /** Page complète en image vectorielle (affichage à l'écran). */
+  function picture(d,page,images,scale,opts){
+    const r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,d.w*scale,d.h*scale))
+    draw(c,d,page,images,scale,opts)
+    // on oublie les calques supprimés
+    if(layers.size>page.layers.length+64){
+      const keep=new Set(page.layers.map(l=>l.id))
+      for(const id of layers.keys())if(!keep.has(id))layers.delete(id)
+    }
+    return r.finishRecordingAsPicture()
+  }
+  return {draw,picture,stats,clear(){layers.clear();bg={key:'',pic:null}}}
+}
