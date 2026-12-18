@@ -41,6 +41,9 @@ export function profilePhoto(K,bytes,format){
   }finally{p.dispose();img.dispose();surface.dispose()}
 }
 
+// Modes de fusion Canvas 2D -> Skia (BlendMode).
+const BLENDS={'source-in':5,'destination-in':6,'destination-out':8,lighter:12,screen:14,overlay:15,darken:16,lighten:17,
+  'color-dodge':18,'color-burn':19,'hard-light':20,'soft-light':21,difference:22,exclusion:23,multiply:24,hue:25,saturation:26,color:27,luminosity:28}
 // Adaptateur pour les primitives de dessin utilisées par les catalogues MotionLab.
 // Le canevas et les polices sont fournis par Skia, y compris pour le rendu hors écran.
 export function painter(K,canvas,faces) {
@@ -67,17 +70,19 @@ export function painter(K,canvas,faces) {
       p.setStyle(1)
       p.setStrokeWidth(g.lineWidth)
       p.setStrokeJoin(g.lineJoin==='round'?1:g.lineJoin==='bevel'?2:0)
-      p.setStrokeCap(g.lineCap==='round'?1:0)
+      p.setStrokeCap(g.lineCap==='round'?1:g.lineCap==='square'?2:0)
+      // pointillés (formes du mode Image)
+      if(g.lineDash?.length&&K.PathEffect?.MakeDash)p.setPathEffect(K.PathEffect.MakeDash(g.lineDash,0))
     }
     const blur=shadow?g.shadowBlur:parseFloat(g.filter?.match(/blur\(([\d.]+)/)?.[1])
     if(blur>0)p.setMaskFilter(K.MaskFilter.MakeBlur(0,blur*.5,true))
-    const blend={'destination-out':8,screen:14,lighter:12,multiply:24,'source-in':5}[g.globalCompositeOperation]
+    const blend=BLENDS[g.globalCompositeOperation]
     if(blend)p.setBlendMode(blend)
     return p
   }
   function render(stroke,fn){
     if(g.shadowColor&&g.shadowColor!=='transparent'&&(g.shadowBlur||g.shadowOffsetY)){
-      canvas.save();canvas.translate(0,g.shadowOffsetY)
+      canvas.save();canvas.translate(g.shadowOffsetX||0,g.shadowOffsetY)
       const shadow=paint(stroke,true);fn(shadow);shadow.dispose();canvas.restore()
     }
     const p=paint(stroke);fn(p);p.dispose()
@@ -116,15 +121,23 @@ export function painter(K,canvas,faces) {
     })
     canvas.restore()
   }
-  const defaults={globalAlpha:1,globalCompositeOperation:'source-over',fillStyle:'#000',strokeStyle:'#000',font:'18px Montserrat',letterSpacing:'0px',textAlign:'left',textBaseline:'alphabetic',lineWidth:1,lineCap:'butt',lineJoin:'miter',shadowColor:'transparent',shadowOffsetY:0,shadowBlur:0,filter:'none'}
+  const defaults={globalAlpha:1,globalCompositeOperation:'source-over',fillStyle:'#000',strokeStyle:'#000',font:'18px Montserrat',letterSpacing:'0px',textAlign:'left',textBaseline:'alphabetic',lineWidth:1,lineCap:'butt',lineJoin:'miter',shadowColor:'transparent',shadowOffsetX:0,shadowOffsetY:0,shadowBlur:0,filter:'none',lineDash:[]}
   const g={...defaults,
     avatar:src=>avatar(K,src),
     clearRect:()=>canvas.clear(K.Color('transparent')),
-    drawImage:({img,width,height},x,y,w,h)=>{
+    // drawImage(source, x, y), (source, x, y, w, h) ou (source, sx, sy, sw, sh, x, y, w, h), comme Canvas 2D.
+    drawImage:(source,...a)=>{
+      const {img,width,height}=source
+      if(!img)return
+      const [sx,sy,sw,sh,x,y,w,h]=a.length>=8?a:[0,0,width,height,a[0],a[1],a[2]??width,a[3]??height]
       const p=K.Paint()
       try{
         p.setAlphaf(g.globalAlpha)
-        canvas.drawImageRect(img,rect(0,0,width,height),rect(x,y,w,h),p)
+        const blend=BLENDS[g.globalCompositeOperation]
+        if(blend)p.setBlendMode(blend)
+        const blur=parseFloat(g.filter?.match(/blur\(([\d.]+)/)?.[1])
+        if(blur>0&&K.ImageFilter?.MakeBlur)p.setImageFilter(K.ImageFilter.MakeBlur(blur,blur,0,null))
+        canvas.drawImageRect(img,rect(sx,sy,sw,sh),rect(x,y,w,h),p)
       }finally{p.dispose()}
     },
     save(){canvas.save();stack.push(Object.fromEntries(Object.keys(defaults).map(k=>[k,g[k]])))},
@@ -135,6 +148,8 @@ export function painter(K,canvas,faces) {
     beginPath(){path.dispose();path=K.PathBuilder.Make()},
     moveTo:(x,y)=>path.moveTo(x,y),lineTo:(x,y)=>path.isEmpty()?path.moveTo(x,y):path.lineTo(x,y),
     closePath:()=>path.close(),rect:(...a)=>path.addRect(rect(...a)),
+    bezierCurveTo:(a,b,c,d,x,y)=>path.cubicTo(a,b,c,d,x,y),quadraticCurveTo:(a,b,x,y)=>path.quadTo(a,b,x,y),
+    setLineDash:(list)=>{g.lineDash=[...(list||[])]},
     roundRect:(x,y,w,h,r)=>path.addRRect(K.RRectXY(rect(x,y,w,h),r,r)),
     arc(x,y,r,a,b,ccw=false){
       const diff=b-a
@@ -146,6 +161,7 @@ export function painter(K,canvas,faces) {
     stroke:()=>render(true,p=>canvas.drawPath(path.build(),p)),
     svgPath:d=>render(false,p=>canvas.drawPath(K.Path.MakeFromSVGString(d),p)),
     fillRect:(...a)=>render(false,p=>canvas.drawRect(rect(...a),p)),
+    strokeRect:(...a)=>render(true,p=>canvas.drawRect(rect(...a),p)),
     fillText:(...a)=>text(false,...a),strokeText:(...a)=>text(true,...a),measureText:measure,
     createLinearGradient:(...args)=>gradient(args,false),createRadialGradient:(...args)=>gradient(args,true),
     grain(amount,w,h){

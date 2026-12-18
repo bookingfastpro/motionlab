@@ -1,0 +1,117 @@
+// Mode Image sur iPhone : le moteur partagé (src/design/render.js) dessine avec Skia via paint.js.
+// Ces tests passent par le même chemin que l'app (CanvasKit dans Node à la place de Skia natif).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import CanvasKitInit from 'canvaskit-wasm'
+import {JsiSkApi} from './node_modules/@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia.js'
+import {painter} from './paint.js'
+import {setPlatform,renderPage,textHeight,buildPDFBytes} from '../src/design/render.js'
+import * as M from '../src/design/model.js'
+import {TEMPLATES,templatePage} from '../src/design/templates.js'
+import {lookOf,processPixels} from '../src/effects.js'
+import {cssLike,warpCorners} from '../src/design/pixels.js'
+import {videoPlan} from '../src/design/videoPlan.js'
+
+const K=JsiSkApi(await CanvasKitInit())
+const face=K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))
+const faces=new Map([['Montserrat',face]])
+const surface=(w,h)=>K.Surface.Make(Math.max(1,Math.round(w)),Math.max(1,Math.round(h)))
+setPlatform({
+  makeCanvas(w,h){const s=surface(w,h);let g,snap;return {width:Math.round(w),height:Math.round(h),getContext:()=>(g??=painter(K,s.getCanvas(),faces)),get img(){if(!snap){s.flush();snap=s.makeImageSnapshot()}return snap}}},
+  measure:(()=>{let g;return ()=>(g??=painter(K,surface(4,4).getCanvas(),faces))})(),
+  filterImage(src,l){
+    const c={filter:l.filter,color:l.adjust,lut:l.lut},L=lookOf(c)
+    const s=surface(src.width,src.height);s.getCanvas().drawImage(src.img,0,0);s.flush()
+    const px=s.makeImageSnapshot().readPixels(0,0,{width:src.width,height:src.height,colorType:4,alphaType:3})
+    const data=new Uint8ClampedArray(px);cssLike(data,L);processPixels({data,width:src.width,height:src.height},c,L)
+    return {img:K.Image.MakeImage({width:src.width,height:src.height,colorType:4,alphaType:3},K.Data.fromBytes(new Uint8Array(data.buffer)),src.width*4),width:src.width,height:src.height}
+  },
+})
+function draw(d,page,images=new Map(),scale=0.25){
+  const s=surface(d.w*scale,d.h*scale),g=painter(K,s.getCanvas(),faces)
+  renderPage(g,d,page,images,{scale,quality:'export',placeholders:true})
+  g.dispose();s.flush()
+  const img=s.makeImageSnapshot()
+  return {img,px:img.readPixels(0,0,{width:img.width(),height:img.height(),colorType:4,alphaType:3}),w:img.width()}
+}
+const at=(r,x,y)=>[...r.px.slice((y*r.w+x)*4,(y*r.w+x)*4+4)]
+// photo de test : moitié rouge, moitié bleue
+function photo(){
+  const s=surface(200,100),c=s.getCanvas(),p=K.Paint()
+  p.setColor(K.Color('#ff0000'));c.drawRect(K.XYWHRect(0,0,100,100),p)
+  p.setColor(K.Color('#0000ff'));c.drawRect(K.XYWHRect(100,0,100,100),p)
+  s.flush()
+  return {img:s.makeImageSnapshot(),width:200,height:100}
+}
+
+test('Les 19 modèles se dessinent avec Skia (iPhone), texte mesuré sans DOM', ()=>{
+  const d=M.createDesign(M.formatOf('ig-post'))
+  for(const t of TEMPLATES){
+    const page=templatePage(t,d)
+    const r=draw(d,page)
+    const colors=new Set()
+    for(let i=0;i<r.px.length;i+=4*97)colors.add(r.px.slice(i,i+3).join())
+    assert.ok(colors.size>2,`${t.id} : page vide`)
+  }
+  const title=M.textLayer(d,'title',{text:'Une phrase assez longue pour passer sur deux lignes au moins',w:500})
+  assert.ok(textHeight(title)>title.size*2)
+})
+
+test('Position, rotation, photo recadrée, retournée, masquée, filtrée : pixels attendus', ()=>{
+  const d=M.createDesign(M.formatOf('ig-post'))
+  const p=d.pages[0]
+  p.bg={type:'color',color:'#00ff00'}
+  M.addLayer(p,M.shapeLayer(d,'rect',{x:0,y:0,w:400,h:400,fill:'#ff00ff'}))
+  const media={id:'ph',w:200,h:100}
+  const img=M.imageLayer(d,media,{x:600,y:600,w:400,h:400,crop:{x:0,y:0,w:0.5,h:1},flipX:true})
+  M.addLayer(p,img)
+  const images=new Map([['ph',photo()]])
+  let r=draw(d,p,images)
+  assert.deepEqual(at(r,50,50).slice(0,3),[255,0,255])
+  assert.deepEqual(at(r,200,200).slice(0,3),[255,0,0]) // moitié gauche de la photo = rouge
+  assert.deepEqual(at(r,260,260).slice(0,3),[0,255,0])
+  img.mask='ellipse'
+  r=draw(d,p,images)
+  assert.deepEqual(at(r,152,152).slice(0,3),[0,255,0]) // coin hors du cercle
+  img.filter={id:'nb',amount:100};img.mask='none'
+  r=draw(d,p,images)
+  const [R,G,B]=at(r,200,200)
+  assert.ok(Math.abs(R-G)<12&&Math.abs(G-B)<12,'noir et blanc')
+})
+
+test('Fondu, déformation, QR code, dessin, pointillés, motif et dégradé passent par Skia', ()=>{
+  const d=M.createDesign(M.formatOf('ig-post'))
+  const p=d.pages[0]
+  p.bg={type:'gradient',angle:90,stops:[{at:0,color:'#000000'},{at:1,color:'#ffffff'}],pattern:'dots',patternColor:'rgba(255,0,0,.5)'}
+  const images=new Map([['ph',photo()]])
+  M.addLayer(p,M.imageLayer(d,{id:'ph',w:200,h:100},{x:40,y:40,w:400,h:200,fade:{angle:180,from:0.3}}))
+  M.addLayer(p,M.imageLayer(d,{id:'ph',w:200,h:100},{x:500,y:40,w:400,h:200,warp:warpCorners({h:40})}))
+  M.addLayer(p,M.qrLayer(d,'https://motionlab.app/café',{x:40,y:600,w:300,h:300}))
+  M.addLayer(p,M.drawLayer([[500,600],[600,700],[700,650],[800,800]],{color:'#ffaa00',width:20}))
+  M.addLayer(p,M.shapeLayer(d,'dashed',{x:400,y:950,w:500}))
+  M.addLayer(p,M.shapeLayer(d,'star',{x:850,y:500,w:200,h:200,stroke:'#000000',strokeWidth:8,dash:'dash',shadow:{color:'rgba(0,0,0,.5)',blur:10,x:6,y:6}}))
+  M.addLayer(p,M.textLayer(d,'title',{text:'En arc',curve:60,stroke:{width:6,color:'#000000'},highlight:null,y:400}))
+  M.addLayer(p,M.textLayer(d,'body',{text:'Surligné',highlight:{color:'#ffd54a'},list:'bullet',y:820}))
+  const r=draw(d,p,images,0.5)
+  // QR code : coin haut gauche du motif de repérage foncé, puis module clair
+  const qx=Math.round((40+300*4/33+2)*0.5),qy=Math.round((600+300*4/33+2)*0.5)
+  assert.ok(at(r,qx,qy)[0]<60,'QR foncé')
+  // fondu : le bas de la photo laisse voir le fond
+  const top=at(r,60,40),bottom=at(r,60,118)
+  assert.ok(top[0]>200&&bottom[0]<top[0],'fondu')
+})
+
+test('PDF en octets (iPhone) et plan vidéo du design', ()=>{
+  const d=M.createDesign(M.formatOf('a5'))
+  M.addLayer(d.pages[0],M.textLayer(d,'title'))
+  M.addPage(d)
+  const jpg=draw(d,d.pages[0]).img.encodeToBytes(4,100) // CanvasKit de Node n'a que l'encodeur PNG ; seule la structure du PDF compte ici
+  const pdf=buildPDFBytes([{bytes:jpg,w:100,h:140},{bytes:jpg,w:100,h:140}],420,595)
+  const text=new TextDecoder('latin1').decode(pdf)
+  assert.ok(text.startsWith('%PDF-1.4')&&text.trimEnd().endsWith('%%EOF'))
+  assert.equal((text.match(/\/Type \/Page /g)||[]).length,2)
+  const plan=videoPlan(d,{duration:4})
+  assert.equal(plan.length,8)
+  assert.equal(plan.aspect,'4:5')
+})

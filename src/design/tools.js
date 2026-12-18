@@ -1,7 +1,10 @@
 // Outils du mode Image : dessin, QR code, détourage, gomme magique, agrandissement, contour d'autocollant,
 // déformation en perspective et maquettes. Tout tourne sur l'appareil, sans envoi des photos.
 import { ICONS } from './icons.js';
-import { qrLayer, imageLayer, shapeLayer, addLayer, group, layerById } from './model.js';
+import { qrLayer, addLayer, group, layerById } from './model.js';
+import { removeColor, inpaint, growMask, warpCorners } from './pixels.js';
+import { MOCKUPS, mockupLayers } from './presets.js';
+export { inpaint, warpCorners };
 import { qrMatrix, wifiText } from './qr.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -105,26 +108,8 @@ async function cutPerson(img) {
 export function cutColor(img, tol = 18) {
   const out = canvasOf(img.width, img.height), g = out.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0);
-  const data = g.getImageData(0, 0, out.width, out.height), px = data.data, W = out.width, H = out.height;
-  const corners = [[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1]].map(([x, y]) => { const i = (y * W + x) * 4; return [px[i], px[i + 1], px[i + 2]]; });
-  const ref = corners.reduce((a, c) => a.map((v, k) => v + c[k] / 4), [0, 0, 0]);
-  const t = tol * 2.55 * 1.7;
-  // remplissage depuis les bords : seul le fond relié aux bords disparaît (le sujet garde ses zones de même couleur)
-  const seen = new Uint8Array(W * H), stack = [];
-  for (let x = 0; x < W; x++) stack.push(x, (H - 1) * W + x);
-  for (let y = 0; y < H; y++) stack.push(y * W, y * W + W - 1);
-  while (stack.length) {
-    const p = stack.pop();
-    if (seen[p]) continue;
-    const i = p * 4;
-    const d = Math.hypot(px[i] - ref[0], px[i + 1] - ref[1], px[i + 2] - ref[2]);
-    if (d > t * 1.4) continue;
-    seen[p] = 1;
-    px[i + 3] = d < t ? 0 : Math.round(255 * (d - t) / (t * 0.4));
-    const x = p % W, y = (p / W) | 0;
-    if (x > 0) stack.push(p - 1); if (x < W - 1) stack.push(p + 1);
-    if (y > 0) stack.push(p - W); if (y < H - 1) stack.push(p + W);
-  }
+  const data = g.getImageData(0, 0, out.width, out.height);
+  removeColor(data.data, out.width, out.height, tol);
   g.putImageData(data, 0, 0);
   return out;
 }
@@ -163,60 +148,6 @@ export function stickerOutline(img, r, color = '#ffffff') {
 }
 
 // ---------- gomme magique ----------
-/**
- * Remplit les pixels masqués (mask[i] = 1) à partir de leurs voisins, du plus grossier au plus fin
- * (pyramide d'images), puis lisse par quelques passes de diffusion. Efficace sur les petits objets et les fonds simples.
- */
-export function inpaint(rgba, W, H, mask) {
-  const levels = [{ px: Float32Array.from(rgba), m: Uint8Array.from(mask), W, H }];
-  while (levels.at(-1).W > 8 && levels.at(-1).H > 8) {
-    const a = levels.at(-1), w = Math.ceil(a.W / 2), h = Math.ceil(a.H / 2);
-    const px = new Float32Array(w * h * 4), m = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let n = 0; const s = [0, 0, 0, 0];
-      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-        const sx = Math.min(a.W - 1, x * 2 + dx), sy = Math.min(a.H - 1, y * 2 + dy), si = sy * a.W + sx;
-        if (a.m[si]) continue;
-        for (let c = 0; c < 4; c++) s[c] += a.px[si * 4 + c];
-        n++;
-      }
-      const i = y * w + x;
-      if (n) for (let c = 0; c < 4; c++) px[i * 4 + c] = s[c] / n; else m[i] = 1;
-    }
-    levels.push({ px, m, W: w, H: h });
-  }
-  // niveau le plus grossier : moyenne des pixels connus pour les trous restants
-  const top = levels.at(-1);
-  const mean = [0, 0, 0, 0]; let count = 0;
-  for (let i = 0; i < top.W * top.H; i++) if (!top.m[i]) { for (let c = 0; c < 4; c++) mean[c] += top.px[i * 4 + c]; count++; }
-  for (let i = 0; i < top.W * top.H; i++) if (top.m[i]) for (let c = 0; c < 4; c++) top.px[i * 4 + c] = count ? mean[c] / count : 128;
-  for (let L = levels.length - 2; L >= 0; L--) {
-    const a = levels[L], up = levels[L + 1];
-    for (let y = 0; y < a.H; y++) for (let x = 0; x < a.W; x++) {
-      const i = y * a.W + x;
-      if (!a.m[i]) continue;
-      const ui = Math.min(up.H - 1, y >> 1) * up.W + Math.min(up.W - 1, x >> 1);
-      for (let c = 0; c < 4; c++) a.px[i * 4 + c] = up.px[ui * 4 + c];
-    }
-    for (let it = 0; it < 6; it++) {
-      for (let y = 0; y < a.H; y++) for (let x = 0; x < a.W; x++) {
-        const i = y * a.W + x;
-        if (!a.m[i]) continue;
-        for (let c = 0; c < 4; c++) {
-          let s = 0, n = 0;
-          if (x > 0) { s += a.px[(i - 1) * 4 + c]; n++; }
-          if (x < a.W - 1) { s += a.px[(i + 1) * 4 + c]; n++; }
-          if (y > 0) { s += a.px[(i - a.W) * 4 + c]; n++; }
-          if (y < a.H - 1) { s += a.px[(i + a.W) * 4 + c]; n++; }
-          a.px[i * 4 + c] = s / n;
-        }
-      }
-    }
-  }
-  const out = new Uint8ClampedArray(rgba.length);
-  for (let i = 0; i < out.length; i++) out[i] = levels[0].px[i];
-  return out;
-}
 function eraserDialog(E, l) {
   const img = E.images.get(l.media);
   if (!img) return;
@@ -250,9 +181,7 @@ function eraserDialog(E, l) {
     let any = 0;
     for (let i = 0; i < mask.length; i++) if (m[i * 4 + 3] > 10) { mask[i] = 1; any++; }
     if (!any) return;
-    // le pinceau déborde un peu : le remplissage n'aspire pas le contour de l'objet effacé
-    const grown = new Uint8Array(mask);
-    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (mask[y * W + x]) { grown[y * W + x - 1] = grown[y * W + x + 1] = grown[(y - 1) * W + x] = grown[(y + 1) * W + x] = 1; }
+    const grown = growMask(mask, W, H);
     const data = vg.getImageData(0, 0, W, H);
     data.data.set(inpaint(data.data, W, H, grown));
     vg.putImageData(data, 0, 0);
@@ -289,25 +218,7 @@ function warpPanel(body, E, l) {
   };
   body.onclick = (e) => { if (e.target.closest('[data-reset]')) { E.change(() => { l.warp = null; l.warpValues = null; }); warpPanel(body, E, l); } };
 }
-/** Coins (fractions de la boîte) à partir des réglages de perspective (−60..60) et d'inclinaison (−40..40). */
-export function warpCorners({ h = 0, v = 0, skew = 0 }) {
-  const a = Math.abs(h) / 200, b = Math.abs(v) / 200, s = skew / 200;
-  const c = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  if (h > 0) { c[0][1] += a; c[3][1] -= a; } else if (h < 0) { c[1][1] += a; c[2][1] -= a; }
-  if (v > 0) { c[0][0] += b; c[1][0] -= b; } else if (v < 0) { c[3][0] += b; c[2][0] -= b; }
-  // inclinaison : le haut glisse d'un côté, le bas de l'autre
-  c[0][0] += s; c[1][0] += s; c[2][0] -= s; c[3][0] -= s;
-  return c.every(([x, y], i) => x === [0, 1, 1, 0][i] && y === [0, 0, 1, 1][i]) ? null : c;
-}
-
 // ---------- maquettes ----------
-const MOCKUPS = {
-  phone: { name: 'Téléphone', ratio: 0.49, screen: [0.06, 0.03, 0.88, 0.94], radius: 0.12, body: '#1b1a22' },
-  tablet: { name: 'Tablette', ratio: 0.75, screen: [0.05, 0.04, 0.9, 0.92], radius: 0.05, body: '#2b2a35' },
-  laptop: { name: 'Ordinateur', ratio: 1.6, screen: [0.1, 0.05, 0.8, 0.78], radius: 0.03, body: '#3b3a45', base: true },
-  frame: { name: 'Cadre au mur', ratio: 0.8, screen: [0.1, 0.1, 0.8, 0.8], radius: 0, body: '#f4f1ea', border: '#5c4632' },
-  poster: { name: 'Affiche', ratio: 0.71, screen: [0, 0, 1, 1], radius: 0, body: '#ffffff', shadow: true },
-};
 function mockupPanel(body, E) {
   const photo = E.selected[0]?.type === 'image' && E.selected[0].media ? E.selected[0] : null;
   body.innerHTML = `<h3>Maquettes</h3><p class="sp-hint">${photo ? 'La photo sélectionnée sera placée dans l’écran.' : 'Sans photo sélectionnée, l’écran affiche un cadre vide où déposer une image.'}</p>
@@ -326,21 +237,10 @@ function mockupPanel(body, E) {
   };
 }
 function addMockup(E, id, media) {
-  const m = MOCKUPS[id], d = E.d;
-  let h = Math.min(d.h * 0.7, d.w * 0.7 / m.ratio), w = h * m.ratio;
-  const x = (d.w - w) / 2, y = (d.h - h) / 2 - (m.base ? h * 0.05 : 0);
-  const parts = [];
-  parts.push(shapeLayer(d, 'rounded', { x, y, w, h, fill: m.body, radius: m.radius, name: `Maquette ${m.name}`,
-    stroke: m.border || null, strokeWidth: m.border ? w * 0.04 : 0, shadow: { color: 'rgba(0,0,0,.35)', base: '#000000', alpha: 35, blur: 40, x: 0, y: 18 } }));
-  const [sx, sy, sw, sh] = m.screen;
-  const screen = imageLayer(d, media, { x: x + sx * w, y: y + sy * h, w: sw * w, h: sh * h, mask: 'none', radius: m.radius ? m.radius * 0.7 : 0, name: 'Écran' });
-  if (media) { const r = (media.w / media.h) / (screen.w / screen.h); screen.crop = r > 1 ? { x: (1 - 1 / r) / 2, y: 0, w: 1 / r, h: 1 } : { x: 0, y: (1 - r) / 2, w: 1, h: r }; }
-  parts.push(screen);
-  if (m.base) parts.push(shapeLayer(d, 'rounded', { x: x - w * 0.08, y: y + h * 0.98, w: w * 1.16, h: h * 0.06, fill: '#5a5966', radius: 0.4, name: 'Socle' }));
-  if (id === 'phone') parts.push(shapeLayer(d, 'rounded', { x: x + w * 0.38, y: y + h * 0.045, w: w * 0.24, h: h * 0.025, fill: '#000000', radius: 0.5, name: 'Encoche' }));
+  const { parts, screen, name } = mockupLayers(E.d, id, media);
   E.change((dd, p) => parts.forEach((l) => addLayer(p, l)));
   // écran vide : on ne groupe pas, pour pouvoir y déposer une photo ensuite
   if (!media) return E.select([screen.id]);
   const g = E.change((dd, p) => group(p, parts.map((l) => l.id)), { history: false });
-  if (g) { g.name = `Maquette ${m.name}`; E.select([g.id]); }
+  if (g) { g.name = `Maquette ${name}`; E.select([g.id]); }
 }

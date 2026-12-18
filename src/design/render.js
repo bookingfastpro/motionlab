@@ -4,13 +4,23 @@ import { lookOf, cssFilter, postProcess, needsPixels } from '../effects.js';
 import { fontSpec } from '../fontLibrary.js';
 import { qrMatrix } from './qr.js';
 
-const makeCanvas = (w, h) => {
+// Ce qui dépend de la plateforme : surfaces temporaires, mesure du texte et filtres des photos.
+// Le web utilise le Canvas 2D du navigateur ; l'iPhone fournit l'équivalent Skia avec setPlatform().
+const webCanvas = (w, h) => {
   const c = typeof document === 'undefined' ? new OffscreenCanvas(w, h) : document.createElement('canvas');
   c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
   return c;
 };
 let measureCtx = null;
-const measurer = () => (measureCtx ??= makeCanvas(8, 8).getContext('2d'));
+const platform = {
+  makeCanvas: webCanvas,
+  measure: () => (measureCtx ??= webCanvas(8, 8).getContext('2d')),
+  filterImage: null, // défini plus bas (filtres CSS + traitement au pixel du navigateur)
+};
+/** Remplace les fonctions propres à la plateforme (iPhone : Skia). */
+export function setPlatform(p) { Object.assign(platform, p); }
+const makeCanvas = (w, h) => platform.makeCanvas(w, h);
+const measurer = () => platform.measure();
 
 // ---------- polices ----------
 export const fontOf = (l, px = l.size) => fontSpec(l.font || 'Montserrat', { weight: l.weight ?? 400, italic: l.italic }, Math.max(1, Math.round(px)));
@@ -196,6 +206,7 @@ function drawQR(ctx, l) {
 const pseudoClip = (l) => ({ filter: l.filter, color: l.adjust, lut: l.lut });
 const looksCache = new WeakMap(); // image -> { key, canvas } : photo filtrée en cache
 function filteredSource(img, l, quality) {
+  if (platform.filterImage) return platform.filterImage(img, l, quality);
   const c = pseudoClip(l);
   const css = cssFilter(lookOf(c), 0, Math.min(img.width, img.height));
   const px = needsPixels(c);
@@ -361,7 +372,7 @@ function drawPattern(ctx, d, kind, color) {
 export function renderPage(ctx, d, page, images, opts = {}) {
   const k = opts.scale ?? 1;
   ctx.save();
-  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.scale(k, k);
   ctx.clearRect(0, 0, d.w, d.h);
   drawBackground(ctx, d, page, images, opts);
   for (const l of page.layers) drawLayer(ctx, l, images, opts);
@@ -406,6 +417,10 @@ export async function exportPDF(d, images, { scale = 1, quality = 0.92 } = {}) {
   return buildPDF(jpegs, ptW, ptH);
 }
 export function buildPDF(jpegs, ptW, ptH) {
+  return new Blob([buildPDFBytes(jpegs, ptW, ptH)], { type: 'application/pdf' });
+}
+/** PDF en octets (sans Blob : utilisable sur l'iPhone). jpegs : [{ bytes, w, h }], une page chacun. */
+export function buildPDFBytes(jpegs, ptW, ptH) {
   const enc = new TextEncoder();
   const parts = [];
   const offsets = [];
@@ -434,5 +449,12 @@ export function buildPDF(jpegs, ptW, ptH) {
   push(`xref\n0 ${count}\n0000000000 65535 f \n`);
   for (let i = 1; i < count; i++) push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
   push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
-  return new Blob(parts, { type: 'application/pdf' });
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+/** Taille de page PDF en points : mm réels pour l'impression, 0,75 pt par pixel sinon. */
+export function pdfPageSize(d) {
+  return d.unit === 'mm' ? [d.w / (d.dpi || 300) * 72, d.h / (d.dpi || 300) * 72] : [d.w * 0.75, d.h * 0.75];
 }

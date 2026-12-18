@@ -27,6 +27,7 @@ export function scene(n=0){
   return scenes[n]
 }
 import {formats,aspect} from './model.mjs'
+import {FORMATS as DESIGN_FORMATS} from '../src/design/model.js'
 
 const gold='#ffd54a'
 export const tools=[['media','Médias'],['tpl','Modèles'],['text','Texte'],['spark','Éléments'],['captions','Sous-titres'],['voice','Son'],['sliders','Réglages']]
@@ -40,8 +41,9 @@ export function Tap({id,run,label,primary=false,disabled=false,access}:any){
     {label&&<Text numberOfLines={1} style={{fontSize:11,color:id==='trash'?'#ff8490':'#d2d2df'}}>{label}</Text>}
   </Pressable>
 }
-export function Home({list,start,resume,load,menu,archive,format,setFormat}:any){
+export function Home({list,start,resume,load,menu,archive,format,setFormat,designs=[],newImage,openDesign,designMenu}:any){
   const [all,expand]=useState(false)
+  const [formatsOpen,showFormats]=useState(false)
   const {width}=useWindowDimensions()
   const wide=width>=760
   const actions=[['tpl','Modèles animés','60 mises en page','Modèles'],['captions','Sous-titres','Importer un fichier SRT','Sous-titres'],['media','Diaporama photo','Photos et musique','Médias'],['audio','Audio','Musique et bruitages','Son'],['text','Titre animé','Choisir une animation','Texte'],['folder','Ouvrir un fichier','Projet .motionlab','']]
@@ -57,6 +59,11 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
           <View style={{flex:1,gap:4}}><Text style={[u.h,{color:'#17161b'}]}>Nouvelle vidéo</Text><Text style={{fontSize:13,color:'#564315'}}>Choisis tes vidéos et photos, elles se placent à la suite</Text></View>
         </LinearGradient></Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{formats.map(f=><Pressable key={f} onPress={()=>setFormat(f)} style={[u.chip,format===f&&u.selected]}><Text style={{color:f===format?gold:'#bab9c7'}}>{f}</Text></Pressable>)}</ScrollView>
+        {newImage&&<Pressable onPress={()=>showFormats(!formatsOpen)}><LinearGradient colors={['#7a5cff','#c792ff']} start={{x:0,y:0}} end={{x:1,y:.9}} style={[u.row,{padding:20,borderRadius:24,minHeight:96}]}>
+          <View style={[u.tap,{borderRadius:18,backgroundColor:'#ffffff33',width:48,height:48}]}><Icon id="plus" color="#fff" size={26}/></View>
+          <View style={{flex:1,gap:4}}><Text style={[u.h,{color:'#fff'}]}>Nouvelle image</Text><Text style={{fontSize:13,color:'#f1ecff'}}>Publication, story, affiche, flyer, miniature… avec des modèles</Text></View>
+        </LinearGradient></Pressable>}
+        {formatsOpen&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{DESIGN_FORMATS.map((f:any)=><Pressable key={f.id} onPress={()=>{showFormats(false);newImage(f)}} style={u.chip}><Text style={{color:'#e3e2ee'}}>{f.name}</Text></Pressable>)}</View>}
       </View>
     </View>
     <View style={u.row}><Text style={u.h}>Mes projets</Text><Text style={[u.sub,{flex:1}]}>{list.length}</Text>
@@ -75,6 +82,14 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat}:any)
           <Text style={u.sub}>{p.aspect}  ·  {p.count} blocs</Text>
         </Pressable>)}
       </ScrollView>}
+    {designs.length>0&&<><Text style={u.h}>Mes images</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:13}}>{designs.map((p:any)=><Pressable key={p.id} onPress={()=>openDesign(p.id)} onLongPress={()=>designMenu(p)} style={{width:118,gap:5}}>
+        <View style={{height:146,justifyContent:'center',alignItems:'center'}}><View style={{aspectRatio:p.w/p.h,width:Math.min(118,146*p.w/p.h),overflow:'hidden',borderRadius:14,backgroundColor:'#282832'}}>
+          {p.cover?<Image source={{uri:p.cover}} style={u.full}/>:null}
+          <Text style={{position:'absolute',top:5,left:5,fontSize:10,backgroundColor:'#8b6cff',color:'white',paddingHorizontal:5,borderRadius:5,overflow:'hidden'}}>Image</Text></View></View>
+        <View style={u.row}><Text numberOfLines={1} style={{color:'white',flex:1,fontWeight:'600'}}>{p.name}</Text><Pressable hitSlop={9} onPress={e=>{e.stopPropagation();designMenu(p)}}><Icon id="dots" size={17}/></Pressable></View>
+        <Text style={u.sub}>{p.pages>1?p.pages+' pages':'Image'}</Text>
+      </Pressable>)}</ScrollView></>}
     <Text style={u.h}>Pour bien démarrer</Text>
     <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>{actions.map(([id,label,hint,tool])=>
       <Pressable key={label} onPress={()=>tool?start(tool):archive()} style={[u.card,{width:wide?'31%':'48%',minHeight:105}]}>

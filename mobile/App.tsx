@@ -35,6 +35,9 @@ import {toggleKey,keyNav,propsAt,canSmoothPositions,smoothPositions} from '../sr
 import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture} from './library'
+import {DesignStudio} from './designStudio'
+import {listDesigns,deleteDesign,newDesignId} from './designStore'
+import {createDesign} from '../src/design/model.js'
 
 const Monitor=requireNativeViewManager<any>('MotionEngine')
 const ios=Platform.OS==='ios'
@@ -81,6 +84,9 @@ function Studio(){
   const [last,remember]=useState<Project|null>(null)
   const [project,setProject]=useState<Project|null>(null)
   const [list,setList]=useState<any[]>([])
+  // mode Image : designs enregistrés et design ouvert
+  const [designs,setDesigns]=useState<any[]>([])
+  const [design,setDesign]=useState<any>(null)
   const [format,setFormat]=useState('9:16')
   const [busy,setBusy]=useState('')
   const [progress]=useState(()=>new Animated.Value(0))
@@ -168,6 +174,7 @@ function Studio(){
     return ()=>sub.remove()
   },[])
   useEffect(()=>{if(!project)projects().then(setList).catch(fail)},[project])
+  useEffect(()=>{if(!project&&!design)listDesigns().then(setDesigns).catch(fail)},[project,design])
   const [keyClip,showKeys]=useState<string|null>(null)
   const select=useCallback((id:string|null,at=s.time,soundOnly=false)=>{
     showKeys(null)
@@ -549,7 +556,11 @@ function Studio(){
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button symbol={panel==='Format'?'scale':'vol-mid'} key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
   return <View style={{flex:1,gap:9}} onLayout={e=>measureBody(e.nativeEvent.layout.height)}>
-    {!project?<Home list={list} format={format} setFormat={setFormat} start={start} load={resume} menu={manage} resume={last?()=>resume(last):null} archive={()=>run('Ouverture',importProject)}/>:<>
+    {!project?(design?<DesignStudio target={design} onClose={(r:any)=>{setDesign(null);if(r?.openVideo)open(r.openVideo)}}/>:
+      <Home list={list} format={format} setFormat={setFormat} start={start} load={resume} menu={manage} resume={last?()=>resume(last):null} archive={()=>run('Ouverture',importProject)}
+        designs={designs} newImage={(f:any)=>setDesign({rec:{id:newDesignId(),name:f.name+' sans titre'},design:createDesign(f)})}
+        openDesign={(id:string)=>setDesign({id})}
+        designMenu={(p:any)=>Alert.alert(p.name,undefined,[{text:'Supprimer',style:'destructive',onPress:()=>{deleteDesign(p.id);listDesigns().then(setDesigns)}},{text:'Annuler',style:'cancel'}])}/>):<>
       <View style={css.row} pointerEvents={editing||mode||adjusting||audition?'none':'auto'} accessibilityElementsHidden={!!(editing||mode||adjusting||audition)}>
         <Tap id="logo" access="Projets" run={()=>run('Enregistrement',async()=>{await save(project);setProject(null)})}/>
         <Icon id="folder" size={17}/>

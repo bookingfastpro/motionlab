@@ -13,6 +13,8 @@ import { chooseFont } from '../fontPicker.js';
 import { exportImage, exportPDF, ensureFonts } from './render.js';
 import { deliverFile } from '../native.js';
 import { brand, saveBrand } from './brand.js';
+import { PALETTE, GRADIENTS, GRIDS, gridFrames, STYLE_NAMES, TEXT_STYLES, FONT_PAIRS, EMOJIS, hexA, isDark, parseChart, chartLayers } from './presets.js';
+export { PALETTE, GRADIENTS, TEXT_STYLES };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -23,13 +25,6 @@ export const PANELS = {
   filters: { title: 'Filtres' }, adjust: { title: 'Réglages' }, mask: { title: 'Forme de la photo' }, resize: { title: 'Redimensionner' },
   download: { title: 'Télécharger' }, video: { title: 'Animer en vidéo' },
 };
-export const PALETTE = ['#000000', '#1b1a22', '#545454', '#a6a6a6', '#d9d9d9', '#ffffff', '#ff3131', '#ff5757', '#ff66c4', '#cb6ce6',
-  '#8c52ff', '#5e17eb', '#0097b2', '#0cc0df', '#5ce1e6', '#38b6ff', '#5271ff', '#004aad', '#00bf63', '#7ed957', '#c1ff72', '#ffde59', '#ffbd59', '#ff914d'];
-export const GRADIENTS = [
-  ['#ff9a9e', '#fad0c4'], ['#a18cd1', '#fbc2eb'], ['#f6d365', '#fda085'], ['#84fab0', '#8fd3f4'], ['#a1c4fd', '#c2e9fb'],
-  ['#667eea', '#764ba2'], ['#f093fb', '#f5576c'], ['#4facfe', '#00f2fe'], ['#43e97b', '#38f9d7'], ['#fa709a', '#fee140'],
-  ['#30cfd0', '#330867'], ['#0f2027', '#2c5364'], ['#ff512f', '#dd2476'], ['#1d2b64', '#f8cdda'], ['#000000', '#434343'], ['#ffecd2', '#fcb69f'],
-].map(([a, b]) => ({ angle: 135, stops: [{ at: 0, color: a }, { at: 1, color: b }] }));
 const gradCss = (g) => `linear-gradient(${g.angle ?? 90}deg, ${g.stops.map((s) => `${s.color} ${Math.round(s.at * 100)}%`).join(', ')})`;
 const shapeSvg = (name, w = 44, h = 44) => {
   const line = ['line', 'dashed', 'arrowLine'].includes(name);
@@ -88,7 +83,7 @@ const RENDER = {
   // ---------- éléments ----------
   elements(body, E) {
     const shapes = Object.keys(SHAPES).filter((s) => !['line', 'dashed', 'arrowLine'].includes(s));
-    const emojis = '⭐ ❤️ 🔥 ✨ 🎉 👍 😍 😂 🚀 💡 ✅ ❌ 📍 📣 🎁 🌴 ☀️ 🌊 🏆 💰 📸 🎵 ☕ 🍕'.split(' ');
+    const emojis = EMOJIS;
     body.innerHTML = `<input type="search" class="sp-search" placeholder="Rechercher un élément" aria-label="Rechercher un élément">
       <h3>Formes</h3><div class="sp-grid">${shapes.map((s) => `<button class="sp-el" data-shape="${s}" data-q="${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
       <h3>Lignes</h3><div class="sp-grid wide">${['line', 'dashed', 'arrowLine'].map((s) => `<button class="sp-el" data-shape="${s}" data-q="ligne trait ${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s, 80)}</button>`).join('')}</div>
@@ -113,12 +108,11 @@ const RENDER = {
         return E.addLayer(imageLayer(E.d, null, { w: s, h: s, x: (E.d.w - s) / 2, y: (E.d.h - s) / 2, mask: b.dataset.frame === 'none' ? 'none' : b.dataset.frame, radius: b.dataset.frame === 'rounded' ? 0.15 : 0 }));
       }
       if (b.dataset.grid) {
-        const g = GRIDS[+b.dataset.grid], gap = Math.round(Math.min(E.d.w, E.d.h) * 0.012);
-        const frames = g.map(([x, y, w, h]) => imageLayer(E.d, null, { x: x * E.d.w + gap, y: y * E.d.h + gap, w: w * E.d.w - gap * 2, h: h * E.d.h - gap * 2, name: 'Cadre photo' }));
+        const frames = gridFrames(E.d, +b.dataset.grid);
         E.change((d, p) => frames.forEach((f) => addLayer(p, f)));
         return E.select(frames.map((f) => f.id));
       }
-      if (b.dataset.emoji) return E.addLayer(fitted(textLayer(E.d, 'title', { text: b.dataset.emoji, font: 'Arial', size: Math.round(Math.min(E.d.w, E.d.h) * 0.18), w: Math.round(Math.min(E.d.w, E.d.h) * 0.25), name: 'Autocollant', x: E.d.w * 0.375, y: E.d.h * 0.4 })));
+      if (b.dataset.emoji) return E.addLayer(fitted(textLayer(E.d, 'title', { text: b.dataset.emoji, font: 'Emoji', size: Math.round(Math.min(E.d.w, E.d.h) * 0.18), w: Math.round(Math.min(E.d.w, E.d.h) * 0.25), name: 'Autocollant', x: E.d.w * 0.375, y: E.d.h * 0.4 })));
       if (b.dataset.extra === 'qr') { const l = E.addLayer(qrLayer(E.d, 'https://')); E.openPanel('tools', { run: 'qr-edit', layer: l.id }); return; }
       if (b.dataset.extra === 'chart') return addChart(E);
     };
@@ -127,11 +121,7 @@ const RENDER = {
   // ---------- texte ----------
   text(body, E) {
     const b = brand();
-    const pairs = [
-      ['Montserrat', 'Montserrat', 'Simple et net'], ['Playfair Display', 'Montserrat', 'Élégant'], ['Bebas Neue', 'Poppins', 'Affiche'],
-      ['Poppins', 'Poppins', 'Moderne'], ['Pacifico', 'Montserrat', 'Décontracté'], ['Oswald', 'Roboto', 'Impact'],
-      ['Abril Fatface', 'Lato', 'Magazine'], ['Space Grotesk', 'Space Grotesk', 'Tech'],
-    ];
+    const pairs = FONT_PAIRS;
     const styles = [
       ['neon', 'Néon'], ['outline', 'Contour'], ['hollow', 'Creux'], ['shadow', 'Ombre'], ['highlight', 'Surligné'], ['gradient', 'Dégradé'], ['arc', 'En arc'], ['retro', 'Rétro'],
     ];
@@ -598,36 +588,6 @@ const RENDER = {
 };
 
 // ---------- utilitaires ----------
-const GRIDS = [
-  [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]],
-  [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]],
-  [[0, 0, 0.5, 1], [0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]],
-  [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]],
-  [[0, 0, 1 / 3, 1], [1 / 3, 0, 1 / 3, 1], [2 / 3, 0, 1 / 3, 1]],
-  [[0, 0, 1, 0.6], [0, 0.6, 1 / 3, 0.4], [1 / 3, 0.6, 1 / 3, 0.4], [2 / 3, 0.6, 1 / 3, 0.4]],
-  [[0, 0, 1 / 3, 0.5], [1 / 3, 0, 1 / 3, 0.5], [2 / 3, 0, 1 / 3, 0.5], [0, 0.5, 1 / 3, 0.5], [1 / 3, 0.5, 1 / 3, 0.5], [2 / 3, 0.5, 1 / 3, 0.5]],
-  Array.from({ length: 9 }, (_, i) => [(i % 3) / 3, Math.floor(i / 3) / 3, 1 / 3, 1 / 3]),
-];
-const STYLE_NAMES = { neon: 'Néon', outline: 'Contour', hollow: 'Creux', shadow: 'Ombre', highlight: 'Surligné', gradient: 'Dégradé', arc: 'En arc', retro: 'Rétro' };
-export const TEXT_STYLES = {
-  neon: () => ({ color: '#ffffff', shadow: { color: '#ff3df0', base: '#ff3df0', alpha: 100, blur: 30, x: 0, y: 0 }, stroke: null, highlight: null, gradient: null }),
-  outline: (c) => ({ stroke: { width: 6, color: c === '#ffffff' ? '#1b1a22' : '#ffffff' }, shadow: null, highlight: null }),
-  hollow: (c) => ({ stroke: { width: 3, color: c, hollow: true }, shadow: null, highlight: null }),
-  shadow: () => ({ shadow: { color: 'rgba(0,0,0,.45)', base: '#000000', alpha: 45, blur: 16, x: 4, y: 10 }, stroke: null }),
-  highlight: () => ({ highlight: { color: '#ffd54a' }, color: '#1b1a22', shadow: null, stroke: null }),
-  gradient: () => ({ gradient: { angle: 90, stops: [{ at: 0, color: '#ff512f' }, { at: 1, color: '#dd2476' }] }, shadow: null, stroke: null }),
-  arc: () => ({ curve: 45 }),
-  retro: () => ({ color: '#ffde59', stroke: { width: 4, color: '#ff3131' }, shadow: { color: '#5e17eb', base: '#5e17eb', alpha: 100, blur: 0, x: 8, y: 8 } }),
-};
-const hexA = (hex, a) => {
-  const n = parseInt(String(hex).slice(1), 16) || 0;
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-};
-function isDark(bg) {
-  const c = bg?.type === 'gradient' ? bg.stops?.[0]?.color : bg?.color;
-  const n = parseInt(String(c || '#ffffff').slice(1), 16) || 0;
-  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 128;
-}
 function fitted(l) { fitText(l); return l; }
 const readDataUrl = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(file); });
 
@@ -675,21 +635,9 @@ function applyBrand(E) {
 function addChart(E) {
   const raw = prompt('Tes valeurs, séparées par des virgules (ex. : Lun 12, Mar 18, Mer 9)', 'Jan 12, Fév 18, Mar 9, Avr 22');
   if (!raw) return;
-  const rows = raw.split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
-    const m = s.match(/^(.*?)\s*(-?\d+(?:[.,]\d+)?)$/);
-    return m ? { label: m[1] || '', v: +m[2].replace(',', '.') } : null;
-  }).filter(Boolean);
+  const rows = parseChart(raw);
   if (!rows.length) return E.toast('Aucune valeur reconnue.', 'error');
-  const d = E.d, W = d.w * 0.7, H = d.h * 0.4, x0 = (d.w - W) / 2, y0 = (d.h - H) / 2;
-  const max = Math.max(...rows.map((r) => r.v), 1), gap = W / rows.length * 0.25, bw = W / rows.length - gap;
-  const colors = brand().colors.length ? brand().colors : ['#7c5cff'];
-  const layers = [];
-  rows.forEach((r, i) => {
-    const h = Math.max(2, H * 0.85 * r.v / max), x = x0 + i * (bw + gap) + gap / 2;
-    layers.push(shapeLayer(d, 'rounded', { x, y: y0 + H * 0.85 - h, w: bw, h, fill: colors[i % colors.length], radius: 0.08, name: `Barre ${r.label}` }));
-    layers.push(textLayer(d, 'body', { text: r.label, x: x - gap / 2, y: y0 + H * 0.88, w: bw + gap, size: Math.min(d.w, d.h) * 0.025, h: Math.min(d.w, d.h) * 0.035 }));
-    layers.push(textLayer(d, 'body', { text: String(r.v), x: x - gap / 2, y: y0 + H * 0.85 - h - Math.min(d.w, d.h) * 0.045, w: bw + gap, size: Math.min(d.w, d.h) * 0.026, weight: 700, h: Math.min(d.w, d.h) * 0.04 }));
-  });
+  const layers = chartLayers(E.d, rows, brand().colors.length ? brand().colors : undefined);
   E.change((dd, p) => layers.forEach((l) => addLayer(p, l)));
   E.select(layers.map((l) => l.id));
 }

@@ -127,6 +127,11 @@ public final class MotionEngineModule: Module {
         }.runOnQueue(DispatchQueue(label:"motion.native.proxies",qos:.utility))
         Function("progress") { [weak self] () -> Float in Float(self?.exporting?.fractionCompleted ?? 0) }
         Function("cancel") { [weak self] in self?.exporting?.cancel() }
+        // Mode Image : sujet détouré (PNG transparent), voir Cutout.swift
+        AsyncFunction("cutout") { (uri:String) throws -> String in
+            guard let url = URL(string:uri), url.isFileURL else { throw invalid }
+            return try cutoutSubject(url).absoluteString
+        }.runOnQueue(DispatchQueue(label:"motion.native.cutout",qos:.userInitiated))
         AsyncFunction("photo") { (uri:String) throws -> [String:Any] in
             guard let url = URL(string:uri), url.isFileURL,
                   let image = CGImageSourceCreateWithURL(url as CFURL,nil),

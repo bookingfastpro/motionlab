@@ -17,7 +17,7 @@ import {cubeGrade} from './look.mjs'
 import {scene} from './scene.mjs'
 import {analyze} from './analysisJob'
 import {useRetimedFile} from './smart.mjs'
-const faces=new Map(Object.keys(regular).map(name=>[name+'@hasRegular',true] as [string,any]))
+export const faces=new Map(Object.keys(regular).map(name=>[name+'@hasRegular',true] as [string,any]))
 export async function modelScene(model:any,ratio:number){
   await font('Montserrat')
   return scene(Skia,faces,model,Math.round(480*Math.min(1,ratio)),Math.round(480/Math.max(1,ratio)))
