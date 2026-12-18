@@ -35,6 +35,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
   return <View style={{width:length*px+width,paddingHorizontal:width/2}}>
     <Pressable style={{height:ruler}} onPress={()=>select(null)}>
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
+      {(s.markers||[]).map((m:any)=><View key={m.id} pointerEvents="none" accessibilityLabel={'Marqueur à '+clock(m.t)} style={{position:'absolute',left:m.t*px-5,top:2,width:10,height:13,borderBottomLeftRadius:5,borderBottomRightRadius:5,backgroundColor:m.color}}/>)}
     </Pressable>
     {rows.map(({track,clips,height}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
       style={{marginBottom:gap,height,marginHorizontal:-trimGrip,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>

@@ -8,6 +8,7 @@ import * as player from './player.js';
 import { waveform } from './audio.js';
 import { visibleKeys } from './effects.js';
 import { TRANSITIONS } from './transitions.js';
+import { toggleMarker } from './capcut.js';
 import { edgeSpeed, insertionPlan } from './reorder.js';
 import { selectedLane, blockAt, timeOnBlock } from './playheadSelection.js';
 
@@ -194,7 +195,14 @@ export function render() {
   contentEl.style.width = width + 2 * pad + 'px';
   contentEl.style.paddingLeft = pad + 'px';
   contentEl.style.paddingRight = pad + 'px';
-  contentEl.innerHTML = `<div class="ruler" id="ruler"></div>${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
+  const marks = (state.markers || []).map((m) => `<button class="tl-marker" data-mk="${m.id}" style="left:${pad + m.t * pps}px;--mk:${m.color}" title="Marqueur à ${fmt(m.t, false)} — clic : y aller, double-clic : retirer" aria-label="Marqueur à ${fmt(m.t, false)}"></button>`).join('');
+  contentEl.innerHTML = `<div class="ruler" id="ruler"></div>${marks}${rows}<div class="playhead" id="playhead"><div class="ph-grab" title="Glisse pour déplacer la tête de lecture"></div></div>`;
+  contentEl.querySelectorAll('.tl-marker').forEach((b) => {
+    const m = state.markers.find((x) => x.id === b.dataset.mk);
+    b.onpointerdown = (e) => e.stopPropagation();
+    b.onclick = (e) => { e.stopPropagation(); player.seek(m.t); };
+    b.ondblclick = (e) => { e.stopPropagation(); toggleMarker(m.t, 0.001); };
+  });
   playheadEl = $('playhead');
   if (centerLine) {
     centerLine.hidden = !centered;

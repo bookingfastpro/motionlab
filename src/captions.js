@@ -81,6 +81,22 @@ export function openCaptions() {
 }
 
 $('capStart').onclick = run;
+// Sous-titres déjà écrits (SRT ou WebVTT) : posés avec le style choisi, aux horaires du fichier.
+$('capImport').onclick = () => $('capFile').click();
+$('capFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const { parseCaptions } = await import('./capcut.js');
+    const segments = parseCaptions(await file.text());
+    if (state.clips.some((c) => c.caption) && !confirm('Remplacer les sous-titres existants ?')) return;
+    setCaptions(segments, { ...DEFAULT_STYLE, ...selectedStyle.style }, state.aspect === '9:16' ? 0.18 : 0.32);
+    setStatus(`${segments.length} sous-titre${segments.length > 1 ? 's importés' : ' importé'} depuis « ${file.name} ».`, 1);
+  } catch (err) {
+    setStatus(`Import impossible : ${err.message}. Choisis un fichier .srt ou .vtt.`, 0);
+  }
+};
 
 async function run() {
   if (busy) return;

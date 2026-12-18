@@ -180,21 +180,4 @@ export function buildPlan(s,platform,short=720,settings=null){
   if(platform==='android'&&s.background.toLowerCase()!=='#000000')warnings.add('couleur du fond')
   return {width,height,fps,bitrate:settings?.bitrate,visual,audio,length,background:rgbHex(s.background),warnings:[...warnings]}
 }
-export function parseCaptions(raw){
-  const seconds=s=>s.replace(',','.').split(':').reduce((n,x)=>n*60+Number(x),0)
-  const segments=[]
-  for(const block of raw.replaceAll('\r','').split(/\n\s*\n/)){
-    const lines=block.trim().split('\n')
-    const i=lines.findIndex(x=>x.includes('-->'))
-    if(i<0)continue
-    const m=lines[i].match(/^([\d:]+[,.]\d+)\s*-->\s*([\d:]+[,.]\d+)/)
-    if(!m)continue
-    const start=seconds(m[1]),end=seconds(m[2])
-    const parts=lines.slice(i+1).join(' ').replace(/<[^>]*>/g,'').trim().split(/\s+/)
-    if(!(end>start&&end<=86400)||!parts[0])continue
-    const dt=(end-start)/parts.length
-    segments.push({start,end,words:parts.map((text,j)=>({text,start:j*dt,end:(j+1)*dt}))})
-  }
-  if(!segments.length)throw Error('Aucun sous-titre lisible')
-  return segments
-}
+export {parseCaptions} from '../src/capcut.js'

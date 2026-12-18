@@ -158,6 +158,7 @@ function renderCtxBar() {
       tab('base', 'Ajuster'); tab('anim'); tab('trans'); tab('color'); tab('lut');
       items.push({ act: 'filters', icon: 'filter', label: 'Filtres' });
       tab('fx'); tab('quality'); tab('ai');
+      if (type === 'video') action('freeze', 'freeze', 'Figer');
       if (type === 'video' && !detached) action('detach', 'audio', 'Séparer le son');
     } else if (type === 'audio') {
       tab('sound', 'Volume');
@@ -207,6 +208,7 @@ $('ctxBar').addEventListener('click', (e) => {
   if (act === 'modelMedia') { setPropsTab(c,'model'); openTool('props'); return; }
   if (act === 'split') { $('splitBtn').click(); return; }
   if (act === 'derush') return openDerush();
+  if (act === 'freeze') { $('freezeBtn').click(); return; }
   if (act === 'dup') { $('dupBtn').click(); return; }
   if (act === 'del') { closeSheet(); $('deleteBtn').click(); return; }
   if (act === 'detach') {
@@ -674,6 +676,9 @@ $('toLastFrame').onclick = () => {
   player.seek(Math.max(0, projectDuration() - 0.001));
 };
 $('splitBtn').onclick = () => { haptic('medium'); splitSelected(); };
+$('freezeBtn').onclick = () => import('./capcutTools.js').then((m) => m.freezeFrame());
+$('markerBtn').onclick = () => import('./capcutTools.js').then((m) => m.marker());
+$('stillBtn').onclick = () => import('./capcutTools.js').then((m) => m.exportStill());
 $('deleteBtn').onclick = () => { haptic('medium'); deleteSelected(); };
 $('dupBtn').onclick = () => { const c = selectedClip(); if (c) { haptic('light'); pasteClip(c, clipEnd(c)); } };
 // « Désactiver son des clips » : coupe ou rétablit en un clic le son de toutes les vidéos (pas la musique).
@@ -767,6 +772,8 @@ window.addEventListener('keydown', (e) => {
   else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (!mod && e.key.toLowerCase() === 's') { e.preventDefault(); splitSelected(); }
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); import('./capcutTools.js').then((m) => m.marker()); }
+  else if (!mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); import('./capcutTools.js').then((m) => m.jumpMarker(e.key === 'ArrowRight' ? 1 : -1)); }
   else if (!mod && e.key.toLowerCase() === 't') { e.preventDefault(); addText(); }
   else if (mod && ['c', 'd'].includes(e.key.toLowerCase()) && selectedClip()?.linkId) {
     e.preventDefault(); toast('Délie le modèle pour copier un seul élément.');

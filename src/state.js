@@ -23,6 +23,7 @@ export const state = {
     { id: 'A1', kind: 'audio' },
   ], // ordre d'affichage, de haut en bas ; les pistes vidéo du bas sont dessinées en premier
   clips: [], // { id, mediaId, track, start, in, out, speed, volume, scale, x, y, opacity }
+  markers: [], // { id, t, color, label } : repères posés sur la timeline
   selectedId: null,
   time: 0,
   playing: false,
@@ -94,7 +95,7 @@ const undoStack = [];
 const redoStack = [];
 // Médias supprimés de la bibliothèque, gardés en mémoire pour qu'« Annuler » puisse les rendre.
 const mediaTrash = new Map();
-const snapshot = () => JSON.stringify({ clips: state.clips, tracks: state.tracks, aspect: state.aspect, background: state.background, mediaIds: state.media.map((m) => m.id) });
+const snapshot = () => JSON.stringify({ clips: state.clips, tracks: state.tracks, markers: state.markers || [], aspect: state.aspect, background: state.background, mediaIds: state.media.map((m) => m.id) });
 function restore(json) {
   const { mediaIds, ...s } = JSON.parse(json);
   Object.assign(state, s);

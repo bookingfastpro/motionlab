@@ -17,6 +17,7 @@ import {
   extractAudio, fitToBeats, importFiles, replaceMedia, deleteSelected, pasteClip, setClipVolume,
 } from './state.js';
 import { detectBeats } from './audio.js';
+import { SPEED_CURVES, curveSamples, applySpeedCurve, removeSpeedCurve, speedCurveOf } from './capcut.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
 import {
   propsAt, valueAt, setKeyed, toggleKey, keyAt, keyNav, canSmoothPositions, smoothPositions, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
@@ -92,7 +93,25 @@ const BASE = [
   rng('Opacité', kprop('opacity'), 0, 1, 0.01, { k: 100, unit: '%', reset: 1 }),
   card('Vitesse', { when: (t) => t === 'video' }),
   rng('Vitesse de lecture', prop('speed', 1), 0.25, 4, 0.05, { unit: '×', dec: 2, reset: 1, center: false, when: (t) => t === 'video' }),
+  tiles('Courbe de vitesse', { get: (c) => speedCurveOf(c) || 'none', set: (c, v) => (v === 'none' ? removeSpeedCurve(c, false) : applySpeedCurve(c, v, 12, false)) },
+    [['none', 'Aucune', 'Vitesse constante'], ...Object.entries(SPEED_CURVES).map(([k, d]) => [k, d.name, `${d.name} : ${d.hint}`])], curvePreview,
+    { cols: 3, pw: 72, ph: 40, when: (t, c) => t === 'video' && !c?.linkId }),
 ];
+/** Aperçu d'une courbe de vitesse : la vitesse au fil du plan, avec un point qui la parcourt. */
+function curvePreview(ctx, id, t, w, h) {
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#1d1c25'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 1;
+  const mid = h - (0.75 / 3.75) * (h - 12) - 6; // vitesse normale (×1)
+  ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+  const pts = id === 'none' ? Array(24).fill((1 - 0.25) / 3.75) : curveSamples(id);
+  const at = (i) => [6 + (i / (pts.length - 1)) * (w - 12), h - 6 - pts[i] * (h - 12)];
+  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  ctx.beginPath(); pts.forEach((_, i) => { const [x, y] = at(i); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+  const k = Math.min(pts.length - 1, Math.floor(((t % 2) / 2) * pts.length));
+  const [x, y] = at(k);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+}
 
 const ANIM_DEF = { type: 'none', dur: 0.5 };
 const LOOP_DEF = { type: 'none', speed: 1 };

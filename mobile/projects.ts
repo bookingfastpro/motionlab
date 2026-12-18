@@ -12,12 +12,12 @@ export const s:any=state
 export type Project={id:string,name:string}
 export function activate(data=JSON.parse(blank)){
   resetHistory()
-  const {aspect,background,tracks,clips,media,pps}=data
-  Object.assign(state,JSON.parse(blank),{aspect,background,tracks,clips,media,pps:Math.max(14,Math.min(240,Number(pps)||60)),soundSel:null})
+  const {aspect,background,tracks,clips,media,pps,markers}=data
+  Object.assign(state,JSON.parse(blank),{aspect,background,tracks,clips,media,markers:markers||[],pps:Math.max(14,Math.min(240,Number(pps)||60)),soundSel:null})
 }
 function snapshot(){
-  const {aspect,background,tracks,clips,media,pps}=s
-  return {aspect,background,tracks,clips,media,pps}
+  const {aspect,background,tracks,clips,media,pps,markers}=s
+  return {aspect,background,tracks,clips,media,pps,markers:markers||[]}
 }
 function rows(){
   return records.list().filter((f):f is File=>f instanceof File&&f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name))
@@ -53,7 +53,7 @@ export async function projectAction(p:Project,op:string,name=''){
   await save({id:p.id,name:name||p.name},data)
 }
 let tail=Promise.resolve()
-export function save(p:Project,data=snapshot()){
+export function save(p:Project,data:any=snapshot()){
   const json=JSON.stringify({name:p.name,data})
   const task=tail.then(async()=>{
     const old=rows().filter(f=>f.name.split('.')[1]===p.id)

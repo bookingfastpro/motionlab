@@ -38,6 +38,8 @@ import {SoundBrowser,MediaGrid,picture} from './library'
 import {DesignStudio} from './designStudio'
 import {listDesigns,deleteDesign,newDesignId} from './designStore'
 import {createDesign} from '../src/design/model.js'
+import {SPEED_CURVES,curveSamples,applySpeedCurve,removeSpeedCurve,speedCurveOf,insertFreeze,sourceTimeAt,toggleMarker,nextMarker} from '../src/capcut.js'
+import {SvgXml} from 'react-native-svg'
 
 const Monitor=requireNativeViewManager<any>('MotionEngine')
 const ios=Platform.OS==='ios'
@@ -519,6 +521,19 @@ function Studio(){
     const value=Math.max(14,Math.min(240,Math.round(x)))
     if(value!==s.pps){s.pps=value;mark(n=>n+1)}
   }
+  // image figée : l'image du plan au curseur, tenue 3 s (le plan est coupé, la suite décalée)
+  function freeze(){
+    const clip=c,m:any=clip&&edit.mediaOf(clip)
+    if(!clip||!m?.file)return
+    const at=s.time
+    run('Image figée…',async()=>{
+      const side=Math.min(2160,Math.max(m.width||1080,m.height||1920))
+      const uri=await engine.still(new File(root,m.file).uri,sourceTimeAt(clip,at),side)
+      const name=String(m.name||'Vidéo').replace(/\.[^.]+$/,'')+' — image figée.jpg'
+      const img=await importAsset({uri,name,mimeType:'image/jpeg'},'image')
+      commit(()=>insertFreeze(clip,at,img,3))
+    })
+  }
   function applyAdjust(next:any){
     commit(()=>{
       if(panel==='Vitesse'&&next.speed!==c.speed){
@@ -627,7 +642,9 @@ function Studio(){
       <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
       <Timeline commit={commit} join={join} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
       <View><ScrollView key={c?[c.id,s.soundSel?'sound':c.linkId?'model':kind].join(':'):'tools'} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
-        {!c?tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>):<>
+        {!c?<>{tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>)}
+          <Tap id="marker" label={(s.markers||[]).some((m:any)=>Math.abs(m.t-s.time)<=.05)?'Retirer':'Marqueur'} run={()=>commit(()=>toggleMarker(s.time))}/>
+          {(s.markers||[]).length>0&&<Tap id="later" label="Repère" access="Aller au marqueur suivant" run={()=>{const m=nextMarker(s.time,1)||s.markers[0];transport(m.t)}}/>}</>:<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{parts.some((p:any)=>p.frame)&&<Tap id="tpl" label="Modifier" run={()=>show('Modèle')}/>}{modelTitles.length>0&&<Tap id="type" label="Textes" run={()=>show('Textes du modèle')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {kind==='text'&&<Tap id="edit" label="Modifier" run={()=>editElement('Contenu')}/>}
@@ -663,6 +680,8 @@ function Studio(){
               <Tap id="drop" label="Fond vert" run={()=>show('Fond vert')}/>
             </>}
             {['video','audio'].includes(kind)&&<Tap id="speed" label="Vitesse" run={()=>show('Vitesse')}/>}
+            {kind==='video'&&<Tap id="speed" label="Courbe" run={()=>show('Courbe de vitesse')}/>}
+            {kind==='video'&&!!engine.still&&<Tap id="freeze" label="Figer" run={freeze}/>}
             {kind!=='audio'&&<Tap id="move" label="Position" run={()=>kind==='text'?editElement('Position'):show('Position')}/>}
             {!s.clips.some((x:any)=>x.linkId)&&<>
               <Tap id="earlier" label="Avancer" run={()=>move(-1)}/><Tap id="later" label="Reculer" run={()=>move(1)}/>
@@ -702,6 +721,7 @@ function Studio(){
           panel==='Textes du modèle'?<ModelTitles clips={modelTitles} choose={(source:any)=>editElement('Contenu',source)}/>:
           editing?titlePanel:
           mode?targetClip?visualPanel:<Text style={css.muted}>Ajoute une vidéo ou une photo pour essayer cet effet.</Text>:
+          panel==='Courbe de vitesse'&&c?<SpeedCurves current={speedCurveOf(c)||'none'} pick={(id:string)=>commit(()=>id==='none'?removeSpeedCurve(c):applySpeedCurve(c,id))}/>:
           adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={(raw:string)=>{if(session.current===serial)preview(raw)}}/>:
           library[panel]?<Gallery ratio={ratio} key={panel} title={panel} choose={choose}>
             {panel==='Texte'&&<Button symbol="plus" label="Ajouter du texte" primary run={()=>createTitle()}/>}
@@ -780,4 +800,22 @@ function KeyGuide({clip,time,seek,close,toggle,smooth}:any){
       <Icon id="sliders" size={16} color={gold}/><Text style={{color:gold}}>Lisser les positions rapprochées</Text>
     </Pressable>}
   </View>
+}
+
+/** Courbes de vitesse : chaque tuile montre la vitesse au fil du plan (ligne pointillée : vitesse normale). */
+function SpeedCurves({current,pick}:{current:string,pick:(id:string)=>void}){
+  const W=96,H=46
+  const svg=(id:string)=>{
+    const pts=id==='none'?Array(24).fill(.2):curveSamples(id)
+    const d=pts.map((v:number,i:number)=>(i?'L':'M')+(4+i/(pts.length-1)*(W-8)).toFixed(1)+' '+(H-4-v*(H-8)).toFixed(1)).join(' ')
+    return `<svg viewBox="0 0 ${W} ${H}"><path d="M0 ${H-4-.2*(H-8)} H${W}" stroke="#ffffff30" stroke-dasharray="3 3"/><path d="${d}" fill="none" stroke="${gold}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>`
+  }
+  const list:[string,string,string][]=[['none','Aucune','Vitesse constante'],...Object.entries(SPEED_CURVES).map(([k,v]:any)=>[k,v.name,v.hint] as [string,string,string])]
+  return <ScrollView contentContainerStyle={{flexDirection:'row',flexWrap:'wrap',gap:10,paddingBottom:30}}>
+    <Text style={{color:'#a1a1b3',fontSize:13,width:'100%'}}>Le plan est découpé en morceaux de vitesses différentes, lisibles partout (aperçu, export, Windows).</Text>
+    {list.map(([id,name,hint])=><Pressable key={id} accessibilityRole="button" accessibilityLabel={name+' : '+hint} accessibilityState={{selected:current===id}} onPress={()=>pick(id)}
+      style={{width:104,gap:4,padding:4,borderRadius:12,borderWidth:2,borderColor:current===id?gold:'#3a3946',backgroundColor:'#1d1c25'}}>
+      <SvgXml xml={svg(id)} width={W} height={H}/>
+      <Text style={{color:current===id?gold:'#e4e3ee',fontSize:12,fontWeight:'600',textAlign:'center'}}>{name}</Text></Pressable>)}
+  </ScrollView>
 }

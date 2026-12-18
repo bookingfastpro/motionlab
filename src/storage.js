@@ -47,7 +47,7 @@ setMediaHook((media, file) => saveBlob(media.id, file).catch((e) => console.warn
 
 // ---------- projet courant ----------
 export const current = { id: null, name: 'Projet sans titre', template: false };
-const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips'];
+const PROJECT_FIELDS = ['aspect', 'background', 'tracks', 'clips', 'markers'];
 
 function serialize() {
   const data = Object.fromEntries(PROJECT_FIELDS.map((k) => [k, state[k]]));
@@ -168,7 +168,7 @@ async function applyData(data) {
   }
   await fontsReady;
   Object.assign(state, {
-    aspect: data.aspect, background: data.background, tracks: data.tracks, clips: data.clips,
+    aspect: data.aspect, background: data.background, tracks: data.tracks, clips: data.clips, markers: data.markers || [],
     media, pps: data.pps || 60, time: 0, playing: false, selectedId: null, soundSel: null,
   });
   resetHistory();

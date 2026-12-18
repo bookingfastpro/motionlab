@@ -1446,3 +1446,10 @@ dialog.scene-dialog { width:min(94vw,920px); max-height:94dvh; overflow:auto }
 .home-new-btn.image .hn-plus { background: #fff3; color: #fff; }
 .home-new-btn.image small { color: #ffffffd9; }
 .hp-kind { position: absolute; left: 6px; top: 6px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: #8b6cff; color: #fff; }
+
+/* marqueurs posés sur la timeline (M) */
+.tl-marker {
+  position: absolute; top: 3px; z-index: 6; width: 12px; height: 16px; margin-left: -6px; padding: 0; border: 0; cursor: pointer;
+  background: var(--mk, #ffd23f); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); filter: drop-shadow(0 1px 2px #0008);
+}
+.tl-marker:hover, .tl-marker:focus-visible { transform: scale(1.25); outline: none; }
