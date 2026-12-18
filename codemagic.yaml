@@ -102,7 +102,18 @@ workflows:
           if [ "${MAC_SIGNED:-}" = 1 ]; then
             # notarisation Apple avec la clé API App Store Connect (pas de mot de passe d'app)
             KEY_FILE="$HOME/AuthKey_$APP_STORE_CONNECT_KEY_IDENTIFIER.p8"
-            printf '%s' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
+            # clé API remise au format PEM (retours à la ligne, en-têtes), quelle que soit sa forme stockée
+            python3 - "$KEY_FILE" <<'PY'
+          import os, re, sys
+          k = os.environ.get('APP_STORE_CONNECT_PRIVATE_KEY', '').replace('\\n', '\n').strip().strip('"')
+          m = re.search(r'-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----', k, re.S)
+          kind, body = (m.group(1), m.group(2)) if m else ('PRIVATE KEY', k)
+          body = re.sub(r'\s+', '', body)
+          if not body: sys.exit('Clé App Store Connect absente')
+          lines = '\n'.join(body[i:i + 64] for i in range(0, len(body), 64))
+          open(sys.argv[1], 'w').write(f'-----BEGIN {kind}-----\n{lines}\n-----END {kind}-----\n')
+          print('Clé API prête :', kind, len(body), 'caractères')
+          PY
             export APPLE_API_KEY="$KEY_FILE" APPLE_API_KEY_ID="$APP_STORE_CONNECT_KEY_IDENTIFIER" APPLE_API_ISSUER="$APP_STORE_CONNECT_ISSUER_ID"
             npm run package:mac
             # contrôle strict : l'app doit être signée Developer ID et certifiée par Apple
