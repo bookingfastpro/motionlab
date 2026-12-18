@@ -105,7 +105,13 @@ workflows:
             # clé API remise au format PEM (retours à la ligne, en-têtes), quelle que soit sa forme stockée
             python3 - "$KEY_FILE" <<'PY'
           import os, re, sys
-          k = os.environ.get('APP_STORE_CONNECT_PRIVATE_KEY', '').replace('\\n', '\n').strip().strip('"')
+          k = os.environ.get('APP_STORE_CONNECT_PRIVATE_KEY', '').strip().strip('"')
+          # Codemagic peut donner une référence plutôt que la clé : @file:chemin ou @env:VARIABLE
+          for _ in range(3):
+              if k.startswith('@file:'): k = open(os.path.expanduser(k[6:])).read().strip()
+              elif k.startswith('@env:'): k = os.environ.get(k[5:], '').strip()
+          print('Forme de la clé :', 'PEM' if 'BEGIN' in k else 'brute')
+          k = k.replace('\\n', '\n')
           m = re.search(r'-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----', k, re.S)
           kind, body = (m.group(1), m.group(2)) if m else ('PRIVATE KEY', k)
           body = re.sub(r'\s+', '', body)
