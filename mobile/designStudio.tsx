@@ -18,6 +18,7 @@ import {faces} from './graphics'
 import {makePageCache} from './pageCache.js'
 import {ART,artLayer,deviceLayers,isDevice} from '../src/design/art.js'
 import {TEXT_STYLES_100,TEXT_CATS} from '../src/design/textStyles.js'
+import {TEXT_FX,applyTextFx,textFxOf,stickyNote,tableGroup,pageNumberLayer,NOTE_COLORS} from '../src/design/extras.js'
 import {FontBrowser} from './library'
 import {ICONS} from '../src/design/icons.js'
 import * as M from '../src/design/model.js'
@@ -288,7 +289,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     {sheet&&<KeyboardAvoidingView behavior="padding" style={[st.sheet,{height:sheet.name==='edit'?undefined:sheetH}]}>
       <View style={st.sheetHead}><Text style={st.h}>{TITLES[sheet.name]||sheet.opts?.title||''}</Text>
         <Pressable accessibilityLabel="Fermer" onPress={()=>{Keyboard.dismiss();openSheet(null)}} style={st.icon}><Icon id="close"/></Pressable></View>
-      <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText}}/>
+      <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText,save}}/>
     </KeyboardAvoidingView>}
   </View>
 }
@@ -358,6 +359,16 @@ const StyleThumb=React.memo(function StyleThumb({style,dark}:any){
   },[style.id,dark])
   return <View style={{width:150,height:100,borderRadius:8,overflow:'hidden',backgroundColor:dark?'#17161d':'#ffffff'}}>{pic&&<Canvas style={{width:150,height:100}}><Picture picture={pic}/></Canvas>}</View>
 })
+const fxDesign:any={kind:'design',w:200,h:140,unit:'px',media:[],pages:[]}
+const FxThumb=React.memo(function FxThumb({fx,font,weight,color}:any){
+  const pic=useMemo(()=>{
+    const curve=fx==='curve',ink=!color||/^#f{6}$/i.test(color)?'#1b1a22':color
+    const t=M.textLayer(fxDesign,'title',{text:curve?'ABCDE':'Ag',font,weight,size:curve?34:64,color:ink,w:180,x:10})
+    applyTextFx(t,fx);t.y=(140-t.h)/2
+    return pagePicture(fxDesign,{bg:{type:'color',color:fx==='neon'?'#17161d':'#f4f3f8'},layers:[t]},new Map(),96/200)
+  },[fx,font,weight,color])
+  return <Canvas style={{width:96,height:67,borderRadius:8}}><Picture picture={pic}/></Canvas>
+})
 function Swatches({colors,current,pick}:any){
   return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
     {typeof c!=='string'&&<View style={{position:'absolute',right:0,top:0,bottom:0,width:'50%',backgroundColor:c.stops[1].color}}/>}</Pressable>)}</View>
@@ -387,9 +398,11 @@ function Sheet({name,opts,ctx}:any){
       const b=brand(),color=dark?'#ffffff':'#1b1a22'
       const addText=(kind:string,over:any={})=>{const x=M.textLayer(d,kind,{color,...over});fitText(x);add(x)}
       return body(<>
+        <Pressable onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.primary}><Icon id="text" color="#17161d"/><Text style={st.primaryText}>Ajouter une zone de texte</Text></Pressable>
         <Pressable onPress={()=>addText('title',{font:b.titleFont||'Montserrat'})} style={st.big}><Text style={[st.white,{fontSize:22,fontWeight:'800'}]}>Ajouter un titre</Text></Pressable>
         <Pressable onPress={()=>addText('subtitle')} style={st.big}><Text style={[st.white,{fontSize:17,fontWeight:'700'}]}>Ajouter un sous-titre</Text></Pressable>
         <Pressable onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.big}><Text style={st.white}>Ajouter un peu de texte</Text></Pressable>
+        <Row svg="hash" title="Numéro de page" hint="Se met à jour tout seul sur chaque page" run={()=>add({...pageNumberLayer(d),color})}/>
         <Text style={st.h3}>Combinaisons de polices</Text>
         <View style={st.wrap}>{P.FONT_PAIRS.map(([t,s,label]:any)=><Chip key={label} label={label} run={async()=>{
           const title=M.textLayer(d,'title',{font:t,color,text:'Ton titre ici'}),sub=M.textLayer(d,'body',{font:s,color,text:'Une phrase pour accompagner ton titre'})
@@ -424,6 +437,10 @@ function Sheet({name,opts,ctx}:any){
         <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40">${g.map(([x,y,w,h]:any)=>`<rect x="${x*40+1}" y="${y*40+1}" width="${w*40-2}" height="${h*40-2}" rx="2" fill="#9b98a8"/>`).join('')}</svg>`} width={40} height={40}/></Pressable>)}</View>
       <Text style={st.h3}>Autocollants</Text>
       <View style={st.wrap}>{P.EMOJIS.map((e:string)=><Pressable key={e} onPress={()=>{const m=Math.min(d.w,d.h),x=M.textLayer(d,'title',{text:e,font:'Emoji',size:Math.round(m*0.18),w:Math.round(m*0.25),x:d.w*0.375,y:d.h*0.4,name:'Autocollant'});fitText(x);add(x)}} style={st.cell}><Text style={{fontSize:28}}>{e}</Text></Pressable>)}</View>
+      <Text style={st.h3}>Pratique</Text>
+      <Row svg="table" title="Tableau" hint="3 × 3 cases, en-tête en couleur" run={()=>add(tableGroup(d,3,3,brand().colors[0]||'#7c5cff'))}/>
+      <Row svg="note" title="Note autocollante" hint="Un papier coloré où écrire" run={()=>add(stickyNote(d,NOTE_COLORS[Math.floor(Math.random()*NOTE_COLORS.length)]))}/>
+      <Row svg="hash" title="Numéro de page" hint="Se met à jour tout seul" run={()=>add({...pageNumberLayer(d),color:dark?'#ffffff':'#1b1a22'})}/>
       <Row svg="qr" title="QR code" hint="Lien, Wi-Fi ou texte" run={()=>{const q=add(M.qrLayer(d,'https://'));ctx.setSel([q.id]);ctx.openSheet({name:'qr'})}}/>
       <Row svg="chart" title="Graphique" hint="Barres à partir de tes chiffres" run={()=>Alert.prompt('Graphique','Tes valeurs, séparées par des virgules (ex. : Lun 12, Mar 18)',raw=>{
         const rows=P.parseChart(raw);if(!rows.length)return
@@ -460,8 +477,10 @@ function Sheet({name,opts,ctx}:any){
     case 'effects':{
       if(!l)return body(<Text style={st.muted}>Sélectionne un élément.</Text>)
       return body(<>
-        {l.type==='text'&&<><Text style={st.h3}>Style</Text><View style={st.wrap}>{Object.keys(P.TEXT_STYLES).map(id=><Chip key={id} label={(P.STYLE_NAMES as any)[id]} run={()=>change(()=>{Object.assign(l,(P.TEXT_STYLES as any)[id](l.color));fitText(l)})}/>)}
-          <Chip label="Aucun" run={()=>change(()=>{Object.assign(l,{stroke:null,shadow:null,highlight:null,curve:0,gradient:null});fitText(l)})}/></View>
+        {l.type==='text'&&<><Text style={st.h3}>Style</Text><View style={st.wrap}>{TEXT_FX.map((f:any)=>{const on=textFxOf(l)===f.id;return <Pressable key={f.id} accessibilityRole="button" accessibilityState={{selected:on}} accessibilityLabel={f.name} onPress={()=>change(()=>applyTextFx(l,f.id))} style={[st.fx,on&&st.fxOn]}>
+            <FxThumb fx={f.id} font={l.font} weight={l.weight} color={l.color}/><Text style={[st.small,on&&{color:gold}]}>{f.name}</Text></Pressable>})}</View>
+          {l.effect&&scrub('Intensité de l’effet',l.effect.depth??8,0,30,v=>tweak(()=>{l.effect={...l.effect,depth:v};fitText(l)}))}
+          {l.effect&&<Chip label="Couleur de l’effet" run={()=>ctx.openSheet({name:'color',opts:{title:'Couleur de l’effet',get:()=>l.effect?.color,set:(c:string)=>change(()=>{l.effect={...l.effect,color:c}})}})}/>}
           {scrub('Contour',l.stroke?.width||0,0,30,v=>tweak(()=>{l.stroke=v?{color:'#000000',...l.stroke,width:v}:null}))}
           {scrub('Arc',l.curve||0,-100,100,v=>tweak(()=>{l.curve=v}))}
           {scrub('Interligne',(l.lineHeight||1.2)*100,70,250,v=>tweak(()=>{l.lineHeight=v/100;fitText(l)}))}
@@ -552,6 +571,8 @@ function Sheet({name,opts,ctx}:any){
         {ctx.page>0&&<Chip label="Déplacer avant" run={()=>{change((dd:any)=>M.movePage(dd,ctx.page,ctx.page-1));ctx.setPage(ctx.page-1)}}/>}
         {ctx.page<d.pages.length-1&&<Chip label="Déplacer après" run={()=>{change((dd:any)=>M.movePage(dd,ctx.page,ctx.page+1));ctx.setPage(ctx.page+1)}}/>}
       </View>
+      <Text style={st.h3}>Notes de la page</Text>
+      <TextInput multiline defaultValue={pg.notes||''} key={pg.id} placeholder="Idées, texte à dire, consignes… (ne s’impriment pas)" placeholderTextColor="#777" style={[st.input,{minHeight:70,textAlignVertical:'top'}]} onChangeText={t=>{pg.notes=t;ctx.save()}}/>
       <Text style={st.h3}>Redimensionner</Text>
       <View style={st.wrap}>{M.FORMATS.map((f:any)=><Chip key={f.id} label={f.name} on={d.format===f.id} run={()=>Alert.alert('Redimensionner',`Passer en « ${f.name} » ? Les éléments sont replacés automatiquement.`,[{text:'Annuler',style:'cancel'},{text:'Redimensionner',onPress:()=>change((dd:any)=>{const next=M.resizeDesign(dd,f);Object.assign(dd,next)})}])}/>)}</View></>)
     case 'brand':{
@@ -761,6 +782,8 @@ const st=StyleSheet.create({
   side:{width:18,borderRadius:9},
   rot:{position:'absolute',width:30,height:30,borderRadius:15,backgroundColor:'#fff',borderWidth:2,borderColor:ink,alignItems:'center',justifyContent:'center'},
   mini:{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:8},
+  fx:{alignItems:'center',gap:3,padding:3,borderRadius:10,borderWidth:2,borderColor:'#3a3946'},
+  fxOn:{borderColor:gold},
   tiles:{flexDirection:'row',flexWrap:'wrap',gap:8},
   tile:{width:96,height:96,borderRadius:14,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f',alignItems:'center',justifyContent:'center',gap:6,padding:6},
   tileIco:{width:42,height:42,borderRadius:12,alignItems:'center',justifyContent:'center'},

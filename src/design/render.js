@@ -99,7 +99,14 @@ function drawText(ctx, l) {
     ctx.transform(1, 0, -Math.tan(l.skew * Math.PI / 180), 1, 0, 0);
     ctx.translate(-l.w / 2, -l.h / 2);
   }
-  if (l.box) {
+  if (l.box?.full) {
+    // papier qui remplit tout le calque (note autocollante) : l'ombre du calque va au papier, pas au texte
+    ctx.beginPath();
+    ctx.roundRect?.(0, 0, l.w, l.h, (l.box.radius ?? 0.2) * l.size);
+    ctx.fillStyle = fillStyleOf(ctx, l.box.color || '#ffe37a', l.w, l.h);
+    ctx.fill();
+    noShadow(ctx);
+  } else if (l.box) {
     // encadré derrière tout le bloc de texte (étiquette, badge, bouton)
     const widest = Math.max(...lines.map((t) => ctx.measureText(t).width));
     const pad = (l.box.pad ?? 0.45) * l.size, x = xOf(widest) - pad, y = top - pad * 0.6;
@@ -432,7 +439,17 @@ function drawPattern(ctx, d, kind, color) {
   ctx.restore();
 }
 /** Dessine une page entière (fond + calques) à l'échelle `scale`. */
+/** Textes automatiques (numéro de page) : mis à jour avant chaque dessin de la page. */
+export function fillDynamic(d, page) {
+  const no = String(Math.max(1, d.pages.indexOf(page) + 1));
+  const walk = (list) => list.forEach((l) => {
+    if (l.type === 'group') walk(l.children);
+    else if (l.dynamic === 'page' && l.text !== no) l.text = no;
+  });
+  walk(page.layers);
+}
 export function renderPage(ctx, d, page, images, opts = {}) {
+  fillDynamic(d, page);
   const k = opts.scale ?? 1;
   ctx.save();
   ctx.scale(k, k);

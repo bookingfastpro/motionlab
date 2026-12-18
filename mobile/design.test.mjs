@@ -179,3 +179,40 @@ test('Éditeur iPhone : le rendu par calques en cache est identique et un dépla
   page.layers[0].color='#00ff00';cache.picture(d,page,images,k)
   assert.equal(cache.stats.recorded,n+1)
 })
+
+test('Façon Canva : effets de texte, note, tableau, numéro de page, chercher et remplacer', async ()=>{
+  const X=await import('../src/design/extras.js')
+  const d=M.createDesign(M.formatOf('ig-post'))
+  d.pages.push(M.newPage(),M.newPage())
+  for(const fx of X.TEXT_FX){
+    const t=M.textLayer(d,'title',{text:'Ag'})
+    X.applyTextFx(t,fx.id)
+    assert.equal(X.textFxOf(t),fx.id,`effet reconnu : ${fx.id}`)
+    const r=draw(d,{bg:{type:'color',color:'#808080'},layers:[t]},new Map(),0.2)
+    let n=0;for(let i=0;i<r.px.length;i+=4*5)if(Math.abs(r.px[i]-128)+Math.abs(r.px[i+1]-128)+Math.abs(r.px[i+2]-128)>40)n++
+    assert.ok(n>3,`effet visible : ${fx.id}`)
+  }
+  // numéro de page : chaque page affiche le sien, y compris dans un groupe
+  const nos=d.pages.map((p)=>{const l=X.pageNumberLayer(d);p.layers.push(l);return l})
+  d.pages.forEach((p)=>draw(d,p))
+  assert.deepEqual(nos.map((l)=>l.text),['1','2','3'])
+  // note : papier qui remplit le calque (pixel du coin intérieur jaune)
+  const note=Object.assign(X.stickyNote(d,'#ffe37a'),{rot:0,shadow:null})
+  const r=draw(d,{bg:{type:'color',color:'#ffffff'},layers:[note]},new Map(),0.5)
+  const px=at(r,Math.round((note.x+note.w*0.12)*0.5),Math.round((note.y+note.h*0.88)*0.5))
+  assert.ok(px[0]>240&&px[1]>210&&px[2]<160,`papier jaune : ${px}`)
+  // tableau : 3 × 3 cases et 9 textes dans un groupe, en-tête coloré
+  const tb=X.tableGroup(d,3,3,'#ff0000')
+  assert.equal(tb.type,'group')
+  assert.equal(tb.children.filter((c)=>c.type==='shape').length,9)
+  assert.equal(tb.children.filter((c)=>c.type==='text').length,9)
+  const rt=draw(d,{bg:{type:'color',color:'#ffffff'},layers:[tb]},new Map(),0.5)
+  const head=at(rt,Math.round((tb.x+4)*0.5),Math.round((tb.y+4)*0.5))
+  assert.ok(head[0]>200&&head[1]<60,`en-tête rouge : ${head}`)
+  // chercher et remplacer, sans toucher aux numéros de page
+  d.pages[0].layers.push(M.textLayer(d,'title',{text:'Soldes d’été, soldes !'}))
+  assert.equal(X.countText(d,'soldes'),2)
+  assert.equal(X.replaceText(d,'soldes','Promo'),2)
+  assert.match(d.pages[0].layers.at(-1).text,/Promo d’été, Promo !/)
+  assert.equal(X.replaceText(d,'1','9'),0)
+})

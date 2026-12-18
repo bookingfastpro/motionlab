@@ -12,6 +12,7 @@ import { toast } from '../ui.js';
 import { ICONS } from './icons.js';
 import { buildToolbar } from './toolbar.js';
 import { openPanel as showPanel, PANELS } from './panels.js';
+import { showMenu, closeMenu, selectionItems, pageItems, fileItems, openGrid, present } from './chrome.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -96,6 +97,20 @@ export const E = {
   async addMedia(m) { S.d.media.push(m); await loadImages(S.d, mediaUrl, S.images); },
   replaceDesign(d) { S.hist.push(S.d); S.d = d; S.page = Math.min(S.page, d.pages.length - 1); S.sel = []; afterChange(true); fitZoom(); },
   canvasOf: (page = E.page, opts) => pageCanvas(S.d, page, S.images, opts),
+  get root() { return root; },
+  get canPaste() { return !!clipboard; },
+  copy() { clipboard = clone(E.selected); toast(`${clipboard.length > 1 ? `${clipboard.length} éléments copiés` : 'Élément copié'}`); },
+  paste() { pasteClipboard(); },
+  toggleNotes: (open) => toggleNotes(open),
+  /** Continue sur une copie du design (l'original reste tel quel). */
+  async duplicateDesign() {
+    await saveNow();
+    const { newDesignId } = await import('./store.js');
+    S.rec = { ...S.rec, id: newDesignId(), name: `${S.rec.name} (copie)` };
+    root.querySelector('.st-name').value = S.rec.name;
+    await saveNow();
+    toast('Copie créée : tu modifies maintenant la copie');
+  },
   close: (reason) => closeStudio(reason),
   toast,
 };
@@ -128,6 +143,8 @@ export const isStudioOpen = () => !!root;
 async function closeStudio(reason = {}) {
   finishEdit();
   await saveNow().catch(() => {});
+  closeMenu();
+  document.querySelector('.st-present')?.remove();
   root?.remove();
   root = null;
   document.body.classList.remove('studio-open');
@@ -170,6 +187,7 @@ function build() {
   root.innerHTML = `
   <header class="st-top">
     <button class="st-btn" data-act="home" title="Retour à l’accueil">${ICONS.home}<span>Accueil</span></button>
+    <button class="st-btn" data-act="file" aria-haspopup="menu" title="Fichier">${ICONS.file}<span>Fichier</span></button>
     <button class="st-btn" data-act="resize" title="Changer le format">${ICONS.resize}<span>Redimensionner</span></button>
     <input class="st-name" aria-label="Nom du design" maxlength="80" />
     <span class="st-size"></span>
@@ -185,17 +203,37 @@ function build() {
   <main class="st-stage">
     <div class="st-ctx" role="toolbar" aria-label="Réglages de la sélection"></div>
     <div class="st-viewport" tabindex="-1">
-      <div class="st-page-wrap">
-        <canvas class="st-canvas"></canvas>
-        <svg class="st-overlay" aria-hidden="true"></svg>
-        <textarea class="st-edit" hidden spellcheck="true" aria-label="Texte"></textarea>
+      <div class="st-sheet">
+        <div class="st-page-head"><b class="st-page-no"></b><span class="st-spacer"></span>
+          <button class="st-btn icon small" data-act="page-up" title="Déplacer la page vers le haut" aria-label="Déplacer la page vers le haut">${ICONS.up}</button>
+          <button class="st-btn icon small" data-act="page-down" title="Déplacer la page vers le bas" aria-label="Déplacer la page vers le bas">${ICONS.down}</button>
+          <button class="st-btn icon small" data-act="page-dup" title="Dupliquer la page" aria-label="Dupliquer la page">${ICONS.copy}</button>
+          <button class="st-btn icon small" data-act="page-del" title="Supprimer la page" aria-label="Supprimer la page">${ICONS.trash}</button>
+          <button class="st-btn icon small" data-act="add-page" title="Ajouter une page" aria-label="Ajouter une page">${ICONS.plus}</button></div>
+        <div class="st-page-wrap">
+          <canvas class="st-canvas"></canvas>
+          <svg class="st-overlay" aria-hidden="true"></svg>
+          <div class="st-mini" role="toolbar" aria-label="Actions rapides" hidden>
+            <button data-act="mini-lock"></button>
+            <button data-act="mini-dup" title="Dupliquer (Ctrl+D)" aria-label="Dupliquer">${ICONS.copy}</button>
+            <button data-act="mini-del" title="Supprimer (Suppr)" aria-label="Supprimer">${ICONS.trash}</button>
+            <button data-act="mini-more" title="Plus d’actions" aria-label="Plus d’actions" aria-haspopup="menu">${ICONS.more}</button></div>
+          <textarea class="st-edit" hidden spellcheck="true" aria-label="Texte"></textarea>
+        </div>
+        <button class="st-addpage" data-act="add-page">${ICONS.plus}<span>Ajouter une page</span></button>
       </div>
     </div>
+    <div class="st-notes" hidden><label>Notes de la page <small>(pour toi, elles ne s’impriment pas)</small><textarea rows="3" placeholder="Idées, texte à dire, consignes…"></textarea></label>
+      <button class="st-btn icon small" data-act="notes" aria-label="Fermer les notes">${ICONS.close}</button></div>
     <footer class="st-foot">
+      <button class="st-btn small" data-act="notes" aria-pressed="false" title="Notes de la page">${ICONS.notes}<span>Notes</span></button>
       <div class="st-pages" aria-label="Pages"></div>
+      <span class="st-count"></span>
+      <button class="st-btn icon small" data-act="grid" title="Pages en grille" aria-label="Pages en grille">${ICONS.grid}</button>
       <div class="st-zoom"><button class="st-btn icon" data-act="zoom-out" aria-label="Dézoomer">−</button>
         <input type="range" min="10" max="400" value="100" aria-label="Zoom" /><button class="st-btn icon" data-act="zoom-in" aria-label="Zoomer">+</button>
         <button class="st-btn small" data-act="fit" title="Ajuster à l’écran"><span class="st-zoom-val">100 %</span></button></div>
+      <button class="st-btn icon small" data-act="present" title="Présenter en plein écran" aria-label="Présenter en plein écran">${ICONS.expand}</button>
     </footer>
   </main>
   <input type="file" class="st-file" accept="image/*" multiple hidden />`;
@@ -219,6 +257,8 @@ function build() {
   });
   viewport.addEventListener('pointerdown', onPointerDown);
   viewport.addEventListener('dblclick', onDouble);
+  viewport.addEventListener('contextmenu', onContext);
+  root.querySelector('.st-notes textarea').addEventListener('input', (e) => { E.page.notes = e.target.value; scheduleSave(); });
   viewport.addEventListener('wheel', onWheel, { passive: false });
   viewport.addEventListener('dragover', (e) => { e.preventDefault(); viewport.classList.add('drop'); });
   viewport.addEventListener('dragleave', () => viewport.classList.remove('drop'));
@@ -263,6 +303,41 @@ async function onClick(e) {
   if (act === 'to-video') return openPanel('video');
   if (act === 'page') return E.setPage(+b.dataset.i);
   if (act === 'add-page') return import('./model.js').then((m) => { E.change((d) => m.addPage(d, S.page)); E.setPage(S.page + 1); });
+  if (act === 'file') { const r = b.getBoundingClientRect(); return showMenu(root, r.left, r.bottom + 6, fileItems(E)); }
+  if (act === 'page-dup' || act === 'page-del' || act === 'page-up' || act === 'page-down') {
+    const m = await import('./model.js'), i = S.page, n = S.d.pages.length;
+    if (act === 'page-dup') { E.change((d) => m.duplicatePage(d, i)); return E.setPage(i + 1); }
+    if (act === 'page-del') { if (n > 1 && confirm(`Supprimer la page ${i + 1} ?`)) { E.change((d) => m.removePage(d, i)); E.setPage(Math.min(i, n - 2)); } return; }
+    const to = act === 'page-up' ? i - 1 : i + 1;
+    if (to < 0 || to >= n) return;
+    E.change((d) => m.movePage(d, i, to));
+    return E.setPage(to);
+  }
+  if (act === 'mini-lock') { const lock = !E.selected.every((x) => x.locked); return E.change(() => E.selected.forEach((x) => { x.locked = lock; })); }
+  if (act === 'mini-dup') { const c = E.change((d, p) => duplicateLayers(p, S.sel)); return E.select(c.map((x) => x.id)); }
+  if (act === 'mini-del') return E.change((d, p) => removeLayers(p, S.sel));
+  if (act === 'mini-more') { const r = b.getBoundingClientRect(); return showMenu(root, r.left, r.bottom + 6, selectionItems(E)); }
+  if (act === 'notes') return toggleNotes();
+  if (act === 'grid') return openGrid(E);
+  if (act === 'present') return present(E);
+}
+function onContext(e) {
+  e.preventDefault();
+  if (e.target.closest?.('.st-mini, .st-page-head, .st-addpage')) return;
+  if (S.editing) return;
+  const [px, py] = pagePoint(e);
+  const hit = hitLayer(E.page, px, py);
+  if (hit && !S.sel.includes(hit.id)) E.select([hit.id]);
+  if (!hit) E.select([]);
+  showMenu(root, e.clientX, e.clientY, hit ? selectionItems(E) : pageItems(E));
+}
+function toggleNotes(open) {
+  const box = root.querySelector('.st-notes');
+  const show = open ?? box.hidden;
+  box.hidden = !show;
+  root.querySelector('.st-foot [data-act="notes"]').setAttribute('aria-pressed', String(show));
+  if (show) { box.querySelector('textarea').value = E.page.notes || ''; box.querySelector('textarea').focus(); }
+  requestAnimationFrame(fitZoom);
 }
 
 // ---------- zoom ----------
@@ -270,7 +345,9 @@ function fitZoom() {
   if (!root || !S.d) return;
   if (S.zoom) return setZoom(S.zoom, true);
   const r = viewport.getBoundingClientRect();
-  const k = Math.min((r.width - 48) / S.d.w, (r.height - 48) / S.d.h);
+  // place pour la barre flottante, l'en-tête de page et « Ajouter une page »
+  const top = innerWidth > 760 ? 64 : 0;
+  const k = Math.min((r.width - 48) / S.d.w, (r.height - 48 - top - 86) / S.d.h);
   setZoom(Math.max(0.02, k), true);
 }
 function setZoom(k, auto = false) {
@@ -382,8 +459,30 @@ function refreshOverlay() {
   }
   if (drawing) svg += `<path class="ink" d="M${drawing.points.map((p) => `${p[0] * k} ${p[1] * k}`).join(' L')}" stroke="${drawing.color}" stroke-width="${drawing.width * k}"/>`;
   overlay.innerHTML = svg;
+  placeMini(sel, k);
 }
 let rotating = null;
+/** Mini-barre au-dessus de la sélection : verrouiller, dupliquer, supprimer, plus d'actions. */
+function placeMini(sel, k) {
+  const mini = root?.querySelector('.st-mini');
+  if (!mini) return;
+  if (!sel.length || S.editing || S.tool || drawing || S.marquee) { mini.hidden = true; return; }
+  let top = Infinity, left = Infinity, right = -Infinity;
+  for (const l of sel) {
+    const at = cornerPoints(l, k);
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const [x, y] = at(u, v); top = Math.min(top, y); left = Math.min(left, x); right = Math.max(right, x); }
+  }
+  const locked = sel.every((x) => x.locked);
+  const lock = mini.querySelector('[data-act="mini-lock"]');
+  lock.innerHTML = locked ? ICONS.lock : ICONS.unlock;
+  lock.title = lock.ariaLabel = locked ? 'Déverrouiller' : 'Verrouiller';
+  lock.classList.toggle('on', locked);
+  mini.querySelector('[data-act="mini-dup"]').disabled = locked;
+  mini.querySelector('[data-act="mini-del"]').disabled = locked;
+  mini.hidden = false;
+  mini.style.left = `${(left + right) / 2}px`;
+  mini.style.top = `${top - 50}px`;
+}
 
 function refreshChrome() {
   if (!root) return;
@@ -391,9 +490,18 @@ function refreshChrome() {
   root.querySelector('[data-act="undo"]').disabled = !S.hist.canUndo;
   root.querySelector('[data-act="redo"]').disabled = !S.hist.canRedo;
   root.querySelector('.st-size').textContent = `${sizeLabel(S.d)}${S.d.pages.length > 1 ? ` · ${S.d.pages.length} pages` : ''}`;
+  const n = S.d.pages.length;
+  root.querySelector('.st-page-no').textContent = `Page ${S.page + 1}${n > 1 ? ` / ${n}` : ''}`;
+  root.querySelector('.st-count').textContent = `Pages ${S.page + 1}/${n}`;
+  root.querySelector('[data-act="page-up"]').disabled = S.page === 0;
+  root.querySelector('[data-act="page-down"]').disabled = S.page === n - 1;
+  root.querySelector('[data-act="page-del"]').disabled = n < 2;
+  const notes = root.querySelector('.st-notes');
+  if (!notes.hidden && document.activeElement !== notes.querySelector('textarea')) notes.querySelector('textarea').value = E.page.notes || '';
+  root.querySelector('.st-foot [data-act="notes"]').classList.toggle('has', !!E.page.notes);
   buildToolbar(root.querySelector('.st-ctx'), E);
   // listes qui suivent le contenu : calques et photos importées
-  if (S.panel === 'layers' || S.panel === 'uploads') showPanel(S.panel, root.querySelector('.st-panel-body'), E);
+  if (S.panel === 'layers' || S.panel === 'uploads' || (S.panel === 'position' && !root.querySelector('.st-panel').contains(document.activeElement))) showPanel(S.panel, root.querySelector('.st-panel-body'), E);
   refreshOverlay();
 }
 
@@ -404,7 +512,7 @@ function pagePoint(e) {
 }
 let drawing = null;
 function onPointerDown(e) {
-  if (e.button > 0 || e.target === editBox) return;
+  if (e.button > 0 || e.target === editBox || e.target.closest?.('.st-mini, .st-page-head, .st-addpage')) return;
   if (S.editing) finishEdit();
   const [px, py] = pagePoint(e);
   const handle = e.target.closest?.('[data-handle]')?.dataset.handle;
@@ -605,7 +713,9 @@ function onKey(e) {
   if (mod && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (mod && k === 'y') { e.preventDefault(); return redo(); }
   if (mod && k === 'a') { e.preventDefault(); return E.select(E.page.layers.filter((l) => !l.locked && !l.hidden).map((l) => l.id)); }
-  if (k === 'escape') { if (S.tool) { E.tool = null; refreshChrome(); } else E.select([]); return; }
+  if (mod && k === 'f') { e.preventDefault(); return openPanel('replace'); }
+  if (e.key === '?') { e.preventDefault(); return openPanel('shortcuts'); }
+  if (k === 'escape') { closeMenu(); if (S.tool) { E.tool = null; refreshChrome(); } else E.select([]); return; }
   if (!sel.length) return;
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); return E.change((d, p) => removeLayers(p, S.sel)); }
   if (mod && k === 'd') { e.preventDefault(); const c = E.change((d, p) => duplicateLayers(p, S.sel)); return E.select(c.map((l) => l.id)); }
@@ -621,18 +731,18 @@ function onKey(e) {
     E.live((d) => sel.forEach((l) => { if (!l.locked) { l.x += arrows[k][0] * step; l.y += arrows[k][1] * step; } }));
   }
 }
+function pasteClipboard() {
+  if (!clipboard) return;
+  const copies = clipboard.map((l) => ({ ...clone(l), id: uid(), x: l.x + 24, y: l.y + 24 }));
+  E.change((d, p) => copies.forEach((l) => addLayer(p, l)));
+  E.select(copies.map((l) => l.id));
+  clipboard = clone(copies);
+}
 async function onPaste(e) {
   if (!root || S.editing || e.target.closest?.('input, textarea')) return;
   const files = [...(e.clipboardData?.files || [])];
   if (files.length) { e.preventDefault(); await E.addImageFiles(files); return; }
-  if (clipboard) {
-    e.preventDefault();
-    const copies = clipboard.map((l) => ({ ...clone(l), id: uid(), x: l.x + 24, y: l.y + 24 }));
-    E.change((d, p) => copies.forEach((l) => addLayer(p, l)));
-    E.select(copies.map((l) => l.id));
-    clipboard = clone(copies);
-    return;
-  }
+  if (clipboard) { e.preventDefault(); pasteClipboard(); return; }
   const text = e.clipboardData?.getData('text/plain');
   if (text) { e.preventDefault(); E.addLayer(Object.assign(textLayer(S.d, 'body'), { text })); }
 }

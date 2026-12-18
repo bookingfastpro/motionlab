@@ -1,7 +1,7 @@
 // Rendu de l'éditeur d'image iPhone, calque par calque et mis en cache : un calque n'est redessiné
 // que si son contenu change. Déplacer ou tourner un calque rejoue son dessin enregistré à sa nouvelle
 // place, sans recalculer texte, effets ni illustrations. Même résultat que renderPage (render.js).
-import {drawLayer,drawBackground} from '../src/design/render.js'
+import {drawLayer,drawBackground,fillDynamic} from '../src/design/render.js'
 import {painter} from './paint.js'
 
 const FAR=1e5
@@ -36,6 +36,7 @@ export function makePageCache(K,faces){
   /** Dessine la page sur un canvas Skia, à l'échelle `scale`. */
   function draw(canvas,d,page,images,scale,opts={}){
     const o={quality:'preview',...opts}
+    fillDynamic(d,page)
     canvas.save()
     canvas.scale(scale,scale)
     canvas.clipRect(K.XYWHRect(0,0,d.w,d.h),1,true)

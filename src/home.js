@@ -279,6 +279,7 @@ async function openDesign(target) {
     onClose: async (reason = {}) => {
       if (reason.openEditor) { hooks.onOpened(); closeHome(); return; }
       await renderHome();
+      if (reason.newDesign) chooseDesignFormat();
     },
   });
 }

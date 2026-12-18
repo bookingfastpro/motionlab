@@ -1,5 +1,6 @@
 // Outils du mode Image : dessin, QR code, détourage, gomme magique, agrandissement, contour d'autocollant,
 // déformation en perspective et maquettes. Tout tourne sur l'appareil, sans envoi des photos.
+import { stickyNote, tableGroup, pageNumberLayer, NOTE_COLORS } from './extras.js';
 import { ICONS } from './icons.js';
 import { qrLayer, addLayer, group, layerById } from './model.js';
 import { removeColor, inpaint, growMask, warpCorners } from './pixels.js';
@@ -25,7 +26,10 @@ export function renderTools(body, E, opts = {}) {
       ${tile('mockup', 'mockup', 'Maquettes', 'linear-gradient(135deg,#667eea,#764ba2)')}
       ${tile('chart', 'chart', 'Graphique', 'linear-gradient(135deg,#43e97b,#0ea5e9)')}
       ${tile('frames', 'frame', 'Cadres photo', 'linear-gradient(135deg,#f6d365,#fda085)')}
-      ${tile('grid', 'grid', 'Grilles', 'linear-gradient(135deg,#a18cd1,#fbc2eb)')}</div>
+      ${tile('grid', 'grid', 'Grilles', 'linear-gradient(135deg,#a18cd1,#fbc2eb)')}
+      ${tile('note', 'note', 'Note autocollante', 'linear-gradient(135deg,#fde047,#f59e0b)')}
+      ${tile('table', 'table', 'Tableau', 'linear-gradient(135deg,#38bdf8,#6366f1)')}
+      ${tile('pageno', 'hash', 'Numéro de page', 'linear-gradient(135deg,#94a3b8,#475569)')}</div>
     <h3>Retouche photo ${photo ? '' : '<small>(sélectionne une photo)</small>'}</h3><div class="sp-tools">
       ${tile('cutout', 'cutout', 'Détourer', 'linear-gradient(135deg,#7c5cff,#c792ff)', !photo)}
       ${tile('eraser', 'eraser', 'Gomme magique', 'linear-gradient(135deg,#ff66c4,#ff9a9e)', !photo)}
@@ -49,6 +53,9 @@ export function renderTools(body, E, opts = {}) {
     if (t === 'sticker') return run(E, photo, (img) => stickerOutline(img, Math.max(6, Math.round(Math.max(img.width, img.height) / 60))), 'Contour ajouté');
     if (t === 'warp') return warpPanel(body, E, photo);
     if (t === 'chart' || t === 'frames' || t === 'grid') return E.openPanel('elements');
+    if (t === 'note') return E.addLayer(stickyNote(E.d, NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)]));
+    if (t === 'table') return E.addLayer(tableGroup(E.d, 3, 3));
+    if (t === 'pageno') return E.addLayer(pageNumberLayer(E.d));
     if (['filters', 'adjust', 'crop', 'mask'].includes(t)) return E.openPanel(t);
   };
 }

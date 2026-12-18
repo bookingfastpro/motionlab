@@ -15,6 +15,8 @@ import { deliverFile } from '../native.js';
 import { brand, saveBrand } from './brand.js';
 import { ART, artLayer, deviceLayers, isDevice } from './art.js';
 import { TEXT_STYLES_100, TEXT_CATS } from './textStyles.js';
+import { TEXT_FX, applyTextFx, textFxOf, stickyNote, tableGroup, pageNumberLayer, NOTE_COLORS, replaceText, countText } from './extras.js';
+import { renderPage as drawPage } from './render.js';
 import { PALETTE, GRADIENTS, GRIDS, gridFrames, STYLE_NAMES, TEXT_STYLES, FONT_PAIRS, EMOJIS, hexA, isDark, parseChart, chartLayers } from './presets.js';
 export { PALETTE, GRADIENTS, TEXT_STYLES };
 
@@ -25,7 +27,7 @@ export const PANELS = {
   background: { title: 'Arrière-plan' }, brand: { title: 'Kit de marque' }, tools: { title: 'Outils et IA' }, layers: { title: 'Calques' },
   color: { title: 'Couleur' }, effects: { title: 'Effets' }, position: { title: 'Position' }, crop: { title: 'Recadrer' },
   filters: { title: 'Filtres' }, adjust: { title: 'Réglages' }, mask: { title: 'Forme de la photo' }, resize: { title: 'Redimensionner' },
-  download: { title: 'Télécharger' }, video: { title: 'Animer en vidéo' },
+  download: { title: 'Télécharger' }, video: { title: 'Animer en vidéo' }, replace: { title: 'Chercher et remplacer' }, shortcuts: { title: 'Raccourcis clavier' },
 };
 const gradCss = (g) => `linear-gradient(${g.angle ?? 90}deg, ${g.stops.map((s) => `${s.color} ${Math.round(s.at * 100)}%`).join(', ')})`;
 const shapeSvg = (name, w = 44, h = 44) => {
@@ -86,27 +88,45 @@ const RENDER = {
   elements(body, E) {
     const shapes = Object.keys(SHAPES).filter((s) => !['line', 'dashed', 'arrowLine'].includes(s));
     const emojis = EMOJIS;
+    const artCats = [...new Set(Object.values(ART).map((a) => a.cat))];
+    const cats = [['shapes', 'Formes', ICONS.shapes, '#22c1c3,#7c5cff'], ['art-1', 'Objets 3D', ICONS.sticker, '#c471f5,#fa71cd'], ['art-2', 'Illustrations', ICONS.palette, '#f6d365,#fd7043'],
+      ['art-0', 'Maquettes', ICONS.mockup, '#4facfe,#2b5876'], ['frames', 'Cadres', ICONS.frame, '#43e97b,#38a169'], ['grids', 'Grilles', ICONS.grid, '#f093fb,#a18cd1'],
+      ['art-3', 'Décors', ICONS.magic, '#ff9a9e,#ff5757'], ['stickers', 'Autocollants', ICONS.sticker, '#ffd54a,#f59e0b'], ['handy', 'Graphiques et tableaux', ICONS.chart, '#30cfd0,#330867']];
+    const recent = recentElements();
     body.innerHTML = `<input type="search" class="sp-search" placeholder="Rechercher un élément" aria-label="Rechercher un élément">
-      <h3>Formes</h3><div class="sp-grid">${shapes.map((s) => `<button class="sp-el" data-shape="${s}" data-q="${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
+      ${recent.length ? '<h3 data-cat-hide>Utilisés récemment</h3><div class="sp-recent" data-cat-hide></div>' : ''}
+      <h3 data-cat-hide>Parcourir les catégories</h3><div class="sp-cats" data-cat-hide>${cats.map(([id, n, ic, g]) => `<button class="sp-cat" data-jump="${id}"><i style="background:linear-gradient(135deg,${g})">${ic}</i>${esc(n)}</button>`).join('')}</div>
+      <h3 data-sec="shapes">Formes</h3><div class="sp-grid">${shapes.map((s) => `<button class="sp-el" data-shape="${s}" data-q="${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
       <h3>Lignes</h3><div class="sp-grid wide">${['line', 'dashed', 'arrowLine'].map((s) => `<button class="sp-el" data-shape="${s}" data-q="ligne trait ${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s, 80)}</button>`).join('')}</div>
-      <h3>Cadres photo</h3><p class="sp-hint">Glisse ou dépose une photo dedans : elle s’ajuste toute seule.</p>
+      <h3 data-sec="frames">Cadres photo</h3><p class="sp-hint">Glisse ou dépose une photo dedans : elle s’ajuste toute seule.</p>
       <div class="sp-grid">${Object.keys(MASKS).map((m) => `<button class="sp-el frame" data-frame="${m}" data-q="cadre ${esc(MASKS[m].toLowerCase())}" title="Cadre ${esc(MASKS[m])}">${m === 'none' ? '<svg viewBox="0 0 44 44" width="44" height="44"><rect width="44" height="44" fill="currentColor"/></svg>' : `<svg viewBox="0 0 44 44" width="44" height="44"><path d="${svgPath(maskPath(m, 44, 44, 0.2))}" fill="currentColor"/></svg>`}</button>`).join('')}</div>
-      <h3>Grilles photo</h3><div class="sp-grid">${GRIDS.map((g, i) => `<button class="sp-el grid" data-grid="${i}" data-q="grille collage ${g.length} photos" title="Grille de ${g.length} photos"><svg viewBox="0 0 44 44" width="44" height="44">${g.map(([x, y, w, h]) => `<rect x="${x * 44 + 1}" y="${y * 44 + 1}" width="${w * 44 - 2}" height="${h * 44 - 2}" rx="2" fill="currentColor"/>`).join('')}</svg></button>`).join('')}</div>
-      ${[...new Set(Object.values(ART).map((a) => a.cat))].map((cat) => `<h3>${esc(cat)}</h3>${cat.startsWith('Maquettes') ? '<p class="sp-hint">Dépose une capture ou une photo sur l’écran : elle s’ajuste toute seule.</p>' : ''}
+      <h3 data-sec="grids">Grilles photo</h3><div class="sp-grid">${GRIDS.map((g, i) => `<button class="sp-el grid" data-grid="${i}" data-q="grille collage ${g.length} photos" title="Grille de ${g.length} photos"><svg viewBox="0 0 44 44" width="44" height="44">${g.map(([x, y, w, h]) => `<rect x="${x * 44 + 1}" y="${y * 44 + 1}" width="${w * 44 - 2}" height="${h * 44 - 2}" rx="2" fill="currentColor"/>`).join('')}</svg></button>`).join('')}</div>
+      ${artCats.map((cat, ci) => `<h3 data-sec="art-${ci}">${esc(cat)}</h3>${cat.startsWith('Maquettes') ? '<p class="sp-hint">Dépose une capture ou une photo sur l’écran : elle s’ajuste toute seule.</p>' : ''}
         <div class="sp-grid art">${Object.entries(ART).filter(([, a]) => a.cat === cat).map(([id, a]) => `<button class="sp-el art" data-art="${id}" data-q="${esc(`${a.name} ${cat}`.toLowerCase())}" title="${esc(a.name)}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`).join('')}
-      <h3>Autocollants</h3><div class="sp-grid">${emojis.map((m) => `<button class="sp-el emoji" data-emoji="${m}" data-q="autocollant emoji">${m}</button>`).join('')}</div>
-      <h3>Pratique</h3><div class="sp-list">
+      <h3 data-sec="stickers">Autocollants</h3><div class="sp-grid">${emojis.map((m) => `<button class="sp-el emoji" data-emoji="${m}" data-q="autocollant emoji">${m}</button>`).join('')}</div>
+      <h3 data-sec="handy">Pratique</h3><div class="sp-list">
+        <button class="sp-row" data-extra="table" data-q="tableau table cases">${ICONS.table}<span><b>Tableau</b><small>3 × 3 cases, en-tête en couleur, textes modifiables</small></span></button>
+        <button class="sp-row" data-extra="note" data-q="note autocollante post-it">${ICONS.note}<span><b>Note autocollante</b><small>Un papier coloré où écrire</small></span></button>
+        <button class="sp-row" data-extra="pageno" data-q="numéro de page numérotation">${ICONS.hash}<span><b>Numéro de page</b><small>Se met à jour tout seul</small></span></button>
         <button class="sp-row" data-extra="qr" data-q="qr code lien">${ICONS.qr}<span><b>QR code</b><small>Un lien, un Wi-Fi ou un texte à scanner</small></span></button>
         <button class="sp-row" data-extra="chart" data-q="graphique diagramme barres">${ICONS.chart}<span><b>Graphique</b><small>Barres à partir de tes chiffres</small></span></button>
       </div>`;
+    const shelf = body.querySelector('.sp-recent');
+    recent.forEach((sel) => { const src = body.querySelector(`.sp-grid ${sel}, .sp-list ${sel}`); if (src) shelf.append(src.cloneNode(true)); });
     drawArtPreviews(body);
     body.oninput = (e) => {
       const q = e.target.value.toLowerCase().trim();
       body.querySelectorAll('[data-q]').forEach((b) => { b.hidden = q && !b.dataset.q.includes(q); });
+      body.querySelectorAll('[data-cat-hide]').forEach((b) => { b.hidden = !!q; });
     };
     body.onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.jump) return body.querySelector(`[data-sec="${b.dataset.jump}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      rememberElement(b);
+      if (b.dataset.extra === 'table') { const t = tableGroup(E.d, 3, 3, brand().colors[0] || '#7c5cff'); return E.addLayer(t); }
+      if (b.dataset.extra === 'note') return E.addLayer(stickyNote(E.d, NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)]));
+      if (b.dataset.extra === 'pageno') return E.addLayer(Object.assign(pageNumberLayer(E.d), { color: isDark(E.page.bg) ? '#ffffff' : '#1b1a22' }));
       if (b.dataset.art) {
         const id = b.dataset.art;
         if (!isDevice(id)) return E.addLayer(artLayer(E.d, id));
@@ -138,11 +158,14 @@ const RENDER = {
     const styles = [
       ['neon', 'Néon'], ['outline', 'Contour'], ['hollow', 'Creux'], ['shadow', 'Ombre'], ['highlight', 'Surligné'], ['gradient', 'Dégradé'], ['arc', 'En arc'], ['retro', 'Rétro'],
     ];
-    body.innerHTML = `<button class="sp-big" data-add="title"><b style="font-size:24px">Ajouter un titre</b></button>
+    body.innerHTML = `<button class="sp-add-text" data-add="body">${ICONS.text}Ajouter une zone de texte</button>
+      <h3>Styles de texte par défaut</h3>
+      <button class="sp-big" data-add="title"><b style="font-size:24px">Ajouter un titre</b></button>
       <button class="sp-big" data-add="subtitle"><b style="font-size:17px">Ajouter un sous-titre</b></button>
       <button class="sp-big" data-add="body"><span>Ajouter un peu de texte</span></button>
       ${b.titleFont ? `<h3>Ta marque</h3><button class="sp-big" data-brand="1"><b style="font-family:'${esc(b.titleFont)}';font-size:20px">Titre de marque</b></button>` : ''}
       <h3>Combinaisons de polices</h3><div class="sp-pairs">${pairs.map(([t, s, name], i) => `<button class="sp-pair" data-pair="${i}"><b style="font-family:'${esc(t)}'">${esc(name)}</b><small style="font-family:'${esc(s)}'">Texte d’accompagnement</small></button>`).join('')}</div>
+      <h3>Texte automatique</h3><div class="sp-list"><button class="sp-row" data-auto="page">${ICONS.hash}<span><b>Numéro de page</b><small>Affiche le numéro de sa page et se met à jour tout seul</small></span></button></div>
       <h3>Effets rapides</h3><div class="sp-styles">${styles.map(([id, name]) => `<button class="sp-style st-${id}" data-style="${id}">${esc(name)}</button>`).join('')}</div>
       <input type="search" class="sp-search" placeholder="Rechercher parmi 100 styles" aria-label="Rechercher un style de texte">
       ${TEXT_CATS.map((cat) => `<h3>${esc(cat)}</h3><div class="sp-tstyles">${TEXT_STYLES_100.filter((t) => t.cat === cat).map((t) => `<button class="sp-ts" data-ts="${t.id}" data-q="${esc(`${t.name} ${cat}`.toLowerCase())}" title="${esc(t.name)}"><canvas width="150" height="100"></canvas><span>${esc(t.name)}</span></button>`).join('')}</div>`).join('')}`;
@@ -156,6 +179,7 @@ const RENDER = {
       const btn = e.target.closest('button');
       if (!btn) return;
       const color = isDark(E.page.bg) ? '#ffffff' : '#1b1a22';
+      if (btn.dataset.auto) return E.addLayer(Object.assign(pageNumberLayer(E.d), { color }));
       if (btn.dataset.add) return E.addLayer(fitted(textLayer(E.d, btn.dataset.add, { color, font: btn.dataset.add === 'title' ? b.titleFont || 'Montserrat' : b.bodyFont || 'Montserrat' })));
       if (btn.dataset.brand) return E.addLayer(fitted(textLayer(E.d, 'title', { color: b.colors[0] || color, font: b.titleFont })));
       if (btn.dataset.pair) {
@@ -338,7 +362,9 @@ const RENDER = {
     const blends = [['', 'Normal'], ['multiply', 'Produit'], ['screen', 'Superposition claire'], ['overlay', 'Incrustation'], ['soft-light', 'Lumière douce'], ['difference', 'Différence'], ['color', 'Couleur'], ['luminosity', 'Luminosité']];
     let html = '';
     if (l.type === 'text') {
-      html += `<h3>Style</h3><div class="sp-styles">${Object.keys(TEXT_STYLES).map((id) => `<button class="sp-style st-${id}" data-style="${id}">${esc(STYLE_NAMES[id])}</button>`).join('')}<button class="sp-style" data-style="none">Aucun</button></div>
+      const cur = textFxOf(l);
+      html += `<h3>Style</h3><div class="sp-fx">${TEXT_FX.map((f) => `<button data-fx="${f.id}" class="${f.id === cur ? 'on' : ''}" aria-pressed="${f.id === cur}"><canvas width="200" height="140"></canvas>${esc(f.name)}</button>`).join('')}</div>
+        ${l.effect ? `${range('Intensité', 'fx-depth', 0, 30, l.effect.depth ?? 8)}<button class="sp-chip" data-color="fx">Couleur de l’effet</button>` : ''}
         <h3>Contour</h3>${range('Épaisseur', 'stroke', 0, 30, l.stroke?.width || 0)}<button class="sp-chip" data-color="stroke">Couleur du contour</button>
         <label class="sp-check"><input type="checkbox" data-hollow ${l.stroke?.hollow ? 'checked' : ''}> Lettres creuses</label>
         <h3>Surlignage</h3><label class="sp-check"><input type="checkbox" data-hl ${l.highlight ? 'checked' : ''}> Bandeau derrière le texte</label>${l.highlight ? '<button class="sp-chip" data-color="highlight">Couleur du bandeau</button>' : ''}
@@ -352,17 +378,21 @@ const RENDER = {
       ${sh ? `${range('Flou', 'sh-blur', 0, 100, sh.blur ?? 12)}${range('Décalage', 'sh-y', -60, 60, sh.y ?? 6)}${range('Opacité', 'sh-a', 0, 100, sh.alpha ?? 45)}<button class="sp-chip" data-color="shadow">Couleur de l’ombre</button>` : ''}
       <h3>Mélange</h3><select class="sp-select" data-blend>${blends.map(([v, n]) => `<option value="${v}" ${(l.blend || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     body.innerHTML = html;
+    if (l.type === 'text') drawFxPreviews(body, l);
     const again = () => RENDER.effects(body, E);
     body.onclick = (e) => {
+      const fx = e.target.closest('[data-fx]');
+      if (fx) return E.change(() => applyTextFx(l, fx.dataset.fx)), again();
       const s = e.target.closest('[data-style]');
       if (s) return E.change(() => { Object.assign(l, s.dataset.style === 'none' ? { stroke: null, shadow: null, highlight: null, curve: 0, gradient: null } : TEXT_STYLES[s.dataset.style](l.color)); fitText(l); }), again();
       const c = e.target.closest('[data-color]');
       if (!c) return;
       const k = c.dataset.color;
-      const get = { stroke: () => l.stroke?.color, highlight: () => l.highlight?.color, border: () => l.stroke?.color, shadow: () => sh?.color }[k];
+      const get = { stroke: () => l.stroke?.color, highlight: () => l.highlight?.color, border: () => l.stroke?.color, shadow: () => sh?.color, fx: () => l.effect?.color }[k];
       E.openPanel('color', { title: c.textContent, get, set: (col) => E.change(() => {
         if (k === 'stroke' || k === 'border') l.stroke = { width: l.stroke?.width || 4, ...l.stroke, color: col };
         if (k === 'highlight') l.highlight = { ...l.highlight, color: col };
+        if (k === 'fx') l.effect = { ...l.effect, color: col };
         if (k === 'shadow') l.shadow = { ...l.shadow, color: hexA(col, (l.shadow.alpha ?? 45) / 100), base: col };
       }) });
     };
@@ -375,6 +405,7 @@ const RENDER = {
         if (k === 'stroke') l.stroke = v ? { color: '#000000', ...l.stroke, width: v } : (l.stroke?.hollow ? l.stroke : null);
         if (k === 'border') l.stroke = v ? { color: '#ffffff', ...l.stroke, width: v } : null;
         if (k === 'curve') l.curve = v;
+        if (k === 'fx-depth' && l.effect) { l.effect = { ...l.effect, depth: v }; fitText(l); }
         if (k === 'fade') l.fade = v ? { angle: 180, from: 1 - v / 100 } : null;
         if (k === 'sh-blur') l.shadow.blur = v;
         if (k === 'sh-y') { l.shadow.y = v; l.shadow.x = v / 3; }
@@ -389,22 +420,32 @@ const RENDER = {
     };
   },
 
-  // ---------- position ----------
+  // ---------- position : organiser et calques ----------
   position(body, E) {
     const sel = E.selected, l = sel[0];
-    if (!l) { body.innerHTML = '<p class="sp-hint">Sélectionne un élément.</p>'; return; }
     const r = (v) => Math.round(v);
-    body.innerHTML = `<h3>Ordre</h3><div class="sp-two">
-        <button class="sp-chip" data-order="forward">Avancer</button><button class="sp-chip" data-order="backward">Reculer</button>
-        <button class="sp-chip" data-order="front">Premier plan</button><button class="sp-chip" data-order="back">Arrière-plan</button></div>
+    const tabs = `<div class="sp-tabs" role="tablist"><button role="tab" data-tab="arrange" class="${posTab === 'arrange' ? 'on' : ''}" aria-selected="${posTab === 'arrange'}">Organiser</button><button role="tab" data-tab="layers" class="${posTab === 'layers' ? 'on' : ''}" aria-selected="${posTab === 'layers'}">Calques</button></div>`;
+    if (posTab === 'layers') {
+      body.innerHTML = `${tabs}<div class="sp-layers-tab"></div>`;
+      RENDER.layers(body.querySelector('.sp-layers-tab'), E);
+      body.querySelector('.sp-tabs').onclick = (e) => { const t = e.target.closest('[data-tab]'); if (t) { posTab = t.dataset.tab; RENDER.position(body, E); } };
+      return;
+    }
+    if (!l) { body.innerHTML = `${tabs}<p class="sp-hint">Sélectionne un élément pour l’organiser, ou ouvre l’onglet Calques.</p>`; }
+    else body.innerHTML = `${tabs}<h3>Ordre</h3><div class="sp-two">
+        <button class="sp-chip" data-order="forward">${ICONS.up} Avancer</button><button class="sp-chip" data-order="backward">${ICONS.down} Reculer</button>
+        <button class="sp-chip" data-order="front">${ICONS.front} Premier plan</button><button class="sp-chip" data-order="back">${ICONS.back} Arrière-plan</button></div>
       <h3>Aligner ${sel.length > 1 ? 'entre eux' : 'sur la page'}</h3><div class="sp-two three">
-        ${[['left', 'Gauche'], ['center', 'Centre'], ['right', 'Droite'], ['top', 'Haut'], ['middle', 'Milieu'], ['bottom', 'Bas']].map(([m, n]) => `<button class="sp-chip" data-align="${m}">${n}</button>`).join('')}</div>
+        ${[['top', 'Haut'], ['left', 'Gauche'], ['middle', 'Milieu'], ['center', 'Centre'], ['bottom', 'Bas'], ['right', 'Droite']].map(([m, n]) => `<button class="sp-chip" data-align="${m}">${n}</button>`).join('')}</div>
       ${sel.length > 2 ? `<h3>Répartir</h3><div class="sp-two"><button class="sp-chip" data-dist="x">Horizontalement</button><button class="sp-chip" data-dist="y">Verticalement</button></div>` : ''}
-      ${sel.length === 1 ? `<h3>Dimensions</h3><div class="sp-fields">
-        <label>X<input type="number" data-f="x" value="${r(l.x)}"></label><label>Y<input type="number" data-f="y" value="${r(l.y)}"></label>
+      ${sel.length === 1 ? `<h3>Avancé</h3><div class="sp-fields">
         <label>Largeur<input type="number" data-f="w" value="${r(l.w)}" min="4"></label><label>Hauteur<input type="number" data-f="h" value="${r(l.h)}" min="4"></label>
+        <label class="sp-check"><input type="checkbox" data-ratio ${lockRatio ? 'checked' : ''}> Garder les proportions</label>
+        <label>X<input type="number" data-f="x" value="${r(l.x)}"></label><label>Y<input type="number" data-f="y" value="${r(l.y)}"></label>
         <label>Rotation<input type="number" data-f="rot" value="${r(l.rot || 0)}"></label></div>` : ''}`;
     body.onclick = (e) => {
+      const t = e.target.closest('[data-tab]');
+      if (t) { posTab = t.dataset.tab; return RENDER.position(body, E); }
       const o = e.target.closest('[data-order]'), a = e.target.closest('[data-align]'), d = e.target.closest('[data-dist]');
       if (o) E.change((dd, p) => reorder(p, E.sel, o.dataset.order));
       if (a) E.change((dd, p) => align(p, E.sel, a.dataset.align, E.d));
@@ -412,14 +453,53 @@ const RENDER = {
       if (o || a || d) RENDER.position(body, E);
     };
     body.onchange = (e) => {
+      if (e.target.matches('[data-ratio]')) { lockRatio = e.target.checked; return; }
       const f = e.target.dataset.f;
-      if (!f) return;
+      if (!f || !l) return;
       const v = +e.target.value;
       E.change(() => {
-        if (f === 'w' || f === 'h') { const k = v / l[f]; if (l.type === 'text' && f === 'w') l.w = v; else l[f] = Math.max(4, v); if (l.type === 'text' && f === 'h' && k) l.size *= k; fitText(l); }
-        else l[f] = f === 'rot' ? ((v % 360) + 360) % 360 : v;
+        if (f === 'w' || f === 'h') {
+          const k = Math.max(4, v) / l[f];
+          if (lockRatio) {
+            const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+            l.w *= k; l.h *= k;
+            if (l.type === 'text') l.size *= k;
+            if (l.type === 'group') { l.ow ??= l.w / k; l.oh ??= l.h / k; }
+            l.x = cx - l.w / 2; l.y = cy - l.h / 2;
+          } else if (l.type === 'text' && f === 'h') { l.size *= k; fitText(l); }
+          else l[f] = Math.max(4, v);
+          fitText(l);
+        } else l[f] = f === 'rot' ? ((v % 360) + 360) % 360 : v;
       });
+      RENDER.position(body, E);
     };
+  },
+
+  // ---------- chercher et remplacer ----------
+  replace(body, E) {
+    body.innerHTML = `<p class="sp-hint">Dans tous les textes du design, sur toutes les pages.</p>
+      <div class="sp-fields one"><label>Chercher<input type="search" data-find autocomplete="off"></label><label>Remplacer par<input data-repl autocomplete="off"></label></div>
+      <p class="sp-hint" data-count></p><button class="sp-primary" data-go>Tout remplacer</button>`;
+    const find = body.querySelector('[data-find]'), out = body.querySelector('[data-count]');
+    const count = () => { const n = countText(E.d, find.value); out.textContent = find.value ? `${n} résultat${n > 1 ? 's' : ''}` : ''; };
+    body.oninput = count;
+    body.onclick = (e) => {
+      if (!e.target.closest('[data-go]') || !find.value) return;
+      let n = 0;
+      E.change((d) => { n = replaceText(d, find.value, body.querySelector('[data-repl]').value); });
+      E.toast(n ? `${n} remplacement${n > 1 ? 's' : ''}` : 'Aucun texte trouvé');
+      count();
+    };
+    find.focus();
+  },
+
+  // ---------- raccourcis ----------
+  shortcuts(body) {
+    const keys = [['Annuler / Rétablir', 'Ctrl+Z · Ctrl+Y'], ['Copier / Coller / Couper', 'Ctrl+C · Ctrl+V · Ctrl+X'], ['Dupliquer', 'Ctrl+D'], ['Supprimer', 'Suppr'],
+      ['Tout sélectionner', 'Ctrl+A'], ['Grouper / Dégrouper', 'Ctrl+G · Ctrl+Maj+G'], ['Avancer / Reculer', 'Ctrl+] · Ctrl+['], ['Premier plan / Arrière-plan', 'Ctrl+Maj+] · Ctrl+Maj+['],
+      ['Déplacer de 1 px / 10 px', 'Flèches · Maj+Flèches'], ['Modifier le texte', 'Entrée ou double-clic'], ['Chercher et remplacer', 'Ctrl+F'], ['Zoomer', 'Ctrl+molette'],
+      ['Sélection multiple', 'Maj+clic'], ['Menu de l’élément', 'Clic droit'], ['Désélectionner', 'Échap'], ['Cette aide', '?']];
+    body.innerHTML = `<div class="sp-keys">${keys.map(([a, k]) => `<span>${esc(a)}</span><kbd>${esc(k)}</kbd>`).join('')}</div>`;
   },
 
   // ---------- photos : recadrer, filtres, réglages, forme ----------
@@ -671,6 +751,30 @@ function addChart(E) {
 }
 
 // ---------- aperçus dessinés au fil de l'eau ----------
+let posTab = 'arrange', lockRatio = true;
+const RECENT_KEY = 'motionlab.design.recentElements';
+function recentElements() { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } }
+function rememberElement(b) {
+  const attr = ['art', 'shape', 'frame', 'grid', 'emoji', 'extra'].find((a) => b.dataset[a] != null);
+  if (!attr) return;
+  const sel = `[data-${attr}="${CSS.escape(b.dataset[attr])}"]`;
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([sel, ...recentElements().filter((x) => x !== sel)].slice(0, 10))); } catch { /* stockage plein */ }
+}
+/** Aperçus « Ag » des effets de texte, dans la police et la couleur du texte choisi. */
+async function drawFxPreviews(body, l) {
+  const d = { kind: 'design', w: 200, h: 140, unit: 'px', media: [], pages: [] };
+  const color = /^#f{6}$/i.test(l.color) || !l.color ? '#1b1a22' : l.color;
+  for (const b of body.querySelectorAll('[data-fx]')) {
+    if (!body.isConnected) return;
+    const curve = b.dataset.fx === 'curve';
+    const t = textLayer(d, 'title', { text: curve ? 'ABCDE' : 'Ag', font: l.font, weight: l.weight, italic: l.italic, size: curve ? 34 : 64, color, w: 180, x: 10, autoSize: true });
+    applyTextFx(t, b.dataset.fx);
+    t.y = (140 - t.h) / 2;
+    const page = { bg: { type: 'color', color: b.dataset.fx === 'neon' ? '#17161d' : '#f4f3f8' }, layers: [t] };
+    drawPage(b.querySelector('canvas').getContext('2d'), d, page, new Map(), { scale: 1, quality: 'preview' });
+    await new Promise((r) => setTimeout(r));
+  }
+}
 async function drawArtPreviews(body) {
   for (const b of body.querySelectorAll('[data-art]')) {
     if (!body.isConnected) return;
