@@ -75,8 +75,11 @@ workflows:
             echo "Pas de CERTIFICATE_PRIVATE_KEY : build en signature ad hoc."
             exit 0
           fi
-          app-store-connect certificates list --type DEVELOPER_ID_APPLICATION --certificate-key "$CERTIFICATE_PRIVATE_KEY" --save \
-            || app-store-connect certificates create --type DEVELOPER_ID_APPLICATION --certificate-key "$CERTIFICATE_PRIVATE_KEY" --save
+          # la clé peut être collée telle quelle ou en base64 sur une ligne
+          KEY="$CERTIFICATE_PRIVATE_KEY"
+          case "$KEY" in *BEGIN*) ;; *) KEY="$(printf '%s' "$KEY" | base64 --decode)" ;; esac
+          app-store-connect certificates list --type DEVELOPER_ID_APPLICATION --certificate-key "$KEY" --save \
+            || app-store-connect certificates create --type DEVELOPER_ID_APPLICATION --certificate-key "$KEY" --save
           keychain add-certificates
           keychain list-certificates | jq -r '.[].common_name'
           echo "MAC_SIGNED=1" >> "$CM_ENV"
