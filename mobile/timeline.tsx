@@ -9,7 +9,7 @@ import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 import {timeOnBlock} from '../src/playheadSelection.js'
 export const gold='#ffda52'
-import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane,scrubLane,trimGrip,blockFrame} from './controls.mjs'
+import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane,scrubLane,trimGrip,blockFrame,trimNote} from './controls.mjs'
 export {clock}
 
 export function Button({label,run,primary=false,active=false,disabled=false,icon,access,symbol=primary?'check':undefined}:any){
@@ -36,7 +36,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
     <Pressable style={{height:ruler}} onPress={()=>select(null)}>
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
     </Pressable>
-    {rows.map(({track,clips,height,sounds:voices}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
+    {rows.map(({track,clips,height}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
       style={{marginBottom:gap,height,marginHorizontal:-trimGrip,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>
       <View pointerEvents="none" style={{position:'absolute',left:trimGrip,right:trimGrip,height,backgroundColor:'#22222e',borderRadius:9}}/>
       {clips.map((c:any)=>{
@@ -47,13 +47,20 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
         const shift=gesture?.id===c.id?gesture.plan?.lane?.shift:0
         const compact=compactBlock(track,c)
         const blockHeight=compact?soundHeight:height
-        return <Pressable key={c.id} hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
+        // Rognage : poignée tirée en jaune, contour de la longueur d'origine et étiquette dans le bloc.
+        const trimSide=gesture?.id===c.id&&gesture.plan?.trim?gesture.handle:null
+        const note=trimSide?trimNote(c,gesture.plan.trim,trimSide):gesture?.id===c.id&&gesture.handle==='move'&&gesture.plan?'↔ Déplacer':''
+        return <React.Fragment key={c.id}>
+        {trimSide&&<View pointerEvents="none" style={{position:'absolute',left:trimGrip+c.start*px,width:Math.max(3,(clipEnd(c)-c.start)*px),
+          top:(height-blockHeight)/2,height:blockHeight,borderRadius:9,borderWidth:2,borderStyle:'dashed',borderColor:gold,backgroundColor:'#ffd54a1a'}}/>}
+        <Pressable hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
           height:blockHeight,top:(shift||0)+(height-blockHeight)/2,
-          left,width:blockWidth,paddingHorizontal:grip+6,zIndex:selected?2:0,opacity:gesture?.id===c.id?.78:1,borderColor:selected?'white':'transparent',
+          left,width:blockWidth,paddingHorizontal:grip+6,zIndex:selected?2:0,opacity:gesture?.id===c.id&&!trimSide?.78:1,borderColor:trimSide?gold:selected?'white':'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
           {thumb&&<Image style={[StyleSheet.absoluteFill,{opacity:.44,left:Math.max(0,grip-2),right:Math.max(0,grip-2)}]} resizeMode="repeat" source={{uri:thumb}}/>}
           <Text numberOfLines={1} style={{color:'white',fontSize:12,fontWeight:'700'}}>{kind==='audio'?'♫  ':''}{c.trans?.type&&c.trans.type!=='none'?'◈  ':''}{c.modelName||clipLabel(c)}</Text>
-          {!compact&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
+          {note?<Text numberOfLines={1} style={{alignSelf:'flex-start',maxWidth:'100%',backgroundColor:gold,color:'#17161d',fontSize:11,fontWeight:'700',paddingHorizontal:6,borderRadius:6,overflow:'hidden'}}>{note}</Text>:
+            !compact&&<Text numberOfLines={1} style={{color:'#ddddea',fontSize:11}}>{track.id}  ·  {duration.toFixed(1)} s</Text>}
           {!c.linkId&&c.keys?.length>0&&visibleKeys(c,px).map((t:number,i:number)=>
             <View key={i} pointerEvents="none" style={{position:'absolute',bottom:3,
               left:grip+Math.max(0,Math.min(duration*px-13,(t-c.start)*px-6)),width:10,height:10,
@@ -62,22 +69,16 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
             accessibilityLabel={side==='left'?'Rogner le début':'Rogner la fin'}
             onStartShouldSetResponder={()=>true} onResponderGrant={e=>begin(c.id,side,e)}
             onResponderTerminationRequest={()=>false}
-            style={{position:'absolute',[side]:-2,width:grip,top:-2,bottom:-2,zIndex:5,backgroundColor:'white',justifyContent:'center',alignItems:'center'}}>
+            style={{position:'absolute',[side]:-2,width:grip,top:-2,bottom:-2,zIndex:5,backgroundColor:trimSide===side?gold:'white',justifyContent:'center',alignItems:'center'}}>
             <View pointerEvents="none" style={{width:3,height:20,borderRadius:2,backgroundColor:'#34343f'}}/>
           </View>)}
         </Pressable>
+        </React.Fragment>
       })}
       {gesture?.plan?.snap!=null&&(gesture.plan.lane?gesture.plan.lane.track===track.id:clips.some((x:any)=>x.id===gesture.id))&&
         <View pointerEvents="none" style={{position:'absolute',zIndex:4,top:-2,bottom:-2,left:trimGrip+gesture.plan.snap*px-1.5,width:3,borderRadius:2,backgroundColor:gold}}/>}
       {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:trimGrip+c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
     </Pressable>
-    {voices.length>0&&<Pressable onPress={()=>select(null)} style={{height:soundHeight,marginBottom:gap}}>
-      {voices.map((x:any)=>{
-        const {start,duration}=placement(x,gesture)
-        return <Pressable key={x.id} hitSlop={{top:2,bottom:2}} onPress={e=>{e.stopPropagation();select(x,true)}} style={[css.block,{left:start*px,width:Math.max(3,duration*px-1),borderColor:s.soundSel===x.id?'white':'transparent',backgroundColor:'#25433f'}]}>
-          <Text style={{color:'#7ddec0',fontSize:11}} numberOfLines={1}>{x.volume?'♫   '+Math.round(x.volume*100)+' %':'Muet'}</Text>
-        </Pressable>})}
-    </Pressable>}
     </React.Fragment>)}
   </View>
 })

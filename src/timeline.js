@@ -125,24 +125,21 @@ export function render() {
   // libellés
   const mainV = mainVideoTrack();
   const visible = timelineRows();
-  // Chaque rangée vidéo porte ses propres ondes, y compris après un changement de piste.
-  for (const row of visible) {
-    row.sounds = row.track.kind === 'video'
-      ? row.clips.filter(c => !c.linkId && clipType(c) === 'video') : [];
-  }
-  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + visible.map(({ track: t, clips, sounds }) => {
+  // Le son d'une vidéo n'a pas de ligne à lui tant qu'il n'est pas séparé : une fois séparé,
+  // c'est un clip audio ordinaire, sur une piste audio.
+  labelsEl.innerHTML = '<div class="tl-ruler-spacer"></div>' + visible.map(({ track: t, clips }) => {
     const removable = state.tracks.filter((x) => x.kind === t.kind).length > 1 &&
       !state.clips.some(c => c.track === t.id && c.linkId);
     const empty = !clips.length ? ' empty' : '';
     const label = `<div class="tl-label${empty}"><svg><use href="#i-${t.kind === 'video' ? 'layer-video' : 'audio'}"/></svg><span>${t.id}</span>${removable ? `<button data-remove="${t.id}" title="Supprimer la piste ${t.id} et ses clips" aria-label="Supprimer la piste">×</button>` : ''}</div>`;
-    return label + (sounds.length ? '<div class="tl-label vsound" title="Son des vidéos"><svg><use href="#i-vol-mid"/></svg></div>' : '');
+    return label;
   }).join('');
   labelsEl.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = () => removeTrack(b.dataset.remove)));
 
   // pistes + clips
   const selected = state.clips.find(c => c.id === state.selectedId && c.id !== state.soundSel);
   const hideJoins = selected && (selected.linkId || ['video', 'image'].includes(clipType(selected)));
-  const rows = visible.map(({ track: t, clips: blocks, sounds }) => {
+  const rows = visible.map(({ track: t, clips: blocks }) => {
     const clips = blocks.map((c) => {
       const type = clipType(c);
       const m = mediaOf(c);
@@ -172,7 +169,7 @@ export function render() {
       const badge = (c.speed !== 1 ? `<span class="badge">${c.speed}×</span>` : '')
         + (prep ? `<span class="prep" data-prep="${m.id}"><i class="spin"></i>${m.proxyPct > 0 ? `${m.proxyPct} %` : 'Préparation…'}</span>` : '');
       return `<div class="clip ${type}${sel}${c.id === liftedId ? ' lifted' : ''}" data-id="${c.id}" style="left:${c.start * pps}px;--grip-room:${pad + c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}">
-        ${fades}${beats}${keys}<div class="h l"></div><span class="name">${fx ? fx + ' ' : ''}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r"></div></div>`;
+        ${fades}${beats}${keys}<div class="h l" title="Rogner le début"></div><span class="name">${fx ? fx + ' ' : ''}${escapeHtml(clipLabel(c))}${c.bpm ? ` · ${c.bpm} BPM` : ''}</span>${badge}<div class="h r" title="Rogner la fin"></div></div>`;
     }).join('');
     let joins = '';
     if (t.kind === 'video' && !hideJoins) {
@@ -191,7 +188,7 @@ export function render() {
       add = `<button class="track-end-add" data-quickadd style="left:${end * pps + 8}px" title="Ouvrir les médias" aria-label="Ouvrir les médias pour ajouter un rush en fin de piste"><svg><use href="#i-plus"/></svg></button>`;
     }
     const row = `<div class="track-row ${t.kind}${clips ? '' : ' empty'}" data-track="${t.id}">${clips}${joins}${add}</div>`;
-    return row + (sounds.length ? videoSoundRow(sounds, pps) : '');
+    return row;
   }).join('');
 
   contentEl.style.width = width + 2 * pad + 'px';
@@ -230,27 +227,6 @@ function applyWave(media, wave) {
       backgroundRepeat: 'no-repeat',
     });
   }
-}
-
-/**
- * Ligne « son des vidéos » : l'onde sonore de chaque vidéo, juste sous elle, pour voir le son.
- * Elle suit la vidéo (déplacer, couper, raccourcir la vidéo agit aussi sur son son). Toucher = réglages du son.
- */
-function videoSoundRow(sounds, pps) {
-  const blocks = sounds.map((c) => {
-    const m = mediaOf(c);
-    const w = c.frame && !c.volume ? { url: null } : m && waveform(m, applyWave);
-    const k = pps / c.speed; // pixels par seconde de média
-    const muted = c.volume <= 0.001 || state.clips.some((x) => x.audioOnly && x.mediaId === c.mediaId && x.extractedFrom === c.id);
-    let bg = '';
-    let cls = '';
-    if (w && w.url) bg = `background-image:url('${w.url}');background-size:${m.duration * k}px 80%;background-position:${-c.in * k}px 50%;background-repeat:no-repeat`;
-    else if (w && !w.url) cls = ' silent';   // la vidéo n'a pas de son
-    else cls = ' loading';                    // onde en cours de calcul
-    const sel = c.id === state.selectedId && state.soundSel === c.id ? ' selected' : '';
-    return `<div class="vwave${cls}${muted ? ' muted' : ''}${sel}" data-clip="${c.id}" style="left:${c.start * pps}px;width:${Math.max(4, clipDuration(c) * pps)}px;${bg}" title="Son de « ${escapeHtml(clipLabel(c))} »">${muted ? '<span>muet</span>' : cls === ' silent' ? '<span>pas de son</span>' : ''}</div>`;
-  }).join('');
-  return `<div class="track-row vsound" aria-label="Son des vidéos">${blocks}</div>`;
 }
 
 /** Piste vidéo principale : la plus basse des pistes vidéo (celle où arrivent les médias). */
@@ -635,6 +611,7 @@ function moveBlock(e, clip, type) {
     ghost.classList.add('drag-ghost');
     ghost.style.width = Math.min(140, Math.max(68, duration * pps)) + 'px';
     ghost.setAttribute('aria-hidden', 'true');
+    ghost.insertAdjacentHTML('beforeend', '<span class="drag-tip">↔ Déplacer</span>');
     document.body.append(ghost);
     source.style.visibility = 'hidden';
     if (wave) wave.style.visibility = 'hidden';
@@ -755,6 +732,40 @@ function startDrag(e, el) {
   let changed = false;
   const minLen = 0.1 * clip.speed;
   let dragFrame = 0;
+  // Repères du rognage : contour de la longueur d'origine, poignée active en couleur et étiquette
+  // « Rogner le début / la fin », pour ne jamais confondre avec un déplacement du clip.
+  let outline = null, tip = null;
+  const secs = (v) => v.toFixed(1).replace('.', ',') + ' s';
+  const showTrim = () => {
+    const node = contentEl.querySelector(`.clip[data-id="${clip.id}"]`);
+    if (!node) return;
+    node.classList.add('trimming', mode === 'trimL' ? 'trim-l' : 'trim-r');
+    outline = document.createElement('div');
+    outline.className = 'trim-outline';
+    outline.style.left = `${o.start * state.pps}px`;
+    outline.style.width = `${Math.max(4, (o.out - o.in) / clip.speed * state.pps)}px`;
+    node.parentElement.append(outline);
+    tip = document.createElement('div');
+    tip.className = 'trim-tip';
+    tip.setAttribute('role', 'status');
+    document.body.append(tip);
+  };
+  const paintTip = () => {
+    const node = contentEl.querySelector(`.clip[data-id="${clip.id}"]`);
+    if (!tip || !node) return;
+    const cut = mode === 'trimL' ? (clip.in - o.in) / clip.speed : (o.out - clip.out) / clip.speed;
+    const side = mode === 'trimL' ? 'le début' : 'la fin';
+    const what = Math.abs(cut) < 0.05 ? `Rogner ${side}` : cut > 0 ? `Rogner ${side} −${secs(cut)}` : `Rallonger ${side} +${secs(-cut)}`;
+    tip.innerHTML = `<b>✂ ${what}</b><span>Durée ${secs(clipDuration(clip))}</span>`;
+    const r = node.getBoundingClientRect();
+    const x = mode === 'trimL' ? r.left : r.right;
+    tip.style.transform = `translate3d(${Math.round(Math.max(8, Math.min(innerWidth - 8, x)))}px,${Math.round(r.top - 8)}px,0) translate(-50%,-100%)`;
+  };
+  const hideTrim = () => {
+    outline?.remove();
+    tip?.remove();
+    contentEl.querySelector(`.clip[data-id="${clip.id}"]`)?.classList.remove('trimming', 'trim-l', 'trim-r');
+  };
   const paintDrag = () => {
     dragFrame = 0;
     // Garder les poignées, la règle et les autres pistes en place pendant le rognage.
@@ -772,6 +783,7 @@ function startDrag(e, el) {
     if (visible !== wasVisible || clip.trans || type === 'text' || clip.keys?.length ||
         clip.motion || clip.animIn || clip.animOut || clip.fadeIn || clip.fadeOut) player.refreshPreview();
     wasVisible = visible;
+    paintTip();
   };
   let wasVisible = state.time >= clip.start && state.time < clipEnd(clip);
 
@@ -782,6 +794,7 @@ function startDrag(e, el) {
       if (state.playing) player.pause();
       checkpoint();
       changed = true;
+      showTrim();
     }
     if (mode === 'trimR') {
       let endT = o.start + (o.out - o.in) / clip.speed + dt;
@@ -803,6 +816,7 @@ function startDrag(e, el) {
   };
   const onUp = () => {
     cancelAnimationFrame(dragFrame);
+    hideTrim();
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onUp);

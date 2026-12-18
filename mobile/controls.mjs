@@ -29,6 +29,14 @@ export function blockFrame(start,duration,px,editable){
   const content=editable?duration*px:Math.max(3,duration*px-1)
   return {left:trimGrip+start*px-grip,width:content+2*grip,grip}
 }
+// Étiquette affichée pendant le rognage, pour ne pas le confondre avec un déplacement.
+export function trimNote(c,trim,side){
+  const secs=v=>v.toFixed(1).replace('.',',')+' s'
+  const cut=side==='left'?(trim.in-c.in)/c.speed:(c.out-trim.out)/c.speed
+  const where=side==='left'?'le début':'la fin'
+  const what=Math.abs(cut)<.05?'Rogner '+where:cut>0?'Rogner '+where+' −'+secs(cut):'Rallonger '+where+' +'+secs(-cut)
+  return '✂ '+what+' · '+secs((trim.out-trim.in)/c.speed)
+}
 // Les titres, éléments et sous-titres sont des clips texte sur des pistes vidéo.
 export function compactBlock(track,clip){
   return track.kind==='audio'||(!clip.linkId&&(clip.text!=null||!!clip.audioOnly))
@@ -40,16 +48,16 @@ export function trackLayout(state){
     rows.push({track:main,index:state.tracks.indexOf(main),clips:[]})
     rows.sort((a,b)=>a.index-b.index)
   }
-  const sources=new Set(state.media.filter(m=>m.type==='video'&&m.hasAudio).map(m=>m.id))
   let top=ruler,addTop=ruler,viewport=ruler
   for(const row of rows){
     const video=row.track.kind==='video'
     const compact=!video||(row.clips.length>0&&row.clips.every(c=>compactBlock(row.track,c)))
     row.top=top
     row.height=compact?soundHeight:videoHeight
-    row.sounds=video?row.clips.filter(c=>!c.linkId&&sources.has(c.mediaId)):[]
+    // Le son d'une vidéo n'a pas de ligne à lui tant qu'il n'est pas séparé (il devient alors un clip audio).
+    row.sounds=[]
     if(row.track===main)addTop=top+(row.height-44)/2
-    const spacing=gap+(row.sounds.length?soundHeight+gap:0)
+    const spacing=gap
     top+=row.height+spacing
     // Conserver l'espace alloué à la timeline, indépendamment des blocs plus fins.
     viewport+=(video?70:56)+spacing

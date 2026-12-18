@@ -1416,3 +1416,27 @@ dialog.scene-dialog { width:min(94vw,920px); max-height:94dvh; overflow:auto }
 .scene-dialog output { text-align:right; font-variant-numeric:tabular-nums }
 .scene-dialog footer { position:sticky; bottom:0; background:#20202b; padding-block:6px }
 @media(max-width:740px){.scene-dialog section { grid-template-columns:1fr; gap:4px }.scene-dialog canvas{max-height:32dvh}.scene-dialog p{font-size:12px}}
+
+/* Rognage : poignée tirée en jaune, contour de la longueur d'origine, étiquette au-dessus.
+   Le déplacement, lui, montre une copie du clip marquée « Déplacer » qui suit le pointeur. */
+.clip.selected .h:hover { background: color-mix(in srgb, var(--beam) 60%, white); }
+.clip.trimming.trim-l .h.l, .clip.trimming.trim-r .h.r { background: var(--beam); }
+.clip.trimming { box-shadow: inset 0 0 0 2px var(--beam); }
+.trim-outline {
+  position: absolute; top: 2px; bottom: 2px; z-index: 0; pointer-events: none; border-radius: 9px;
+  border: 2px dashed var(--beam);
+  background: repeating-linear-gradient(135deg, #ffd54a1f 0 6px, transparent 6px 12px);
+}
+.trim-tip {
+  position: fixed; top: 0; left: 0; z-index: 95; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 5px 10px; border-radius: 10px; background: var(--beam); color: var(--beam-ink);
+  font-size: 12px; line-height: 1.25; white-space: nowrap; box-shadow: 0 6px 18px #0008;
+}
+.trim-tip b { font-weight: 700; }
+.trim-tip span { font-size: 11px; opacity: .8; }
+.drag-ghost .drag-tip {
+  position: absolute; right: 5px; bottom: 4px; z-index: 3;
+  padding: 2px 7px; border-radius: 7px; background: var(--beam); color: var(--beam-ink);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}

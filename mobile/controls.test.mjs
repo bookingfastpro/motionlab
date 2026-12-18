@@ -40,9 +40,8 @@ test('Défilement natif : suivre uniquement la ligne choisie, même après un es
     assert.deepEqual(follow(5,id+1),{id:id+2,soundOnly:false})
     assert.deepEqual(follow(.8,id+2),{id:id+0,soundOnly:false})
   }
-  const sound=scrubLane(rows,{clips,selectedId:'V10',soundSel:'V10'})
-  assert.equal(sound(3,'V10'),null)
-  assert.deepEqual(sound(5,'V10'),{id:'V12',soundOnly:true})
+  // Son non séparé : pas de ligne de son, donc rien à suivre.
+  assert.equal(scrubLane(rows,{clips,selectedId:'V10',soundSel:'V10'}),null)
   assert.equal(timeOnBlock(5,0,clipEnd(clips[0])),1.999)
 })
 
@@ -52,7 +51,7 @@ test('Compteur stable à la minute et aux centièmes',()=>{
   assert.equal(clock(6142.31),'102:22.31')
   for(let i=0;i<6000;i++)assert.equal(clock(i+.12).length,8)
 })
-test('Le + reste centré sur V1 avec son, pistes vides, titres et modèles liés',()=>{
+test('Le + reste centré sur V1, sans ligne de son sous les vidéos non séparées',()=>{
   const tracks=['V3','V2','V1','A1'].map(id=>({id,kind:id==='A1'?'audio':'video'}))
   const state={tracks,media:[{id:'m',type:'video',hasAudio:true}],clips:[]}
   const a=trackLayout(state)
@@ -60,9 +59,10 @@ test('Le + reste centré sur V1 avec son, pistes vides, titres et modèles liés
   assert.equal(a.addTop+22,26+31)
   state.clips.push({track:'V2',id:'a',mediaId:'m'},{track:'V3',id:'b',text:'Titre'},{track:'A1',id:'c'})
   const mixed=trackLayout(state)
-  assert.equal(mixed.addTop,a.addTop+43+67+43)
+  assert.equal(mixed.addTop,a.addTop+43+67)
   assert.deepEqual(mixed.rows.map(row=>row.height),[38,62,62,38])
-  assert.equal(mixed.viewport,26+75*3+43+61)
+  assert.ok(mixed.rows.every(row=>row.sounds.length===0))
+  assert.equal(mixed.viewport,26+75*3+61)
   state.clips=[{track:'V2',id:'a',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1},
     {track:'V1',id:'b',mediaId:'m',linkId:'one',start:0,in:0,out:2,speed:1}]
   assert.equal(trackLayout(state).addTop,a.addTop)
@@ -187,4 +187,12 @@ test('Repères et navigation après rognage, déplacement et changement de vites
   assert.equal(propsAt(clip,11).scale,1.625)
   assert.equal(toggleKey(clip,12),false)
   assert.deepEqual(keyNav(clip,10).times,[10])
+})
+import {trimNote} from './controls.mjs'
+test('Le rognage annonce le côté, la durée coupée ou ajoutée et la nouvelle durée',()=>{
+  const c={in:2,out:10,speed:1}
+  assert.equal(trimNote(c,{in:2,out:10},'left'),'✂ Rogner le début · 8,0 s')
+  assert.equal(trimNote(c,{in:3.5,out:10},'left'),'✂ Rogner le début −1,5 s · 6,5 s')
+  assert.equal(trimNote(c,{in:2,out:12},'right'),'✂ Rallonger la fin +2,0 s · 10,0 s')
+  assert.equal(trimNote({...c,speed:2},{in:2,out:8},'right'),'✂ Rogner la fin −1,0 s · 3,0 s')
 })
