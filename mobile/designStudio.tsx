@@ -31,7 +31,7 @@ import {LUTS} from '../src/luts.js'
 import {wifiText,qrMatrix} from '../src/design/qr.js'
 import {removeColor,inpaint,growMask,warpCorners} from '../src/design/pixels.js'
 import {brand,saveBrand} from '../src/design/brand.js'
-import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,imageFromRGBA,type Picture as Pic} from './designPlatform'
+import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,imageFromRGBA,setLiveEditing,type Picture as Pic} from './designPlatform'
 import {saveDesign,loadDesign,importPhoto,storeBytes,designToVideo,loadBrand,type DesignRec} from './designStore'
 
 const engine:any=requireNativeModule('MotionEngine')
@@ -103,10 +103,15 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     return r
   }
   const lastTweak=useRef(0)
+  const settle=useRef<any>(null)
   function tweak(fn:(d:any,p:any)=>any){
     // réglage continu (curseur) : une seule étape d'annulation par geste
     if(Date.now()-lastTweak.current>700)hist.current.push(D.current)
     lastTweak.current=Date.now()
+    // pendant le geste : aperçu léger des effets au pixel, pleine qualité dès que le doigt s'arrête
+    setLiveEditing(true)
+    clearTimeout(settle.current)
+    settle.current=setTimeout(()=>{setLiveEditing(false);bump(n=>n+1)},300)
     fn(D.current,D.current.pages[page]);bump(n=>n+1);save()
   }
   function add(layer:any){

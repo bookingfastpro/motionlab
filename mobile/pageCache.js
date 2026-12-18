@@ -25,12 +25,14 @@ export function makePageCache(K,faces){
     const hit=layers.get(l.id)
     if(hit&&hit.key===key)return hit.pic
     const pic=record(g=>drawLayer(g,{...l,x:0,y:0,rot:0},images,opts))
+    // l'ancien dessin (taille précédente…) est libéré tout de suite : la page affichée garde sa propre référence
+    hit?.pic.dispose?.()
     layers.set(l.id,{key,pic})
     return pic
   }
   function background(d,page,images,opts){
     const key=JSON.stringify([d.w,d.h,page.bg,!!opts.transparent])+loaded(images)
-    if(bg.key!==key)bg={key,pic:record(g=>drawBackground(g,d,page,images,opts))}
+    if(bg.key!==key){bg.pic?.dispose?.();bg={key,pic:record(g=>drawBackground(g,d,page,images,opts))}}
     return bg.pic
   }
   /** Dessine la page sur un canvas Skia, à l'échelle `scale`. */
@@ -60,7 +62,7 @@ export function makePageCache(K,faces){
     // on oublie les calques supprimés
     if(layers.size>page.layers.length+64){
       const keep=new Set(page.layers.map(l=>l.id))
-      for(const id of layers.keys())if(!keep.has(id))layers.delete(id)
+      for(const [id,v] of layers)if(!keep.has(id)){v.pic.dispose?.();layers.delete(id)}
     }
     return r.finishRecordingAsPicture()
   }

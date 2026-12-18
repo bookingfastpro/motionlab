@@ -216,3 +216,47 @@ test('Façon Canva : effets de texte, note, tableau, numéro de page, chercher e
   assert.match(d.pages[0].layers.at(-1).text,/Promo d’été, Promo !/)
   assert.equal(X.replaceText(d,'1','9'),0)
 })
+
+test('Réglages photo en matrice native : mêmes couleurs que le calcul au pixel', async ()=>{
+  const {lookMatrices,skiaMatrix,matrixOnly}=await import('../src/design/pixels.js')
+  const W=96,H=64,s0=surface(W,H),c0=s0.getCanvas(),p0=K.Paint()
+  for(let i=0;i<12;i++){p0.setColor(K.Color(`hsl(${i*30},${40+i*5}%,${20+i*5}%)`));c0.drawRect(K.XYWHRect(i*8,0,8,H),p0)}
+  s0.flush();const img=s0.makeImageSnapshot()
+  const read=(im)=>im.readPixels(0,0,{width:W,height:H,colorType:4,alphaType:3})
+  const cases=[{brightness:30},{contrast:-40},{saturation:60},{brightness:-20,contrast:35,saturation:-30},{hue:40},{sepia:70},
+    {temperature:60},{tint:-50},{fade:45},{brightness:15,contrast:20,temperature:-40,tint:30,fade:20,saturation:25,hue:-30,sepia:20}]
+  for(const adj of cases){
+    const cfg={color:adj},L=lookOf(cfg)
+    assert.ok(matrixOnly(L,cfg),JSON.stringify(adj))
+    const cpu={data:new Uint8ClampedArray(read(img)),width:W,height:H}
+    cssLike(cpu.data,L);processPixels(cpu,cfg,L)
+    const M=lookMatrices(L),s=surface(W,H),p=K.Paint()
+    p.setColorFilter(K.ColorFilter.MakeCompose(K.ColorFilter.MakeMatrix(skiaMatrix(M[1])),K.ColorFilter.MakeMatrix(skiaMatrix(M[0]))))
+    s.getCanvas().drawImage(img,0,0,p);s.flush()
+    const gpu=read(s.makeImageSnapshot())
+    let worst=0;for(let i=0;i<gpu.length;i+=4)for(let k=0;k<3;k++)worst=Math.max(worst,Math.abs(gpu[i+k]-cpu.data[i+k]))
+    assert.ok(worst<=3,`${JSON.stringify(adj)} : écart ${worst}`)
+  }
+  assert.equal(lookMatrices(lookOf({color:{}})),null)
+  assert.equal(matrixOnly(lookOf({color:{vignette:30}}),{}),false)
+})
+
+test('Éditeur iPhone : agrandir une forme 300 fois avec libération de la mémoire, la page reste juste', async ()=>{
+  const {makePageCache}=await import('./pageCache.js')
+  const d=M.createDesign(M.formatOf('ig-post')),k=0.25,images=new Map()
+  const sq=M.shapeLayer(d,'rect',{fill:'#ff0000'})
+  const page={bg:{type:'color',color:'#ffffff'},layers:[M.textLayer(d,'title',{text:'Titre'}),sq]}
+  const cache=makePageCache(K,faces)
+  const early=cache.picture(d,page,images,k) // page affichée pendant que le calque est redessiné
+  for(let i=0;i<300;i++){sq.w+=1;sq.h+=1;sq.x-=0.5;sq.y-=0.5;cache.picture(d,page,images,k)}
+  const shot=(pic)=>{const s=surface(d.w*k,d.h*k);s.getCanvas().drawPicture(pic);s.flush();return s.makeImageSnapshot().readPixels(0,0,{width:Math.round(d.w*k),height:Math.round(d.h*k),colorType:4,alphaType:3})}
+  // l'ancienne page se dessine toujours (sa propre référence aux dessins libérés)
+  const a=shot(early)
+  assert.ok(a.some((v,i)=>i%4===0&&v>200&&a[i+1]<60),'carré rouge visible sur l’ancienne page')
+  // la page finale correspond au rendu de référence
+  const fin=shot(cache.picture(d,page,images,k))
+  const ref=surface(d.w*k,d.h*k),g=painter(K,ref.getCanvas(),faces);renderPage(g,d,page,images,{scale:k,quality:'preview'});g.dispose();ref.flush()
+  const r=ref.makeImageSnapshot().readPixels(0,0,{width:Math.round(d.w*k),height:Math.round(d.h*k),colorType:4,alphaType:3})
+  let off=0;for(let i=0;i<r.length;i+=4)if(Math.abs(r[i]-fin[i])+Math.abs(r[i+1]-fin[i+1])+Math.abs(r[i+2]-fin[i+2])>24)off++
+  assert.ok(off/(r.length/4)<0.002,`${off} pixels différents`)
+})

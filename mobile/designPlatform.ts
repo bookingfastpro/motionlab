@@ -8,7 +8,7 @@ import {faces,font} from './graphics'
 import {root} from './projects'
 import {setPlatform,renderPage,drawLayer,drawBackground,buildPDFBytes,pdfPageSize} from '../src/design/render.js'
 import {lookOf,processPixels,needsPixels} from '../src/effects.js'
-import {cssLike} from '../src/design/pixels.js'
+import {cssLike,matrixOnly,lookMatrices,skiaMatrix} from '../src/design/pixels.js'
 import {newId} from '../src/state.js'
 
 export type Picture={img:any,width:number,height:number}
@@ -39,6 +39,7 @@ export function readRGBA(img:any,k=1){
   s.flush()
   const snap=s.makeImageSnapshot()
   const px=snap.readPixels(0,0,{width:W,height:H,colorType:ColorType.RGBA_8888,alphaType:AlphaType.Unpremul})
+  snap.dispose?.();s.dispose?.() // mémoire native rendue tout de suite (pas d'attente du ramasse-miettes)
   if(!px)throw Error('Lecture de la photo impossible')
   return {data:new Uint8ClampedArray(px as Uint8Array),width:W,height:H}
 }
@@ -49,28 +50,50 @@ export function imageFromRGBA(data:Uint8ClampedArray,W:number,H:number):Picture{
   return {img,width:W,height:H}
 }
 const filtered=new WeakMap<any,{key:string,out:Picture}>()
-/** Filtres et réglages d'une photo : mêmes calculs que le web (filtres CSS + traitement au pixel). */
+// pendant un réglage au curseur, les effets calculés au pixel (LUT, vignette, grain…) se font en petit
+let live=false
+export function setLiveEditing(on:boolean){live=on}
+/** Filtres et réglages d'une photo : mêmes calculs que le web. Les réglages de couleur passent par une
+ *  matrice appliquée par Skia en natif (rapide, peu de mémoire) ; le reste est calculé au pixel. */
 function filterImage(src:Picture,l:any,quality:string):Picture{
   const c={filter:l.filter,color:l.adjust,lut:l.lut}
   const L:any=lookOf(c)
   const plain=!L.brightness&&!L.contrast&&!L.saturation&&!L.sepia&&!L.hue&&!L.blur
   if(plain&&!needsPixels(c))return src
-  const max=quality==='export'?3000:1200
+  const gpu=matrixOnly(L,c)
+  const max=quality==='export'?3000:gpu?1600:live?480:1200
   const k=Math.min(1,max/Math.max(src.width,src.height))
   const key=JSON.stringify([l.filter,l.adjust,l.lut,k])
   const hit=filtered.get(src)
   if(hit?.key===key)return hit.out
-  const px=readRGBA(src.img,k)
-  cssLike(px.data,L)
-  processPixels(px,c,L)
-  let out=imageFromRGBA(px.data,px.width,px.height)
-  if(L.blur>0){
-    const s=surface(out.width,out.height),p=K.Paint(),r=L.blur*2*Math.min(out.width,out.height)/1000/2
-    p.setImageFilter(K.ImageFilter.MakeBlur(r,r,0,null))
-    s.getCanvas().drawImage(out.img,0,0,p)
+  let out:Picture
+  const W=Math.max(1,Math.round(src.width*k)),H=Math.max(1,Math.round(src.height*k))
+  const blurOf=(w:number,h:number)=>{const r=L.blur*2*Math.min(w,h)/1000/2;return K.ImageFilter.MakeBlur(r,r,0,null)}
+  if(gpu){
+    const s=surface(W,H),p=K.Paint(),M=lookMatrices(L)
+    if(M)p.setColorFilter(K.ColorFilter.MakeCompose(K.ColorFilter.MakeMatrix(skiaMatrix(M[1])),K.ColorFilter.MakeMatrix(skiaMatrix(M[0]))))
+    if(L.blur>0)p.setImageFilter(blurOf(W,H))
+    s.getCanvas().drawImageRect(src.img,K.XYWHRect(0,0,src.width,src.height),K.XYWHRect(0,0,W,H),p)
     s.flush()
-    out={img:s.makeImageSnapshot(),width:out.width,height:out.height}
+    out={img:s.makeImageSnapshot(),width:W,height:H}
+    s.dispose?.()
+  }else{
+    const px=readRGBA(src.img,k)
+    cssLike(px.data,L)
+    processPixels(px,c,L)
+    out=imageFromRGBA(px.data,px.width,px.height)
+    if(L.blur>0){
+      const s=surface(out.width,out.height),p=K.Paint()
+      p.setImageFilter(blurOf(out.width,out.height))
+      s.getCanvas().drawImage(out.img,0,0,p)
+      s.flush()
+      out.img.dispose?.()
+      out={img:s.makeImageSnapshot(),width:out.width,height:out.height}
+      s.dispose?.()
+    }
   }
+  // l'ancienne version n'est plus utile : la libérer évite d'accumuler des centaines de Mo pendant un réglage
+  if(hit&&hit.out!==src)hit.out.img.dispose?.()
   filtered.set(src,{key,out})
   return out
 }
