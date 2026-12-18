@@ -260,3 +260,18 @@ test('Éditeur iPhone : agrandir une forme 300 fois avec libération de la mémo
   let off=0;for(let i=0;i<r.length;i+=4)if(Math.abs(r[i]-fin[i])+Math.abs(r[i+1]-fin[i+1])+Math.abs(r[i+2]-fin[i+2])>24)off++
   assert.ok(off/(r.length/4)<0.002,`${off} pixels différents`)
 })
+
+test('Éditeur iPhone : un calque en erreur est sauté et signalé, la page reste affichée', async ()=>{
+  const {makePageCache}=await import('./pageCache.js')
+  const d=M.createDesign(M.formatOf('ig-post')),k=0.25
+  const bad={...M.shapeLayer(d,'rect'),id:'casse',type:'group',children:null} // provoque une erreur au dessin
+  const good=M.shapeLayer(d,'rect',{fill:'#ff0000'})
+  const page={bg:{type:'color',color:'#ffffff'},layers:[bad,good]}
+  const errors=[]
+  const cache=makePageCache(K,faces,(e,l)=>errors.push(l.id))
+  const s=surface(d.w*k,d.h*k);s.getCanvas().drawPicture(cache.picture(d,page,new Map(),k));s.flush()
+  const px=s.makeImageSnapshot().readPixels(0,0,{width:Math.round(d.w*k),height:Math.round(d.h*k),colorType:4,alphaType:3})
+  assert.deepEqual(errors,['casse'])
+  assert.ok(px.some((v,i)=>i%4===0&&v>200&&px[i+1]<60),'le carré rouge est dessiné malgré le calque en erreur')
+  assert.throws(()=>makePageCache(K,faces).picture(d,page,new Map(),k)) // sans gestionnaire, l'erreur remonte
+})

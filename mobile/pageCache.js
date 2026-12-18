@@ -6,7 +6,9 @@ import {painter} from './paint.js'
 
 const FAR=1e5
 /** `K` : l'API Skia ; `faces` : les polices chargées. */
-export function makePageCache(K,faces){
+/** onError(e, calque) : appelé si un calque ne peut pas se dessiner (par défaut, l'erreur remonte). */
+/** @param {(e:any,l:any)=>void} [onError] */
+export function makePageCache(K,faces,onError=(e,l)=>{throw e}){
   const layers=new Map() // id -> {key, pic} : dessin du calque dans son propre repère
   let bg={key:'',pic:null}
   const stats={recorded:0}
@@ -24,7 +26,9 @@ export function makePageCache(K,faces){
     const key=JSON.stringify(content)+loaded(images)
     const hit=layers.get(l.id)
     if(hit&&hit.key===key)return hit.pic
-    const pic=record(g=>drawLayer(g,{...l,x:0,y:0,rot:0},images,opts))
+    let pic
+    try{pic=record(g=>drawLayer(g,{...l,x:0,y:0,rot:0},images,opts))}
+    catch(e){onError(e,l);pic=record(()=>{})} // un calque en erreur est sauté, la page reste affichée
     // l'ancien dessin (taille précédente…) est libéré tout de suite : la page affichée garde sa propre référence
     hit?.pic.dispose?.()
     layers.set(l.id,{key,pic})

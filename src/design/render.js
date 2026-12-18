@@ -442,9 +442,9 @@ function drawPattern(ctx, d, kind, color) {
 /** Textes automatiques (numéro de page) : mis à jour avant chaque dessin de la page. */
 export function fillDynamic(d, page) {
   const no = String(Math.max(1, d.pages.indexOf(page) + 1));
-  const walk = (list) => list.forEach((l) => {
-    if (l.type === 'group') walk(l.children);
-    else if (l.dynamic === 'page' && l.text !== no) l.text = no;
+  const walk = (list) => (Array.isArray(list) ? list : []).forEach((l) => {
+    if (l?.type === 'group') walk(l.children);
+    else if (l?.dynamic === 'page' && l.text !== no) l.text = no;
   });
   walk(page.layers);
 }

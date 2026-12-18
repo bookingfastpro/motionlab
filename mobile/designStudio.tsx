@@ -16,6 +16,7 @@ import {ScrubValue} from './preview'
 import {painter} from './paint.js'
 import {faces} from './graphics'
 import {makePageCache} from './pageCache.js'
+import {recordError} from './safety'
 import {ART,artLayer,deviceLayers,isDevice} from '../src/design/art.js'
 import {TEXT_STYLES_100,TEXT_CATS} from '../src/design/textStyles.js'
 import {TEXT_FX,applyTextFx,textFxOf,stickyNote,tableGroup,pageNumberLayer,NOTE_COLORS} from '../src/design/extras.js'
@@ -65,7 +66,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   // pendant un geste, seule la page se redessine (une fois par image d'écran), pas tout l'éditeur
   const live=useRef<any>({guides:[],ink:null,redraw:null,frame:0})
   const cache=useRef<any>(null)
-  cache.current??=makePageCache(K,faces)
+  cache.current??=makePageCache(K,faces,(e:any,l:any)=>{recordError(e,'dessin du calque '+(l?.type||''))})
   const frame=()=>{const v=live.current;if(!v.frame)v.frame=requestAnimationFrame(()=>{v.frame=0;v.redraw?.()})}
   const origin=useRef({x:0,y:0}), pageView=useRef<any>(null)
   const saveTimer=useRef<any>(null)

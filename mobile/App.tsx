@@ -36,6 +36,7 @@ import {adjacentBlock} from '../src/cut.js'
 import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture} from './library'
 import {DesignStudio} from './designStudio'
+import {Guard} from './safety'
 import {listDesigns,deleteDesign,newDesignId} from './designStore'
 import {createDesign} from '../src/design/model.js'
 import {SPEED_CURVES,curveSamples,applySpeedCurve,removeSpeedCurve,speedCurveOf,insertFreeze,sourceTimeAt,toggleMarker,nextMarker} from '../src/capcut.js'
@@ -574,7 +575,7 @@ function Studio(){
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button symbol={panel==='Format'?'scale':'vol-mid'} key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
   return <View style={{flex:1,gap:9}} onLayout={e=>measureBody(e.nativeEvent.layout.height)}>
-    {!project?(design?<DesignStudio target={design} onClose={(r:any)=>{setDesign(null);if(r?.openVideo)open(r.openVideo)}}/>:
+    {!project?(design?<Guard label="Mode Image" onExit={()=>setDesign(null)}><DesignStudio target={design} onClose={(r:any)=>{setDesign(null);if(r?.openVideo)open(r.openVideo)}}/></Guard>:
       <Home list={list} format={format} setFormat={setFormat} start={start} load={resume} menu={manage} resume={last?()=>resume(last):null} archive={()=>run('Ouverture',importProject)}
         designs={designs} newImage={(f:any)=>setDesign({rec:{id:newDesignId(),name:f.name+' sans titre'},design:createDesign(f)})}
         openDesign={(id:string)=>setDesign({id})}

@@ -10,6 +10,7 @@ import {setPlatform,renderPage,drawLayer,drawBackground,buildPDFBytes,pdfPageSiz
 import {lookOf,processPixels,needsPixels} from '../src/effects.js'
 import {cssLike,matrixOnly,lookMatrices,skiaMatrix} from '../src/design/pixels.js'
 import {newId} from '../src/state.js'
+import {recordError} from './safety'
 
 export type Picture={img:any,width:number,height:number}
 const K:any=Skia
@@ -56,6 +57,10 @@ export function setLiveEditing(on:boolean){live=on}
 /** Filtres et réglages d'une photo : mêmes calculs que le web. Les réglages de couleur passent par une
  *  matrice appliquée par Skia en natif (rapide, peu de mémoire) ; le reste est calculé au pixel. */
 function filterImage(src:Picture,l:any,quality:string):Picture{
+  // mémoire insuffisante ou image illisible : la photo s'affiche sans son réglage plutôt que de planter
+  try{return applyLook(src,l,quality)}catch(e){recordError(e,'réglage photo');return src}
+}
+function applyLook(src:Picture,l:any,quality:string):Picture{
   const c={filter:l.filter,color:l.adjust,lut:l.lut}
   const L:any=lookOf(c)
   const plain=!L.brightness&&!L.contrast&&!L.saturation&&!L.sepia&&!L.hue&&!L.blur
