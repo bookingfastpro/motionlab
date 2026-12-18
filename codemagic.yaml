@@ -52,8 +52,14 @@ workflows:
   desktop-macos:
     name: MotionLab Mac · app de bureau (.dmg)
     instance_type: mac_mini_m2
-    max_build_duration: 40
+    max_build_duration: 60
+    integrations:
+      # même clé App Store Connect que TestFlight : certificat Developer ID et notarisation
+      app_store_connect: Hevogame account
     environment:
+      groups:
+        # CERTIFICATE_PRIVATE_KEY (secret) : clé privée du certificat « Developer ID Application »
+        - macos_signing
       node: 24
     scripts:
       - name: Tester et construire l'éditeur
@@ -61,12 +67,36 @@ workflows:
           set -euo pipefail
           npm ci --ignore-scripts
           npm run build
-      - name: Fabriquer MotionLab pour Mac (Apple Silicon et Intel)
+      - name: Certificat Developer ID Application
+        script: |
+          set -euo pipefail
+          keychain initialize
+          if [ -z "${CERTIFICATE_PRIVATE_KEY:-}" ]; then
+            echo "Pas de CERTIFICATE_PRIVATE_KEY : build en signature ad hoc."
+            exit 0
+          fi
+          app-store-connect certificates list --type DEVELOPER_ID_APPLICATION --certificate-key "$CERTIFICATE_PRIVATE_KEY" --save \
+            || app-store-connect certificates create --type DEVELOPER_ID_APPLICATION --certificate-key "$CERTIFICATE_PRIVATE_KEY" --save
+          keychain add-certificates
+          keychain list-certificates | jq -r '.[].common_name'
+          echo "MAC_SIGNED=1" >> "$CM_ENV"
+      - name: Fabriquer, signer et faire certifier MotionLab pour Mac
         script: |
           set -euo pipefail
           cd windows
           npm ci --no-audit --no-fund
-          npm run package:mac
+          if [ "${MAC_SIGNED:-}" = 1 ]; then
+            # notarisation Apple avec la clé API App Store Connect (pas de mot de passe d'app)
+            KEY_FILE="$HOME/AuthKey_$APP_STORE_CONNECT_KEY_IDENTIFIER.p8"
+            printf '%s' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
+            export APPLE_API_KEY="$KEY_FILE" APPLE_API_KEY_ID="$APP_STORE_CONNECT_KEY_IDENTIFIER" APPLE_API_ISSUER="$APP_STORE_CONNECT_ISSUER_ID"
+            npm run package:mac
+            for f in release/*.dmg; do xcrun stapler validate "$f" || true; done
+            codesign -dv --verbose=2 release/mac-arm64/MotionLab.app 2>&1 | grep -E 'Authority|TeamIdentifier' || true
+            spctl -a -vvv -t exec release/mac-arm64/MotionLab.app || true
+          else
+            npm run package:mac -- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false
+          fi
           ls -la release
     artifacts:
       - windows/release/*.dmg

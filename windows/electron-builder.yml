@@ -38,12 +38,15 @@ mac:
     - target: dmg
       arch: [arm64, x64]
   artifactName: MotionLab-${version}-Mac-${arch}.${ext}
-  # signature « ad hoc » : l'app se lance sur Apple Silicon ; sans notarisation Apple,
-  # macOS demande une confirmation au premier lancement (Réglages › Confidentialité › Ouvrir quand même)
-  identity: '-'
-  hardenedRuntime: false
+  # signée « Developer ID » et certifiée par Apple sur Codemagic (voir codemagic.yaml, workflow desktop-macos) ;
+  # sans certificat, le workflow repasse en signature ad hoc
+  hardenedRuntime: true
+  entitlements: entitlements.mac.plist
+  entitlementsInherit: entitlements.mac.plist
   gatekeeperAssess: false
-  notarize: false
+  notarize: true
+  extendInfo:
+    NSMicrophoneUsageDescription: MotionLab utilise le micro pour enregistrer une voix off.
   darkModeSupport: true
 dmg:
   title: MotionLab ${version}
