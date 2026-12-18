@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 npm ci
+# Le code partagé de ../src importe des paquets (qrcode-generator…) que Node
+# cherche à partir de ../src : sans installation à la racine, on y pointe mobile/.
+[[ -e ../node_modules ]] || ln -s mobile/node_modules ../node_modules
 npm run typecheck
 npm test
 case "$1" in
