@@ -89,7 +89,10 @@ workflows:
             app-store-connect certificates create --type DEVELOPER_ID_APPLICATION --certificate-key "$KEY" --save
           fi
           keychain add-certificates
-          keychain list-certificates | jq -r '.[].common_name'
+          # certificat intermédiaire Apple « Developer ID - G2 » : sans lui, macOS ne fait pas confiance au certificat
+          curl -fsSL -o /tmp/DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import /tmp/DeveloperIDG2CA.cer -k "$(security default-keychain | xargs)" || true
+          security find-identity -v -p codesigning
           echo "MAC_SIGNED=1" >> "$CM_ENV"
       - name: Fabriquer, signer et faire certifier MotionLab pour Mac
         script: |
@@ -102,9 +105,13 @@ workflows:
             printf '%s' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
             export APPLE_API_KEY="$KEY_FILE" APPLE_API_KEY_ID="$APP_STORE_CONNECT_KEY_IDENTIFIER" APPLE_API_ISSUER="$APP_STORE_CONNECT_ISSUER_ID"
             npm run package:mac
-            for f in release/*.dmg; do xcrun stapler validate "$f" || true; done
-            codesign -dv --verbose=2 release/mac-arm64/MotionLab.app 2>&1 | grep -E 'Authority|TeamIdentifier' || true
-            spctl -a -vvv -t exec release/mac-arm64/MotionLab.app || true
+            # contrôle strict : l'app doit être signée Developer ID et certifiée par Apple
+            for app in release/mac-arm64/MotionLab.app release/mac/MotionLab.app; do
+              codesign --verify --deep --strict --verbose=2 "$app"
+              codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Authority=Developer ID|TeamIdentifier'
+              xcrun stapler validate "$app"
+              spctl -a -vvv -t exec "$app"
+            done
           else
             npm run package:mac -- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false
           fi
