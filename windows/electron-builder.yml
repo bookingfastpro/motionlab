@@ -30,3 +30,20 @@ nsis:
   installerLanguages: [fr_FR, en_US]
   language: 1036
   runAfterFinish: true
+mac:
+  # app de bureau pour Mac (Apple Silicon et Intel), fabriquée sur un Mac de Codemagic
+  icon: ../resources/icon-1024.png
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  artifactName: MotionLab-${version}-Mac-${arch}.${ext}
+  # signature « ad hoc » : l'app se lance sur Apple Silicon ; sans notarisation Apple,
+  # macOS demande une confirmation au premier lancement (Réglages › Confidentialité › Ouvrir quand même)
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  darkModeSupport: true
+dmg:
+  title: MotionLab ${version}

@@ -9,7 +9,8 @@
   "type": "module",
   "scripts": {
     "start": "electron .",
-    "package": "electron-builder --win nsis --x64 --arm64 --publish never"
+    "package": "electron-builder --win nsis --x64 --arm64 --publish never",
+    "package:mac": "electron-builder --mac --publish never"
   },
   "devDependencies": {
     "electron": "45.7.0",

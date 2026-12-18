@@ -6,7 +6,8 @@ import { setupAcceleration } from './acceleration.mjs';
 
 const origin='motionlab://studio/';
 app.setName('MotionLab');
-app.setAppUserModelId('com.motionlab.editor.windows');
+const mac=process.platform==='darwin';
+if(!mac)app.setAppUserModelId('com.motionlab.editor.windows');
 protocol.registerSchemesAsPrivileged([{scheme:'motionlab',privileges:{
   standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true,allowServiceWorkers:false
 }}]);
@@ -14,6 +15,8 @@ let win,engine,closing=false;
 if(!app.requestSingleInstanceLock())app.quit();
 else {
   app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus();}});
+  // Mac : fermer la fenêtre quitte MotionLab (même comportement que sur Windows)
+  app.on('window-all-closed',()=>app.quit());
   app.whenReady().then(start).catch(err=>{
     dialog.showErrorBox('MotionLab',err.message);
     app.exit(1);
@@ -41,24 +44,35 @@ async function start(){
   wc.on('will-navigate',(e,url)=>{if(!url.startsWith(origin))e.preventDefault();});
   const send=command=>()=>wc.send('editor-command',command);
   const runSetup=setupAcceleration(win,engine);
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label:'Fichier',submenu:[
-      {label:'Accueil',click:send('home')},
-      {label:'Ouvrir un projet…',accelerator:'Ctrl+O',click:()=>wc.executeJavaScript(
-        "if (!document.querySelector('.modal:not([hidden])')) document.getElementById('homeImport')?.click()",true)},
-      {label:'Enregistrer',accelerator:'Ctrl+S',click:send('save')},
-      {label:'Exporter le projet…',accelerator:'Ctrl+Shift+S',click:send('backup')},
-      {label:'Exporter la vidéo…',accelerator:'Ctrl+E',click:send('export')},
-      {type:'separator'},{label:'Quitter',role:'close'}
-    ]},
-    {label:'Affichage',submenu:[
-      {label:'Agrandir',role:'zoomIn'},{label:'Réduire',role:'zoomOut'},
-      {label:'Taille réelle',role:'resetZoom'},{label:'Plein écran',role:'togglefullscreen',accelerator:'F11'}
-    ]},
+  const about=()=>dialog.showMessageBox(win,{
+    title:'MotionLab',message:'MotionLab '+app.getVersion(),detail:'Tes projets sont enregistrés sur '+(mac?'ce Mac':'ce PC')+'. Utilise Fichier → Exporter le projet pour les transférer ou en faire une sauvegarde.'});
+  const file={label:'Fichier',submenu:[
+    {label:'Accueil',click:send('home')},
+    {label:'Ouvrir un projet…',accelerator:'CmdOrCtrl+O',click:()=>wc.executeJavaScript(
+      "if (!document.querySelector('.modal:not([hidden])')) document.getElementById('homeImport')?.click()",true)},
+    {label:'Enregistrer',accelerator:'CmdOrCtrl+S',click:send('save')},
+    {label:'Exporter le projet…',accelerator:'CmdOrCtrl+Shift+S',click:send('backup')},
+    {label:'Exporter la vidéo…',accelerator:'CmdOrCtrl+E',click:send('export')},
+    ...(mac?[]:[{type:'separator'},{label:'Quitter',role:'close'}])
+  ]};
+  const view={label:'Affichage',submenu:[
+    {label:'Agrandir',role:'zoomIn'},{label:'Réduire',role:'zoomOut'},
+    {label:'Taille réelle',role:'resetZoom'},{label:'Plein écran',role:'togglefullscreen',accelerator:mac?'Ctrl+Cmd+F':'F11'}
+  ]};
+  Menu.setApplicationMenu(Menu.buildFromTemplate(mac?[
+    // Mac : menu de l'app, menu Édition (indispensable pour copier-coller dans les champs de texte), fenêtre
+    {label:'MotionLab',submenu:[{label:'À propos de MotionLab',click:about},{type:'separator'},
+      {label:'Masquer MotionLab',role:'hide'},{label:'Masquer les autres',role:'hideOthers'},{label:'Tout afficher',role:'unhide'},
+      {type:'separator'},{label:'Quitter MotionLab',role:'quit'}]},
+    file,
+    {label:'Édition',submenu:[{label:'Annuler',role:'undo'},{label:'Rétablir',role:'redo'},{type:'separator'},
+      {label:'Couper',role:'cut'},{label:'Copier',role:'copy'},{label:'Coller',role:'paste'},{label:'Tout sélectionner',role:'selectAll'}]},
+    view,
+    {label:'Fenêtre',role:'windowMenu'},
+  ]:[
+    file,view,
     {label:'Outils',submenu:[{label:'Accélération NVIDIA NVENC…',click:runSetup}]},
-    {label:'Aide',submenu:[{label:'À propos de MotionLab',click:()=>dialog.showMessageBox(win,{
-      title:'MotionLab',message:'MotionLab '+app.getVersion(),detail:'Tes projets sont enregistrés sur ce PC. Utilise Fichier → Exporter le projet pour les transférer ou en faire une sauvegarde.'
-    })}]}
+    {label:'Aide',submenu:[{label:'À propos de MotionLab',click:about}]}
   ]));
   ses.on('will-download',(event,item,contents)=>{
     if(contents!==wc || !item.getURL().startsWith('blob:motionlab://studio/')){event.preventDefault();return;}

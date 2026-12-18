@@ -49,6 +49,27 @@ workflows:
         # Dépôt interne uniquement. Aucune soumission à la revue bêta externe.
         submit_to_testflight: false
         submit_to_app_store: false
+  desktop-macos:
+    name: MotionLab Mac · app de bureau (.dmg)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      node: 24
+    scripts:
+      - name: Tester et construire l'éditeur
+        script: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run build
+      - name: Fabriquer MotionLab pour Mac (Apple Silicon et Intel)
+        script: |
+          set -euo pipefail
+          cd windows
+          npm ci --no-audit --no-fund
+          npm run package:mac
+          ls -la release
+    artifacts:
+      - windows/release/*.dmg
   native-ios-simulator:
     name: MotionLab Native · iOS Simulator
     instance_type: mac_mini_m2
