@@ -153,11 +153,15 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
   </View>
 }
 
-export function ScrubValue({title,value,min,max,unit,onChange,icon,compact=false}:any){
+export function ScrubValue({title,value:outer,min,max,unit,onChange,icon,compact=false}:any){
   const size=useRef(1)
+  // le curseur suit le doigt tout seul : l'éditeur n'a pas à se redessiner pour qu'il bouge
+  const [value,show]=useState(outer)
+  const dragging=useRef(false)
+  useEffect(()=>{if(!dragging.current)show(outer)},[outer])
   const change=(x:number)=>{
     const next=Math.max(min,Math.min(max,Math.round(x)))
-    if(value!==next)onChange(next)
+    if(value!==next){show(next);onChange(next)}
   }
   const pos=(n:number)=>Math.max(0,Math.min(100,(n-min)/Math.max(1,max-min)*100))
   const zero=pos(0)
@@ -171,7 +175,8 @@ export function ScrubValue({title,value,min,max,unit,onChange,icon,compact=false
     <View accessible accessibilityLabel={title} accessibilityRole="adjustable" accessibilityValue={{min,max,now:value}}
       accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>change(value+(e.nativeEvent.actionName==='increment'?1:-1))}
       style={{height:44,justifyContent:'center',marginHorizontal:11}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
-      onStartShouldSetResponder={()=>true} onResponderGrant={seek} onResponderMove={seek} onResponderTerminationRequest={()=>false}>
+      onStartShouldSetResponder={()=>true} onResponderGrant={e=>{dragging.current=true;seek(e)}} onResponderMove={seek}
+      onResponderRelease={()=>{dragging.current=false}} onResponderTerminate={()=>{dragging.current=false}} onResponderTerminationRequest={()=>false}>
       <View pointerEvents="none" style={{height:5,borderRadius:4,backgroundColor:'#444454'}}>
         <View style={{left:Math.min(pos(value),zero)+'%' as any,width:Math.abs(pos(value)-zero)+'%' as any,height:5,borderRadius:4,backgroundColor:gold}}>
           <View style={{position:'absolute',[value<0?'left':'right']:-10,top:-8,width:21,height:21,borderRadius:11,backgroundColor:'#fff'}}/>

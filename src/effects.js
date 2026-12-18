@@ -356,7 +356,7 @@ export function postProcess(ctx, w, h, c, time = 0) {
   let blurred = null;
   if (L.clarity > 0) { // flou large pour le contraste local
     const t = tmpCanvas(w, h);
-    t.filter = `blur(${Math.max(2, w * 0.014).toFixed(1)}px)`;
+    t.filter = `blur(${claritySigma(w).toFixed(1)}px)`;
     t.drawImage(ctx.canvas, 0, 0);
     t.filter = 'none';
     blurred = t.getImageData(0, 0, w, h).data;
@@ -367,7 +367,7 @@ export function postProcess(ctx, w, h, c, time = 0) {
   ctx.putImageData(img, 0, 0);
   if (L.bloom > 0) { // halo : copie floutée et éclaircie, en mode « écran »
     const t = tmpCanvas(w, h);
-    t.filter = `blur(${Math.max(2, w * 0.025).toFixed(1)}px) brightness(1.15)`;
+    t.filter = `blur(${bloomSigma(w).toFixed(1)}px) brightness(1.15)`;
     t.drawImage(ctx.canvas, 0, 0);
     t.filter = 'none';
     ctx.save();
@@ -389,6 +389,22 @@ export function postProcess(ctx, w, h, c, time = 0) {
   }
 }
 
+// Rayons des flous du post-traitement (écart type en px, pour une image de largeur w) : partagés avec l'iPhone.
+export const claritySigma = (w) => Math.max(2, w * 0.014);
+export const bloomSigma = (w) => Math.max(2, w * 0.025);
+export const denoiseSigma = (w, k) => Math.max(1, w * 0.0025 * (1 + k * 1.5));
+/** Réduction du bruit spatiale : tire `d` vers sa version floutée `b` là où ils se ressemblent. */
+export function denoiseSpatial(d, b, k) {
+  const thr = 10 + k * 26;
+  for (let i = 0; i < d.length; i += 4) {
+    const diff = Math.abs(d[i] - b[i]) + Math.abs(d[i + 1] - b[i + 1]) + Math.abs(d[i + 2] - b[i + 2]);
+    const wgt = diff >= thr * 3 ? 0 : (1 - diff / (thr * 3)) * k;
+    d[i] += (b[i] - d[i]) * wgt;
+    d[i + 1] += (b[i + 1] - d[i + 1]) * wgt;
+    d[i + 2] += (b[i + 2] - d[i + 2]) * wgt;
+  }
+}
+
 // images précédentes, par clip, pour la réduction du bruit dans le temps
 const prevFrames = new Map();
 
@@ -400,18 +416,10 @@ function denoise(ctx, img, w, h, id, k, time) {
   const d = img.data;
   // spatial : on tire chaque pixel vers une version floutée, seulement là où il ressemble à ses voisins
   const t = tmpCanvas(w, h);
-  t.filter = `blur(${Math.max(1, w * 0.0025 * (1 + k * 1.5)).toFixed(1)}px)`;
+  t.filter = `blur(${denoiseSigma(w, k).toFixed(1)}px)`;
   t.drawImage(ctx.canvas, 0, 0);
   t.filter = 'none';
-  const b = t.getImageData(0, 0, w, h).data;
-  const thr = 10 + k * 26;
-  for (let i = 0; i < d.length; i += 4) {
-    const diff = Math.abs(d[i] - b[i]) + Math.abs(d[i + 1] - b[i + 1]) + Math.abs(d[i + 2] - b[i + 2]);
-    const wgt = diff >= thr * 3 ? 0 : (1 - diff / (thr * 3)) * k;
-    d[i] += (b[i] - d[i]) * wgt;
-    d[i + 1] += (b[i + 1] - d[i + 1]) * wgt;
-    d[i + 2] += (b[i + 2] - d[i + 2]) * wgt;
-  }
+  denoiseSpatial(d, t.getImageData(0, 0, w, h).data, k);
   // temporel : moyenne avec l'image précédente là où l'écart est faible (pas de mouvement)
   const prev = prevFrames.get(id);
   if (prev && prev.w === w && prev.h === h && Math.abs(time - prev.t) < 0.2 && time !== prev.t) {

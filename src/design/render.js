@@ -274,14 +274,15 @@ function drawQR(ctx, l) {
 // ---------- photos ----------
 const pseudoClip = (l) => ({ filter: l.filter, color: l.adjust, lut: l.lut });
 const looksCache = new WeakMap(); // image -> { key, canvas } : photo filtrée en cache
-function filteredSource(img, l, quality) {
-  if (platform.filterImage) return platform.filterImage(img, l, quality);
+function filteredSource(img, l, quality, need) {
+  if (platform.filterImage) return platform.filterImage(img, l, quality, need);
   const c = pseudoClip(l);
-  const css = cssFilter(lookOf(c), 0, Math.min(img.width, img.height));
-  const px = needsPixels(c);
-  if (css === 'none' && !px) return img;
   const max = quality === 'export' ? 4096 : 1400;
   const k = Math.min(1, max / Math.max(img.width, img.height));
+  // flou relatif à l'image traitée : même rendu quelle que soit la définition (et identique sur iPhone)
+  const css = cssFilter(lookOf(c), 0, Math.min(img.width, img.height) * k);
+  const px = needsPixels(c);
+  if (css === 'none' && !px) return img;
   const key = JSON.stringify([l.filter, l.adjust, l.lut, k]);
   const hit = looksCache.get(img);
   if (hit?.key === key) return hit.canvas;
@@ -314,9 +315,11 @@ function drawImageLayer(ctx, l, images, opts) {
     ctx.restore();
     return;
   }
-  const src = filteredSource(img, l, opts.quality);
-  const kx = src.width / img.width, ky = src.height / img.height;
   const cr = l.crop || { x: 0, y: 0, w: 1, h: 1 };
+  // définition utile de la photo à l'écran (px), pour ne pas traiter plus de pixels que ceux affichés
+  const need = opts.pixelScale ? Math.max(l.w / cr.w, l.h / cr.h) * opts.pixelScale : 0;
+  const src = filteredSource(img, l, opts.quality, need);
+  const kx = src.width / img.width, ky = src.height / img.height;
   ctx.save();
   if (clip) {
     // ombre portée sur la silhouette du masque

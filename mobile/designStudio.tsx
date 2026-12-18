@@ -2,7 +2,7 @@
 // (src/design/*), avec des gestes tactiles : toucher pour choisir, glisser pour déplacer (aimantation),
 // pincer pour agrandir et tourner, double-toucher un texte pour l'écrire.
 import React,{useEffect,useMemo,useRef,useState} from 'react'
-import {View,Text,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,useWindowDimensions,Keyboard,KeyboardAvoidingView} from 'react-native'
+import {View,Text,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,useWindowDimensions,Keyboard,KeyboardAvoidingView,PixelRatio} from 'react-native'
 import {Canvas,Picture,Skia} from '@shopify/react-native-skia'
 import {SvgXml} from 'react-native-svg'
 import * as Pick from 'expo-image-picker'
@@ -32,7 +32,7 @@ import {LUTS} from '../src/luts.js'
 import {wifiText,qrMatrix} from '../src/design/qr.js'
 import {removeColor,inpaint,growMask,warpCorners} from '../src/design/pixels.js'
 import {brand,saveBrand} from '../src/design/brand.js'
-import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,imageFromRGBA,setLiveEditing,type Picture as Pic} from './designPlatform'
+import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,imageFromRGBA,setLiveEditing,isLiveEditing,type Picture as Pic} from './designPlatform'
 import {saveDesign,loadDesign,importPhoto,storeBytes,designToVideo,loadBrand,type DesignRec} from './designStore'
 
 const engine:any=requireNativeModule('MotionEngine')
@@ -109,11 +109,14 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     // réglage continu (curseur) : une seule étape d'annulation par geste
     if(Date.now()-lastTweak.current>700)hist.current.push(D.current)
     lastTweak.current=Date.now()
-    // pendant le geste : aperçu léger des effets au pixel, pleine qualité dès que le doigt s'arrête
+    // pendant le geste : seule la page est redessinée, une fois par image affichée (les mouvements du doigt
+    // arrivent jusqu'à 120 fois par seconde), avec un aperçu léger des effets au pixel ; tout l'éditeur et
+    // la pleine qualité suivent dès que le doigt s'arrête
     setLiveEditing(true)
+    fn(D.current,D.current.pages[page])
+    if(live.current.redraw)frame();else bump(n=>n+1)
     clearTimeout(settle.current)
-    settle.current=setTimeout(()=>{setLiveEditing(false);bump(n=>n+1)},300)
-    fn(D.current,D.current.pages[page]);bump(n=>n+1);save()
+    settle.current=setTimeout(()=>{setLiveEditing(false);bump(n=>n+1);save()},250)
   }
   function add(layer:any){
     const step=Math.round(Math.min(d.w,d.h)*0.04)
@@ -304,7 +307,8 @@ function Stage({d,pg,k,images,cache,sel,tool,handle,live}:any){
   const [,tick]=useState(0)
   useEffect(()=>{live.redraw=()=>tick(n=>n+1);return ()=>{live.redraw=null;cancelAnimationFrame(live.frame);live.frame=0}},[live])
   const pageW=d.w*k,pageH=d.h*k
-  const picture=cache.picture(d,pg,images,k)
+  // définition réelle de l'écran : les photos sont traitées à la taille où on les voit, ni plus ni moins
+  const picture=cache.picture(d,pg,images,k,{dpr:PixelRatio.get(),detail:isLiveEditing()?'live':''})
   const layers=sel.map((id:string)=>M.layerById(pg,id)).filter(Boolean)
   return <>
     <Canvas style={{width:pageW,height:pageH}} pointerEvents="none"><Picture picture={picture}/></Canvas>
@@ -458,7 +462,7 @@ function Sheet({name,opts,ctx}:any){
       <View style={st.wrap}>{d.media.map((m:any)=>{const pic=images.get(m.id);return <Pressable accessibilityRole="button" key={m.id} onPress={()=>{
         if(l?.type==='image'&&!l.media)change(()=>{l.media=m.id;l.name=m.name;l.crop={x:0,y:0,w:1,h:1}})
         else add(M.imageLayer(d,m))
-      }} style={st.photo}>{pic&&<Canvas style={{width:96,height:96}}><Picture picture={(()=>{const r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,96,96)),s=Math.max(96/pic.width,96/pic.height);c.drawImageRect(pic.img,K.XYWHRect(0,0,pic.width,pic.height),K.XYWHRect((96-pic.width*s)/2,(96-pic.height*s)/2,pic.width*s,pic.height*s),K.Paint());return r.finishRecordingAsPicture()})()}/></Canvas>}</Pressable>})}</View></>)
+      }} style={st.photo}>{pic&&<Canvas style={{width:96,height:96}}><Picture picture={(()=>{const r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,96,96)),s=Math.max(96/pic.width,96/pic.height);c.drawImageRectOptions(pic.img,K.XYWHRect(0,0,pic.width,pic.height),K.XYWHRect((96-pic.width*s)/2,(96-pic.height*s)/2,pic.width*s,pic.height*s),1,2,K.Paint());return r.finishRecordingAsPicture()})()}/></Canvas>}</Pressable>})}</View></>)
     case 'background':{
       const bg=pg.bg||{}
       const setBg=(v:any)=>change(()=>{pg.bg={...pg.bg,...v}})
@@ -730,7 +734,7 @@ function Eraser({pic,done}:any){
   const brush=Math.round(W/18)
   const picture=useMemo(()=>{
     const r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,W,H))
-    c.drawImageRect(pic.img,K.XYWHRect(0,0,pic.width,pic.height),K.XYWHRect(0,0,W,H),K.Paint())
+    c.drawImageRectOptions(pic.img,K.XYWHRect(0,0,pic.width,pic.height),K.XYWHRect(0,0,W,H),1,2,K.Paint())
     const p=K.Paint();p.setStyle(1);p.setStrokeWidth(brush);p.setStrokeCap(1);p.setStrokeJoin(1);p.setColor(K.Color('rgba(255,60,120,0.55)'))
     for(const s of strokes){const b=K.PathBuilder.Make();s.forEach(([x,y],i)=>i?b.lineTo(x,y):b.moveTo(x,y));if(s.length===1)b.lineTo(s[0][0]+0.1,s[0][1]);c.drawPath(b.build(),p)}
     return r.finishRecordingAsPicture()

@@ -23,7 +23,9 @@ export function makePageCache(K,faces,onError=(e,l)=>{throw e}){
   const loaded=(images)=>'|'+images.size
   function layerPicture(l,images,opts){
     const {x,y,rot,...content}=l
-    const key=JSON.stringify(content)+loaded(images)
+    // photo filtrée : sa définition dépend de l'écran et du geste en cours (aperçu léger, puis pleine qualité)
+    const looks=l.type==='image'&&(l.filter||l.adjust||l.lut)?`|${Math.round((opts.pixelScale||0)*100)}|${opts.detail||''}`:''
+    const key=JSON.stringify(content)+loaded(images)+looks
     const hit=layers.get(l.id)
     if(hit&&hit.key===key)return hit.pic
     let pic
@@ -41,7 +43,8 @@ export function makePageCache(K,faces,onError=(e,l)=>{throw e}){
   }
   /** Dessine la page sur un canvas Skia, à l'échelle `scale`. */
   function draw(canvas,d,page,images,scale,opts={}){
-    const o={quality:'preview',...opts}
+    // pixelScale : pixels réels par unité du design (échelle × densité de l'écran)
+    const o={quality:'preview',pixelScale:scale*(opts.dpr||1),...opts}
     fillDynamic(d,page)
     canvas.save()
     canvas.scale(scale,scale)

@@ -12,21 +12,20 @@ import {TEMPLATES,templatePage} from '../src/design/templates.js'
 import {lookOf,processPixels} from '../src/effects.js'
 import {cssLike,warpCorners} from '../src/design/pixels.js'
 import {videoPlan} from '../src/design/videoPlan.js'
+import {makeLook} from './photoLook.js'
+import {makePageCache} from './pageCache.js'
+import {FILTERS} from '../src/filters.js'
 
 const K=JsiSkApi(await CanvasKitInit())
 const face=K.Typeface.MakeFreeTypeFaceFromData(K.Data.fromBytes(new Uint8Array(readFileSync(new URL('./generated/montserrat.ttf',import.meta.url)))))
 const faces=new Map([['Montserrat',face]])
 const surface=(w,h)=>K.Surface.Make(Math.max(1,Math.round(w)),Math.max(1,Math.round(h)))
+const look=makeLook(K,surface)
 setPlatform({
   makeCanvas(w,h){const s=surface(w,h);let g,snap;return {width:Math.round(w),height:Math.round(h),getContext:()=>(g??=painter(K,s.getCanvas(),faces)),get img(){if(!snap){s.flush();snap=s.makeImageSnapshot()}return snap}}},
   measure:(()=>{let g;return ()=>(g??=painter(K,surface(4,4).getCanvas(),faces))})(),
-  filterImage(src,l){
-    const c={filter:l.filter,color:l.adjust,lut:l.lut},L=lookOf(c)
-    const s=surface(src.width,src.height);s.getCanvas().drawImage(src.img,0,0);s.flush()
-    const px=s.makeImageSnapshot().readPixels(0,0,{width:src.width,height:src.height,colorType:4,alphaType:3})
-    const data=new Uint8ClampedArray(px);cssLike(data,L);processPixels({data,width:src.width,height:src.height},c,L)
-    return {img:K.Image.MakeImage({width:src.width,height:src.height,colorType:4,alphaType:3},K.Data.fromBytes(new Uint8Array(data.buffer)),src.width*4),width:src.width,height:src.height}
-  },
+  // le vrai traitement des photos de l'app (photoLook.js), en qualité export
+  filterImage:(src,l,quality,need)=>look(src,l,{quality,need}),
 })
 function draw(d,page,images=new Map(),scale=0.25){
   const s=surface(d.w*scale,d.h*scale),g=painter(K,s.getCanvas(),faces)
@@ -231,7 +230,7 @@ test('Réglages photo en matrice native : mêmes couleurs que le calcul au pixel
     const cpu={data:new Uint8ClampedArray(read(img)),width:W,height:H}
     cssLike(cpu.data,L);processPixels(cpu,cfg,L)
     const M=lookMatrices(L),s=surface(W,H),p=K.Paint()
-    p.setColorFilter(K.ColorFilter.MakeCompose(K.ColorFilter.MakeMatrix(skiaMatrix(M[1])),K.ColorFilter.MakeMatrix(skiaMatrix(M[0]))))
+    p.setColorFilter(M.map(m=>K.ColorFilter.MakeMatrix(skiaMatrix(m))).reduce((inner,outer)=>K.ColorFilter.MakeCompose(outer,inner)))
     s.getCanvas().drawImage(img,0,0,p);s.flush()
     const gpu=read(s.makeImageSnapshot())
     let worst=0;for(let i=0;i<gpu.length;i+=4)for(let k=0;k<3;k++)worst=Math.max(worst,Math.abs(gpu[i+k]-cpu.data[i+k]))
@@ -274,4 +273,80 @@ test('Éditeur iPhone : un calque en erreur est sauté et signalé, la page rest
   assert.deepEqual(errors,['casse'])
   assert.ok(px.some((v,i)=>i%4===0&&v>200&&px[i+1]<60),'le carré rouge est dessiné malgré le calque en erreur')
   assert.throws(()=>makePageCache(K,faces).picture(d,page,new Map(),k)) // sans gestionnaire, l'erreur remonte
+})
+
+// photo de test des comparaisons avec le navigateur : dégradé de teintes et de lumière, bruit, peau, damier
+function lookImage(){
+  const W=160,H=120,d=new Uint8ClampedArray(W*H*4);let s=12345
+  const rnd=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*4,h=x/W*6,l=0.15+0.75*y/H,c=(1-Math.abs(2*l-1))*0.8,X=c*(1-Math.abs(h%2-1)),m=l-c/2
+    const [r,g,b]=h<1?[c,X,0]:h<2?[X,c,0]:h<3?[0,c,X]:h<4?[0,X,c]:h<5?[X,0,c]:[c,0,X]
+    const n=(rnd()-0.5)*24
+    d[i]=(r+m)*255+n;d[i+1]=(g+m)*255+n;d[i+2]=(b+m)*255+n;d[i+3]=255
+    if(x>20&&x<44&&y>14&&y<38){d[i]=230;d[i+1]=190;d[i+2]=160}
+    if(x>116&&x<140&&y>80&&y<104){d[i]=d[i+1]=d[i+2]=40+((x+y)%2)*30}
+  }
+  return {img:K.Image.MakeImage({width:W,height:H,colorType:4,alphaType:3},K.Data.fromBytes(new Uint8Array(d.buffer)),W*4),width:W,height:H}
+}
+function shown(r,W,H){ // photo telle qu'affichée (matrice de couleur comprise), en couleurs prémultipliées
+  const s=surface(W,H),g=painter(K,s.getCanvas(),faces)
+  g.drawImage(r,0,0,r.width,r.height,0,0,W,H);g.dispose();s.flush()
+  return s.makeImageSnapshot().readPixels(0,0,{width:W,height:H,colorType:4,alphaType:3})
+}
+
+test('Filtres photo iPhone : mêmes couleurs que le rendu du navigateur (web, Windows)', ()=>{
+  const ref=JSON.parse(readFileSync(new URL('./webLooks.fixture.json',import.meta.url),'utf8'))
+  const src=lookImage(),G=8,W=160,H=120
+  const lFor=(name)=>{
+    if(name.startsWith('filtre '))return {filter:{id:name.slice(7),amount:100}}
+    if(name==='réglage bloom 60')return {adjust:{bloom:60}}
+    if(name==='réglage fade 50')return {adjust:{fade:50}}
+    return {adjust:{brightness:20,contrast:30,saturation:-30}}
+  }
+  for(const [name,b64] of Object.entries(ref)){
+    const px=shown(look(src,lFor(name),{quality:'preview',need:W}),W,H),want=Buffer.from(b64,'base64')
+    let sum=0,k=0
+    for(let by=0;by<H/G;by++)for(let bx=0;bx<W/G;bx++){
+      const acc=[0,0,0]
+      for(let y=by*G;y<by*G+G;y++)for(let x=bx*G;x<bx*G+G;x++){const i=(y*W+x)*4;for(let j=0;j<3;j++)acc[j]+=px[i+j]*px[i+3]/255}
+      for(let j=0;j<3;j++)sum+=Math.abs(acc[j]/G/G-want[k++])
+    }
+    assert.ok(sum/k<2.5,`${name} : écart moyen ${(sum/k).toFixed(2)} avec le navigateur`)
+  }
+})
+
+test('Filtres photo iPhone : réglages de couleur sans calcul, effets au pixel à la définition affichée', ()=>{
+  const big=(()=>{const s=surface(2400,1600),c=s.getCanvas(),p=K.Paint();p.setColor(K.Color('#3a7bd5'));c.drawRect(K.XYWHRect(0,0,2400,1600),p);s.flush();return {img:s.makeImageSnapshot(),width:2400,height:1600}})()
+  // luminosité, contraste… : même photo (pleine définition), une matrice appliquée à l'affichage
+  const col=look(big,{adjust:{brightness:30,contrast:20,temperature:40}},{need:900})
+  assert.equal(col.img,big.img)
+  assert.ok(col.colorFilter)
+  // effet au pixel : traité à la taille où on le voit, et à mi-définition pendant le geste
+  const fx=look(big,{filter:{id:'lueur',amount:100}},{need:900})
+  assert.equal(Math.max(fx.width,fx.height),900)
+  const moving=look(big,{filter:{id:'lueur',amount:100}},{need:900,live:true})
+  assert.equal(Math.max(moving.width,moving.height),450)
+  assert.equal(Math.max(look(big,{filter:{id:'lueur',amount:100}},{need:2000,live:true}).width,0),480)
+  // aucun réglage : la photo d'origine telle quelle
+  assert.equal(look(big,{},{need:900}),big)
+  for(const f of FILTERS){const r=look(big,{filter:{id:f.id,amount:100}},{need:300});assert.ok(r.img&&r.width<=2400,f.id)}
+})
+
+test('Éditeur iPhone : après un réglage au curseur, la photo revient en pleine définition', ()=>{
+  const d=M.createDesign(M.formatOf('ig-post')),page=d.pages[0]
+  const images=new Map([['p',{...photo()}]])
+  const l=M.imageLayer(d,{id:'p',w:200,h:100},{x:0,y:0,w:1080,h:540,filter:{id:'lueur',amount:100}})
+  assert.equal(l.media,'p')
+  M.addLayer(page,l)
+  const cache=makePageCache(K,faces)
+  const before=cache.stats.recorded
+  cache.picture(d,page,images,0.36,{dpr:3,detail:'live'})
+  const liveCount=cache.stats.recorded
+  cache.picture(d,page,images,0.36,{dpr:3,detail:'live'})
+  assert.equal(cache.stats.recorded,liveCount,'pendant le geste, rien ne change : pas de nouveau dessin')
+  cache.picture(d,page,images,0.36,{dpr:3,detail:''})
+  assert.ok(cache.stats.recorded>liveCount,'doigt relevé : le calque photo est redessiné en pleine qualité')
+  assert.ok(liveCount>before)
+  void l
 })

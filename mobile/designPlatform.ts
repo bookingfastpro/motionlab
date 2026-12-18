@@ -7,8 +7,7 @@ import {painter} from './paint.js'
 import {faces,font} from './graphics'
 import {root} from './projects'
 import {setPlatform,renderPage,drawLayer,drawBackground,buildPDFBytes,pdfPageSize} from '../src/design/render.js'
-import {lookOf,processPixels,needsPixels} from '../src/effects.js'
-import {cssLike,matrixOnly,lookMatrices,skiaMatrix} from '../src/design/pixels.js'
+import {makeLook,drawSmooth} from './photoLook.js'
 import {newId} from '../src/state.js'
 import {recordError} from './safety'
 
@@ -36,7 +35,7 @@ const measure=()=>(measureCtx??=painter(K,surface(4,4).getCanvas(),faces))
 export function readRGBA(img:any,k=1){
   const W=Math.max(1,Math.round(img.width()*k)),H=Math.max(1,Math.round(img.height()*k))
   const s=surface(W,H)
-  s.getCanvas().drawImageRect(img,K.XYWHRect(0,0,img.width(),img.height()),K.XYWHRect(0,0,W,H),K.Paint())
+  drawSmooth(K,s.getCanvas(),img,K.XYWHRect(0,0,img.width(),img.height()),K.XYWHRect(0,0,W,H),K.Paint())
   s.flush()
   const snap=s.makeImageSnapshot()
   const px=snap.readPixels(0,0,{width:W,height:H,colorType:ColorType.RGBA_8888,alphaType:AlphaType.Unpremul})
@@ -50,57 +49,33 @@ export function imageFromRGBA(data:Uint8ClampedArray,W:number,H:number):Picture{
   if(!img)throw Error('Image impossible à créer')
   return {img,width:W,height:H}
 }
-const filtered=new WeakMap<any,{key:string,out:Picture}>()
-// pendant un réglage au curseur, les effets calculés au pixel (LUT, vignette, grain…) se font en petit
+// par photo, les dernières versions traitées (page affichée, vignettes, export) : pas de recalcul en alternance
+const filtered=new WeakMap<any,Map<string,any>>()
+// pendant un réglage au curseur, les effets calculés au pixel (LUT, vignette, grain…) se font à mi-définition
 let live=false
 export function setLiveEditing(on:boolean){live=on}
-/** Filtres et réglages d'une photo : mêmes calculs que le web. Les réglages de couleur passent par une
- *  matrice appliquée par Skia en natif (rapide, peu de mémoire) ; le reste est calculé au pixel. */
-function filterImage(src:Picture,l:any,quality:string):Picture{
+export const isLiveEditing=()=>live
+const look=makeLook(K,surface)
+/** Filtres et réglages d'une photo : même chaîne que le web (look.js). `need` : définition affichée (px). */
+function filterImage(src:Picture,l:any,quality:string,need=0):Picture{
   // mémoire insuffisante ou image illisible : la photo s'affiche sans son réglage plutôt que de planter
-  try{return applyLook(src,l,quality)}catch(e){recordError(e,'réglage photo');return src}
-}
-function applyLook(src:Picture,l:any,quality:string):Picture{
-  const c={filter:l.filter,color:l.adjust,lut:l.lut}
-  const L:any=lookOf(c)
-  const plain=!L.brightness&&!L.contrast&&!L.saturation&&!L.sepia&&!L.hue&&!L.blur
-  if(plain&&!needsPixels(c))return src
-  const gpu=matrixOnly(L,c)
-  const max=quality==='export'?3000:gpu?1600:live?480:1200
-  const k=Math.min(1,max/Math.max(src.width,src.height))
-  const key=JSON.stringify([l.filter,l.adjust,l.lut,k])
-  const hit=filtered.get(src)
-  if(hit?.key===key)return hit.out
-  let out:Picture
-  const W=Math.max(1,Math.round(src.width*k)),H=Math.max(1,Math.round(src.height*k))
-  const blurOf=(w:number,h:number)=>{const r=L.blur*2*Math.min(w,h)/1000/2;return K.ImageFilter.MakeBlur(r,r,0,null)}
-  if(gpu){
-    const s=surface(W,H),p=K.Paint(),M=lookMatrices(L)
-    if(M)p.setColorFilter(K.ColorFilter.MakeCompose(K.ColorFilter.MakeMatrix(skiaMatrix(M[1])),K.ColorFilter.MakeMatrix(skiaMatrix(M[0]))))
-    if(L.blur>0)p.setImageFilter(blurOf(W,H))
-    s.getCanvas().drawImageRect(src.img,K.XYWHRect(0,0,src.width,src.height),K.XYWHRect(0,0,W,H),p)
-    s.flush()
-    out={img:s.makeImageSnapshot(),width:W,height:H}
-    s.dispose?.()
-  }else{
-    const px=readRGBA(src.img,k)
-    cssLike(px.data,L)
-    processPixels(px,c,L)
-    out=imageFromRGBA(px.data,px.width,px.height)
-    if(L.blur>0){
-      const s=surface(out.width,out.height),p=K.Paint()
-      p.setImageFilter(blurOf(out.width,out.height))
-      s.getCanvas().drawImage(out.img,0,0,p)
-      s.flush()
-      out.img.dispose?.()
-      out={img:s.makeImageSnapshot(),width:out.width,height:out.height}
-      s.dispose?.()
+  try{
+    const bucket=quality==='export'?0:Math.ceil((need||0)/256)
+    const key=JSON.stringify([l.filter,l.adjust,l.lut,quality==='export',bucket,live])
+    let versions=filtered.get(src)
+    if(!versions)filtered.set(src,versions=new Map())
+    const hit=versions.get(key)
+    if(hit){versions.delete(key);versions.set(key,hit);return hit}
+    const out=look(src,l,{quality,need:bucket*256,live})
+    versions.set(key,out)
+    // les versions anciennes ne servent plus : les libérer évite d'accumuler des centaines de Mo pendant un réglage
+    while(versions.size>3){
+      const [k0,old]=versions.entries().next().value as [string,any]
+      versions.delete(k0)
+      if(old.owned)old.img.dispose?.()
     }
-  }
-  // l'ancienne version n'est plus utile : la libérer évite d'accumuler des centaines de Mo pendant un réglage
-  if(hit&&hit.out!==src)hit.out.img.dispose?.()
-  filtered.set(src,{key,out})
-  return out
+    return out
+  }catch(e){recordError(e,'réglage photo');return src}
 }
 
 let ready=false
@@ -136,7 +111,7 @@ export async function loadPicture(file:string):Promise<Picture|null>{
     const max=2600,w=img.width(),h=img.height()
     if(Math.max(w,h)<=max)return {img,width:w,height:h}
     const k=max/Math.max(w,h),s=surface(w*k,h*k)
-    s.getCanvas().drawImageRect(img,K.XYWHRect(0,0,w,h),K.XYWHRect(0,0,Math.round(w*k),Math.round(h*k)),K.Paint())
+    drawSmooth(K,s.getCanvas(),img,K.XYWHRect(0,0,w,h),K.XYWHRect(0,0,Math.round(w*k),Math.round(h*k)),K.Paint())
     s.flush()
     return {img:s.makeImageSnapshot(),width:Math.round(w*k),height:Math.round(h*k)}
   }catch{return null}

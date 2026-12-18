@@ -99,55 +99,61 @@ export function warpCorners({ h = 0, v = 0, skew = 0 }) {
 }
 
 /**
- * Équivalent au pixel des filtres CSS utilisés par le rendu web (luminosité, contraste, saturation, sépia, teinte),
- * pour les plateformes sans `ctx.filter` (iPhone). `L` vient de lookOf(). Modifie `d` (RGBA) sur place.
+ * Les filtres CSS (luminosité, contraste, saturation, sépia, teinte), une matrice 3×4 (valeurs 0–255) par
+ * fonction, dans l'ordre de cssFilter. Mêmes coefficients que le navigateur, qui ramène les couleurs dans
+ * 0–255 après chaque fonction : enchaîner ces étapes en limitant à chaque fois donne le même résultat.
  */
-export function cssLike(d, L) {
+export function cssSteps(L) {
   const b = Math.max(0, 1 + (L.brightness || 0) / 100), c = Math.max(0, 1 + (L.contrast || 0) / 100);
   const s = Math.max(0, 1 + (L.saturation || 0) / 100), sep = Math.min(1, Math.max(0, (L.sepia || 0) / 100));
   const hue = (L.hue || 0) * 1.8 * Math.PI / 180;
-  if (b === 1 && c === 1 && s === 1 && !sep && !hue) return d;
-  // matrice de teinte (même formule que hue-rotate en CSS)
-  const cos = Math.cos(hue), sin = Math.sin(hue);
-  const H = [
-    0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928,
-    0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283,
-    0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072,
-  ];
+  const steps = [];
+  if (L.brightness && b !== 1) steps.push([b, 0, 0, 0, 0, b, 0, 0, 0, 0, b, 0]);
+  if (L.contrast && c !== 1) { const o = 127.5 * (1 - c); steps.push([c, 0, 0, o, 0, c, 0, o, 0, 0, c, o]); }
+  if (L.saturation && s !== 1) {
+    steps.push([
+      0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0,
+      0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0,
+      0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0,
+    ]);
+  }
+  if (sep) {
+    const k = 1 - sep;
+    steps.push([
+      0.393 + 0.607 * k, 0.769 - 0.769 * k, 0.189 - 0.189 * k, 0,
+      0.349 - 0.349 * k, 0.686 + 0.314 * k, 0.168 - 0.168 * k, 0,
+      0.272 - 0.272 * k, 0.534 - 0.534 * k, 0.131 + 0.869 * k, 0,
+    ]);
+  }
+  if (hue) {
+    const cos = Math.cos(hue), sin = Math.sin(hue);
+    steps.push([
+      0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928, 0,
+      0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283, 0,
+      0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072, 0,
+    ]);
+  }
+  return steps;
+}
+/** Équivalent au pixel des filtres CSS du rendu web, pour les plateformes sans `ctx.filter`. Modifie `d` (RGBA). */
+export function cssLike(d, L) {
+  const steps = cssSteps(L);
+  if (!steps.length) return d;
+  const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
   for (let i = 0; i < d.length; i += 4) {
-    let r = d[i] * b, g = d[i + 1] * b, bl = d[i + 2] * b;
-    r = (r - 128) * c + 128; g = (g - 128) * c + 128; bl = (bl - 128) * c + 128;
-    const y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-    r = y + (r - y) * s; g = y + (g - y) * s; bl = y + (bl - y) * s;
-    if (sep) {
-      const sr = 0.393 * r + 0.769 * g + 0.189 * bl, sg = 0.349 * r + 0.686 * g + 0.168 * bl, sb = 0.272 * r + 0.534 * g + 0.131 * bl;
-      r += (sr - r) * sep; g += (sg - g) * sep; bl += (sb - bl) * sep;
+    let r = d[i], g = d[i + 1], b = d[i + 2];
+    for (const M of steps) {
+      const nr = cl(M[0] * r + M[1] * g + M[2] * b + M[3]), ng = cl(M[4] * r + M[5] * g + M[6] * b + M[7]);
+      b = cl(M[8] * r + M[9] * g + M[10] * b + M[11]); r = nr; g = ng;
     }
-    if (hue) {
-      const nr = H[0] * r + H[1] * g + H[2] * bl, ng = H[3] * r + H[4] * g + H[5] * bl, nb = H[6] * r + H[7] * g + H[8] * bl;
-      r = nr; g = ng; bl = nb;
-    }
-    d[i] = r < 0 ? 0 : r > 255 ? 255 : r;
-    d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
-    d[i + 2] = bl < 0 ? 0 : bl > 255 ? 255 : bl;
+    d[i] = r; d[i + 1] = g; d[i + 2] = b;
   }
   return d;
 }
 
 // ---------- réglages photo en une matrice de couleur (rendu natif, sans boucle JavaScript) ----------
-// cssLike (luminosité, contraste, saturation, sépia, teinte) puis balance (balance auto, température,
-// teinte vert-magenta) et délavé : deux transformations affines, appliquées par Skia en C++.
-const mul = (A, B) => { // matrices 3×4 (affines) : A·B
-  const R = [];
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 4; j++) {
-      let v = j === 3 ? A[i * 4 + 3] : 0;
-      for (let k = 0; k < 3; k++) v += A[i * 4 + k] * B[k * 4 + j];
-      R.push(v);
-    }
-  }
-  return R;
-};
+// filtres CSS (une étape par fonction) puis balance (balance auto, température, teinte vert-magenta) et délavé :
+// transformations affines enchaînées, appliquées par Skia en C++.
 const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 const isId = (M) => M.every((v, i) => Math.abs(v - ID[i]) < 1e-9);
 /** Réglages que les matrices reproduisent ; les autres (LUT, netteté, vignette, grain…) restent au pixel. */
@@ -155,33 +161,14 @@ export function matrixOnly(L, c = {}) {
   return !(L.lut || L.denoise || L.vignette || L.sharpen || L.clarity || L.grain || L.bloom || L.scanlines || L.rgbShift
     || L.shadowAmt || L.highlightAmt || L.duoAmt || L.leak || L.posterize || c.chroma?.on);
 }
-/** [cssLike, balance+délavé] en matrices 3×4 (valeurs 0–255), ou null si neutre. */
+/** Étapes des filtres CSS puis balance+délavé, en matrices 3×4 (valeurs 0–255) à enchaîner, ou null si neutre. */
 export function lookMatrices(L) {
-  const b = Math.max(0, 1 + (L.brightness || 0) / 100), c = Math.max(0, 1 + (L.contrast || 0) / 100);
-  const s = Math.max(0, 1 + (L.saturation || 0) / 100), sep = Math.min(1, Math.max(0, (L.sepia || 0) / 100));
-  const hue = (L.hue || 0) * 1.8 * Math.PI / 180;
-  let A = [b, 0, 0, 0, 0, b, 0, 0, 0, 0, b, 0];
-  A = mul([c, 0, 0, 128 * (1 - c), 0, c, 0, 128 * (1 - c), 0, 0, c, 128 * (1 - c)], A);
-  const y = [0.2126, 0.7152, 0.0722];
-  A = mul([0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => y[j] * (1 - s) + (i === j ? s : 0)).concat(0)), A);
-  if (sep) {
-    const S = [[0.393, 0.769, 0.189], [0.349, 0.686, 0.168], [0.272, 0.534, 0.131]];
-    A = mul([0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => S[i][j] * sep + (i === j ? 1 - sep : 0)).concat(0)), A);
-  }
-  if (hue) {
-    const cos = Math.cos(hue), sin = Math.sin(hue);
-    A = mul([
-      0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928, 0,
-      0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283, 0,
-      0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072, 0,
-    ], A);
-  }
   const temp = (L.temperature || 0) / 100, tint = (L.tint || 0) / 100, wb = L.wb || [1, 1, 1];
   const gain = [wb[0] * (1 + 0.18 * temp), wb[1] * (1 + 0.03 * temp) * (1 - tint * 0.14), wb[2] * (1 - 0.18 * temp)];
   const fade = (L.fade || 0) / 100, lift = 255 * fade * 0.16, k = 1 - fade * 0.22;
   const B = [gain[0] * k, 0, 0, lift, 0, gain[1] * k, 0, lift, 0, 0, gain[2] * k, lift];
-  const out = [A, B].filter((M) => !isId(M));
-  return out.length ? [A, B] : null;
+  const out = [...cssSteps(L), B].filter((M) => !isId(M));
+  return out.length ? out : null;
 }
 /** Matrice 3×4 (0–255) → 20 valeurs d'une matrice de couleur Skia (translation en 0–1). */
 export const skiaMatrix = (M) => [

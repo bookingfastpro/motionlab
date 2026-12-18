@@ -127,7 +127,7 @@ export function painter(K,canvas,faces) {
     clearRect:()=>canvas.clear(K.Color('transparent')),
     // drawImage(source, x, y), (source, x, y, w, h) ou (source, sx, sy, sw, sh, x, y, w, h), comme Canvas 2D.
     drawImage:(source,...a)=>{
-      const {img,width,height}=source
+      const {img,width,height,colorFilter}=source
       if(!img)return
       const [sx,sy,sw,sh,x,y,w,h]=a.length>=8?a:[0,0,width,height,a[0],a[1],a[2]??width,a[3]??height]
       const p=K.Paint()
@@ -137,7 +137,11 @@ export function painter(K,canvas,faces) {
         if(blend)p.setBlendMode(blend)
         const blur=parseFloat(g.filter?.match(/blur\(([\d.]+)/)?.[1])
         if(blur>0&&K.ImageFilter?.MakeBlur)p.setImageFilter(K.ImageFilter.MakeBlur(blur,blur,0,null))
-        canvas.drawImageRect(img,rect(sx,sy,sw,sh),rect(x,y,w,h),p)
+        // réglages de couleur d'une photo (look.js) : appliqués par Skia à l'affichage
+        if(colorFilter)p.setColorFilter(colorFilter)
+        // lissé (bilinéaire + mipmaps) : une photo réduite à l'écran reste nette, sans crénelage
+        if(canvas.drawImageRectOptions)canvas.drawImageRectOptions(img,rect(sx,sy,sw,sh),rect(x,y,w,h),1,2,p)
+        else canvas.drawImageRect(img,rect(sx,sy,sw,sh),rect(x,y,w,h),p)
       }finally{p.dispose()}
     },
     save(){canvas.save();stack.push(Object.fromEntries(Object.keys(defaults).map(k=>[k,g[k]])))},
