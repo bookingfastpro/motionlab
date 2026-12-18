@@ -30,7 +30,7 @@ export function buildToolbar(box, E) {
   } else if (!sel.length) {
     const bg = E.page.bg || {};
     html = `${swatch('bg', bg.type === 'gradient' ? bg : bg.color || '#ffffff', 'Couleur d’arrière-plan')}
-      <span class="st-hint">Clique sur un élément pour le modifier, ou ajoute du contenu avec les outils à gauche.</span>`;
+      <span class="st-hint">Touche un élément pour le modifier, ou ajoute du contenu avec les outils.</span>`;
   } else if (sel.length > 1) {
     html = `<span class="st-hint">${sel.length} éléments</span>${btn('group', ICONS.group, 'Grouper', { text: true })}`;
   } else if (l.type === 'text') {

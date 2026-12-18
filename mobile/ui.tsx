@@ -35,7 +35,7 @@ export function Icon({id,size=23,color='#dddde8'}:any){
   return <SvgXml xml={(icons as any)[id]} color={color} width={size} height={size}/>
 }
 export function Tap({id,run,label,primary=false,disabled=false,access}:any){
-  return <Pressable disabled={disabled} accessibilityLabel={access||label||id} accessibilityRole="button" onPress={run}
+  return <Pressable disabled={disabled} hitSlop={4} accessibilityLabel={access||label||id} accessibilityRole="button" accessibilityState={{disabled}} onPress={run}
     style={({pressed})=>[u.tap,primary&&{backgroundColor:gold},label&&{minWidth:61,gap:5}, {opacity:disabled?.28:pressed?.52:1}]}>
     <Icon id={id} size={label?24:21} color={primary?'#17161d':id==='trash'?'#ff8490':'#dedeea'}/>
     {label&&<Text numberOfLines={1} style={{fontSize:11,color:id==='trash'?'#ff8490':'#d2d2df'}}>{label}</Text>}
@@ -47,53 +47,53 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat,desig
   const {width}=useWindowDimensions()
   const wide=width>=760
   const actions=[['tpl','Modèles animés','60 mises en page','Modèles'],['captions','Sous-titres','Importer un fichier SRT','Sous-titres'],['media','Diaporama photo','Photos et musique','Médias'],['audio','Audio','Musique et bruitages','Son'],['text','Titre animé','Choisir une animation','Texte'],['folder','Ouvrir un fichier','Projet .motionlab','']]
-  return <ScrollView contentContainerStyle={{paddingHorizontal:10,paddingTop:12,paddingBottom:54,gap:22}}>
+  return <ScrollView contentContainerStyle={{paddingHorizontal:wide?32:18,paddingTop:12,paddingBottom:64,gap:26,width:'100%',maxWidth:1180,alignSelf:'center'}}>
     <View style={u.row}><Icon id="logo" size={34}/><Text style={[u.h,{flex:1}]}>Motion<Text style={{color:gold}}>Lab</Text></Text>
-      {!!resume&&<Pressable onPress={resume}><Text style={u.sub}>Reprendre le montage</Text></Pressable>}
+      {!!resume&&<Pressable onPress={resume} hitSlop={6} accessibilityRole="button" style={({pressed})=>[u.chip,{minHeight:40,justifyContent:'center',opacity:pressed?.6:1}]}><Text style={{color:'#ecebf2',fontWeight:'600',fontSize:13}}>Reprendre le montage</Text></Pressable>}
     </View>
     <View style={wide?u.row:{gap:18}}>
       <Text style={{color:'white',fontSize:wide?44:32,fontWeight:'800',letterSpacing:-1.3,flexShrink:1}}>Qu’est-ce qu’on monte aujourd’hui ?</Text>
       <View style={{gap:12,maxWidth:'100%',width:wide?385:'100%'}}>
-        <Pressable onPress={()=>start('pick')}><LinearGradient colors={['#ffeaa0','#ffda52','#f4be32']} start={{x:0,y:0}} end={{x:1,y:.9}} style={[u.row,{padding:20,borderRadius:24,minHeight:108}]}>
+        <Pressable onPress={()=>start('pick')} accessibilityRole="button" accessibilityLabel="Nouvelle vidéo" accessibilityHint="Choisis tes vidéos et photos"><LinearGradient colors={['#ffeaa0','#ffda52','#f4be32']} start={{x:0,y:0}} end={{x:1,y:.9}} style={[u.row,{padding:20,borderRadius:24,minHeight:108}]}>
           <View style={[u.tap,{borderRadius:18,backgroundColor:'#201c14',width:48,height:48}]}><Icon id="plus" color={gold} size={26}/></View>
           <View style={{flex:1,gap:4}}><Text style={[u.h,{color:'#17161b'}]}>Nouvelle vidéo</Text><Text style={{fontSize:13,color:'#564315'}}>Choisis tes vidéos et photos, elles se placent à la suite</Text></View>
         </LinearGradient></Pressable>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{formats.map(f=><Pressable key={f} onPress={()=>setFormat(f)} style={[u.chip,format===f&&u.selected]}><Text style={{color:f===format?gold:'#bab9c7'}}>{f}</Text></Pressable>)}</ScrollView>
-        {newImage&&<Pressable onPress={()=>showFormats(!formatsOpen)}><LinearGradient colors={['#7a5cff','#c792ff']} start={{x:0,y:0}} end={{x:1,y:.9}} style={[u.row,{padding:20,borderRadius:24,minHeight:96}]}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{formats.map(f=><Pressable key={f} onPress={()=>setFormat(f)} accessibilityRole="button" accessibilityLabel={'Format '+f} accessibilityState={{selected:format===f}} style={[u.chip,{minHeight:40,justifyContent:'center'},format===f&&u.selected]}><Text style={{color:f===format?gold:'#bab9c7'}}>{f}</Text></Pressable>)}</ScrollView>
+        {newImage&&<Pressable onPress={()=>showFormats(!formatsOpen)} accessibilityRole="button" accessibilityLabel="Nouvelle image" accessibilityState={{expanded:formatsOpen}}><LinearGradient colors={['#7a5cff','#c792ff']} start={{x:0,y:0}} end={{x:1,y:.9}} style={[u.row,{padding:20,borderRadius:24,minHeight:96}]}>
           <View style={[u.tap,{borderRadius:18,backgroundColor:'#ffffff33',width:48,height:48}]}><Icon id="plus" color="#fff" size={26}/></View>
           <View style={{flex:1,gap:4}}><Text style={[u.h,{color:'#fff'}]}>Nouvelle image</Text><Text style={{fontSize:13,color:'#f1ecff'}}>Publication, story, affiche, flyer, miniature… avec des modèles</Text></View>
         </LinearGradient></Pressable>}
-        {formatsOpen&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{DESIGN_FORMATS.map((f:any)=><Pressable key={f.id} onPress={()=>{showFormats(false);newImage(f)}} style={u.chip}><Text style={{color:'#e3e2ee'}}>{f.name}</Text></Pressable>)}</View>}
+        {formatsOpen&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{DESIGN_FORMATS.map((f:any)=><Pressable key={f.id} onPress={()=>{showFormats(false);newImage(f)}} accessibilityRole="button" style={[u.chip,{minHeight:40,justifyContent:'center'}]}><Text style={{color:'#e3e2ee'}}>{f.name}</Text></Pressable>)}</View>}
       </View>
     </View>
     <View style={u.row}><Text style={u.h}>Mes projets</Text><Text style={[u.sub,{flex:1}]}>{list.length}</Text>
-      {list.length>2&&<Text style={{color:gold}} onPress={()=>expand(!all)}>{all?'Réduire':'Tout voir'}</Text>}
+      {list.length>2&&<Pressable hitSlop={10} accessibilityRole="button" onPress={()=>expand(!all)}><Text style={{color:gold,fontWeight:'600'}}>{all?'Réduire':'Tout voir'}</Text></Pressable>}
     </View>
-    {!list.length?<Text style={u.sub}>Tes montages enregistrés apparaîtront ici.</Text>:
+    {!list.length?<View style={[u.card,u.row,{borderWidth:1,borderStyle:'dashed',borderColor:'#4a4955',backgroundColor:'#1c1b23',paddingVertical:18}]}><Icon id="media" color="#8d8a9c"/><Text style={[u.sub,{flex:1,fontSize:14,lineHeight:20}]}>Tes montages enregistrés apparaîtront ici. Commence par une nouvelle vidéo.</Text></View>:
       <ScrollView horizontal={!all} showsHorizontalScrollIndicator={false} contentContainerStyle={{flexDirection:'row',flexWrap:all?'wrap':'nowrap',gap:13}}>
-        {list.map((p:any)=><Pressable key={p.id} onPress={()=>load(p)} style={{width:wide?162:118,gap:5}}>
+        {list.map((p:any)=><Pressable key={p.id} onPress={()=>load(p)} accessibilityRole="button" accessibilityLabel={'Ouvrir '+p.name+', '+p.duration} style={{width:wide?162:118,gap:5}}>
           <View style={{height:wide?180:146,justifyContent:'center',alignItems:'center'}}>
             <View style={{aspectRatio:aspect(p.aspect),width:Math.min(wide?162:118,(wide?180:146)*aspect(p.aspect)),overflow:'hidden',borderRadius:14,backgroundColor:'#282832',alignItems:'center',justifyContent:'center'}}>
               {p.cover?<Image source={{uri:p.cover}} resizeMode="contain" style={u.full}/>:<Icon id="media"/>}
-              <Text style={{position:'absolute',bottom:5,right:5,fontSize:10,backgroundColor:'#000a',padding:3,color:'white'}}>{p.duration}</Text>
+              <Text style={{position:'absolute',bottom:6,right:6,fontSize:11,fontWeight:'600',backgroundColor:'#0a0a0eb8',paddingHorizontal:6,paddingVertical:3,borderRadius:8,overflow:'hidden',color:'white',fontVariant:['tabular-nums']}}>{p.duration}</Text>
             </View>
           </View>
-          <View style={u.row}><Text numberOfLines={1} style={{color:'white',flex:1,fontWeight:'600'}}>{p.name}</Text><Pressable hitSlop={9} onPress={e=>{e.stopPropagation();menu(p)}}><Icon id="dots" size={17}/></Pressable></View>
+          <View style={u.row}><Text numberOfLines={1} style={{color:'white',flex:1,fontWeight:'600'}}>{p.name}</Text><Pressable hitSlop={14} accessibilityRole="button" accessibilityLabel={'Options de '+p.name} onPress={e=>{e.stopPropagation();menu(p)}}><Icon id="dots" size={18}/></Pressable></View>
           <Text style={u.sub}>{p.aspect}  ·  {p.count} blocs</Text>
         </Pressable>)}
       </ScrollView>}
     {designs.length>0&&<><Text style={u.h}>Mes images</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:13}}>{designs.map((p:any)=><Pressable key={p.id} onPress={()=>openDesign(p.id)} onLongPress={()=>designMenu(p)} style={{width:118,gap:5}}>
-        <View style={{height:146,justifyContent:'center',alignItems:'center'}}><View style={{aspectRatio:p.w/p.h,width:Math.min(118,146*p.w/p.h),overflow:'hidden',borderRadius:14,backgroundColor:'#282832'}}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:13}}>{designs.map((p:any)=><Pressable key={p.id} onPress={()=>openDesign(p.id)} onLongPress={()=>designMenu(p)} accessibilityRole="button" accessibilityLabel={'Ouvrir l’image '+p.name} style={{width:wide?162:118,gap:5}}>
+        <View style={{height:wide?180:146,justifyContent:'center',alignItems:'center'}}><View style={{aspectRatio:p.w/p.h,width:Math.min(wide?162:118,(wide?180:146)*p.w/p.h),overflow:'hidden',borderRadius:14,backgroundColor:'#282832'}}>
           {p.cover?<Image source={{uri:p.cover}} style={u.full}/>:null}
-          <Text style={{position:'absolute',top:5,left:5,fontSize:10,backgroundColor:'#8b6cff',color:'white',paddingHorizontal:5,borderRadius:5,overflow:'hidden'}}>Image</Text></View></View>
-        <View style={u.row}><Text numberOfLines={1} style={{color:'white',flex:1,fontWeight:'600'}}>{p.name}</Text><Pressable hitSlop={9} onPress={e=>{e.stopPropagation();designMenu(p)}}><Icon id="dots" size={17}/></Pressable></View>
+          <Text style={{position:'absolute',top:6,left:6,fontSize:11,fontWeight:'700',backgroundColor:'#8b6cff',color:'white',paddingHorizontal:6,paddingVertical:2,borderRadius:6,overflow:'hidden'}}>Image</Text></View></View>
+        <View style={u.row}><Text numberOfLines={1} style={{color:'white',flex:1,fontWeight:'600'}}>{p.name}</Text><Pressable hitSlop={14} accessibilityRole="button" accessibilityLabel={'Options de '+p.name} onPress={e=>{e.stopPropagation();designMenu(p)}}><Icon id="dots" size={18}/></Pressable></View>
         <Text style={u.sub}>{p.pages>1?p.pages+' pages':'Image'}</Text>
       </Pressable>)}</ScrollView></>}
     <Text style={u.h}>Pour bien démarrer</Text>
-    <View style={{flexDirection:'row',gap:10,flexWrap:'wrap'}}>{actions.map(([id,label,hint,tool])=>
-      <Pressable key={label} onPress={()=>tool?start(tool):archive()} style={[u.card,{width:wide?'31%':'48%',minHeight:105}]}>
-        <Icon id={id} color={gold}/><Text style={u.name}>{label}</Text><Text style={u.sub}>{hint}</Text>
+    <View style={{flexDirection:'row',gap:10,flexWrap:'wrap',justifyContent:'space-between'}}>{actions.map(([id,label,hint,tool])=>
+      <Pressable key={label} onPress={()=>tool?start(tool):archive()} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} style={({pressed})=>[u.card,{width:wide?'32%':'48%',minHeight:112,opacity:pressed?.7:1}]}>
+        <View style={{width:38,height:38,borderRadius:12,backgroundColor:'#2b2a35',alignItems:'center',justifyContent:'center'}}><Icon id={id} color={gold} size={21}/></View><Text style={u.name}>{label}</Text><Text style={u.sub}>{hint}</Text>
       </Pressable>)}</View>
   </ScrollView>
 }
@@ -270,7 +270,7 @@ export function Gallery({title,ratio,choose,children,current,audition,filterFram
       style={{color:'white',backgroundColor:'#30303d',paddingHorizontal:14,height:38,borderRadius:12}}
       onChangeText={value=>{search(value);focus(null);list.current?.scrollToOffset({offset:0,animated:false})}}/>}
     <Chips values={groups} selected={category} onPick={(key:string)=>{categoryTo(key);focus(null)}}/>
-    {preview&&!model&&!audition&&<Pressable style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
+    {preview&&!model&&!audition&&<Pressable accessibilityRole="button" style={[u.row,{justifyContent:'center',backgroundColor:gold,borderRadius:13,minHeight:40}]} onPress={()=>choose(preview)}>
       <Icon id="check" color="#15151b" size={18}/><Text style={{fontWeight:'700'}}>Appliquer · {preview.name}</Text>
     </Pressable>}
     <FlatList ref={list} onViewableItemsChanged={motion||filters?track:undefined} extraData={visible} ListHeaderComponent={scrollControls?<View style={{gap:6,paddingBottom:8}}>{children}</View>:undefined}
@@ -302,8 +302,8 @@ const u=StyleSheet.create({
   row:{flexDirection:'row',alignItems:'center',gap:10},
   chip:{backgroundColor:'#262630',borderRadius:14,paddingHorizontal:12,paddingVertical:9,borderColor:'transparent',borderWidth:1},
   selected:{backgroundColor:'#342f22',borderColor:'#887032'},
-  tap:{minHeight:40,minWidth:39,borderRadius:13,justifyContent:'center',alignItems:'center',padding:6},
-  card:{padding:14,backgroundColor:'#24242f',borderRadius:16,gap:7},
-  sub:{fontSize:12,color:'#a2a1b3'},name:{color:'white',fontWeight:'600',fontSize:14},
+  tap:{minHeight:44,minWidth:44,borderRadius:13,justifyContent:'center',alignItems:'center',padding:6},
+  card:{padding:16,backgroundColor:'#22212b',borderRadius:18,gap:8,borderWidth:1,borderColor:'#2f2e38'},
+  sub:{fontSize:12.5,color:'#a9a6b6',lineHeight:17},name:{color:'white',fontWeight:'600',fontSize:14},
   h:{fontSize:21,fontWeight:'800',color:'white',letterSpacing:-.6}
 })

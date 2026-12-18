@@ -230,7 +230,7 @@ export function ExportOptions({start,duration,sourceFps}:any){
     {fps>sourceFps&&<Text style={styles.hint}>Animations et transitions à {fps} i/s. Les rushs filmés à une cadence inférieure conservent leurs images d’origine.</Text>}
     <View>
       <ScrubValue title="Débit vidéo" value={speed} min={1} max={120} unit="Mb/s" onChange={adjust}/>
-      <Pressable hitSlop={8} onPress={()=>adjust(0)}><Text style={{color:mbps?'#c3c3cf':gold,fontSize:13}}>Auto · {opt.recommended} Mb/s{mbps?'   ↺  Rétablir le débit conseillé':''}</Text></Pressable>
+      <Pressable accessibilityRole="button" hitSlop={8} onPress={()=>adjust(0)}><Text style={{color:mbps?'#c3c3cf':gold,fontSize:13}}>Auto · {opt.recommended} Mb/s{mbps?'   ↺  Rétablir le débit conseillé':''}</Text></Pressable>
     </View>
     <Button primary symbol="export" label="Exporter la vidéo" run={()=>start(opt,warm.current)}/>
   </View>
@@ -299,6 +299,6 @@ export function Exporting({cover,done,close,share,cancel,encoding,preparation}:a
       {!done&&!percent?<Preparation status={preparation} encoding={encoding}/>:
         <Text style={{color:gold,fontSize:19,fontWeight:'700',fontVariant:['tabular-nums']}}>{percent} %</Text>}
     </View>
-    {done?<><Button primary symbol="share" label="Enregistrer ou partager" run={share}/><Button symbol="back" label="Retour au montage" run={close}/></>:Platform.OS==='ios'&&<Pressable onPress={cancel}><Text style={{color:'white',padding:12}}>Annuler</Text></Pressable>}
+    {done?<><Button primary symbol="share" label="Enregistrer ou partager" run={share}/><Button symbol="back" label="Retour au montage" run={close}/></>:Platform.OS==='ios'&&<Pressable accessibilityRole="button" onPress={cancel}><Text style={{color:'white',padding:12}}>Annuler</Text></Pressable>}
   </View>
 }

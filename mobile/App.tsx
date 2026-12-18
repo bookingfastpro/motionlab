@@ -766,17 +766,17 @@ function Studio(){
   </View>
 }
 const css=StyleSheet.create({
-  screen:{flex:1,backgroundColor:'#131319',paddingHorizontal:9,gap:9},
+  screen:{flex:1,backgroundColor:'#131319',paddingHorizontal:12,gap:10},
   row:{flexDirection:'row',alignItems:'center',gap:7,paddingVertical:3},
   wrap:{flexDirection:'row',gap:9,flexWrap:'wrap'},
   stage:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#1a1a22',borderRadius:17,overflow:'hidden'},
   time:{fontVariant:['tabular-nums']},
   play:{backgroundColor:gold,height:52,width:52,alignItems:'center',justifyContent:'center',borderRadius:26},
   brand:{color:'white',fontSize:32,fontWeight:'900',letterSpacing:-1.6},
-  h:{color:'white',fontSize:21,fontWeight:'700'},name:{color:'white',fontWeight:'700',fontSize:15},muted:{color:'#aaaabd',fontSize:13},
+  h:{color:'white',fontSize:21,fontWeight:'700'},name:{color:'white',fontWeight:'700',fontSize:15},muted:{color:'#aaaabd',fontSize:13,lineHeight:18},
   card:{padding:14,gap:12,borderRadius:22,backgroundColor:'#1d1d28'},
   input:{backgroundColor:'#111117',borderRadius:14,fontSize:17,color:'white',padding:14},
-  sheet:{position:'absolute',bottom:0,left:-9,right:-9,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
+  sheet:{position:'absolute',bottom:0,left:-12,right:-12,backgroundColor:'#1c1c25',paddingHorizontal:14,paddingTop:8,paddingBottom:8,borderCurve:'continuous',borderTopLeftRadius:26,borderTopRightRadius:26}
 })
 
 function KeyGuide({clip,time,seek,close,toggle,smooth}:any){

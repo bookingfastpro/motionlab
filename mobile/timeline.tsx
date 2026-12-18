@@ -33,11 +33,11 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
   const px=s.pps
   const step=Math.max(1,Math.ceil(66/px),Math.ceil(length/600))
   return <View style={{width:length*px+width,paddingHorizontal:width/2}}>
-    <Pressable style={{height:ruler}} onPress={()=>select(null)}>
+    <Pressable accessible={false} style={{height:ruler}} onPress={()=>select(null)}>
       {Array.from({length:Math.floor(length/step)+1},(_,i)=><Text key={i} style={{position:'absolute',color:'#9695a8',fontSize:11,left:i*step*px,top:4}}>╷ {clock(i*step).slice(0,-3)}</Text>)}
       {(s.markers||[]).map((m:any)=><View key={m.id} pointerEvents="none" accessibilityLabel={'Marqueur à '+clock(m.t)} style={{position:'absolute',left:m.t*px-5,top:2,width:10,height:13,borderBottomLeftRadius:5,borderBottomRightRadius:5,backgroundColor:m.color}}/>)}
     </Pressable>
-    {rows.map(({track,clips,height}:any)=><React.Fragment key={track.id}><Pressable key={track.id} onPress={()=>select(null)}
+    {rows.map(({track,clips,height}:any)=><React.Fragment key={track.id}><Pressable accessible={false} key={track.id} onPress={()=>select(null)}
       style={{marginBottom:gap,height,marginHorizontal:-trimGrip,zIndex:gesture&&clips.some((x:any)=>x.id===gesture.id)?3:0}}>
       <View pointerEvents="none" style={{position:'absolute',left:trimGrip,right:trimGrip,height,backgroundColor:'#22222e',borderRadius:9}}/>
       {clips.map((c:any)=>{
@@ -54,7 +54,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
         return <React.Fragment key={c.id}>
         {trimSide&&<View pointerEvents="none" style={{position:'absolute',left:trimGrip+c.start*px,width:Math.max(3,(clipEnd(c)-c.start)*px),
           top:(height-blockHeight)/2,height:blockHeight,borderRadius:9,borderWidth:2,borderStyle:'dashed',borderColor:gold,backgroundColor:'#ffd54a1a'}}/>}
-        <Pressable hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
+        <Pressable accessibilityRole="button" hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
           height:blockHeight,top:(shift||0)+(height-blockHeight)/2,
           left,width:blockWidth,paddingHorizontal:grip+6,zIndex:selected?2:0,opacity:gesture?.id===c.id&&!trimSide?.78:1,borderColor:trimSide?gold:selected?'white':'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
@@ -78,7 +78,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
       })}
       {gesture?.plan?.snap!=null&&(gesture.plan.lane?gesture.plan.lane.track===track.id:clips.some((x:any)=>x.id===gesture.id))&&
         <View pointerEvents="none" style={{position:'absolute',zIndex:4,top:-2,bottom:-2,left:trimGrip+gesture.plan.snap*px-1.5,width:3,borderRadius:2,backgroundColor:gold}}/>}
-      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:trimGrip+c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
+      {!s.selectedId&&track.kind==='video'&&clips.filter((c:any)=>c.text==null&&adjacentBlock(s,c)).map((c:any)=><Pressable accessibilityRole="button" key={'join'+c.id} onPress={e=>{e.stopPropagation();join(c.id)}} style={{position:'absolute',top:(height-30)/2,left:trimGrip+c.start*px-15,width:30,height:30,borderRadius:8,backgroundColor:'#eeeef6',alignItems:'center',justifyContent:'center'}}><Icon id={c.trans?.type&&c.trans.type!=='none'?'trans':'plus'} size={18} color="#141418"/></Pressable>)}
     </Pressable>
     </React.Fragment>)}
   </View>

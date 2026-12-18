@@ -273,12 +273,12 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   // ---------- rendu ----------
   return <View style={st.fill}>
     <View style={st.top}>
-      <Pressable accessibilityLabel="Retour à l’accueil" onPress={()=>close()} style={st.icon}><Icon id="back"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Retour à l’accueil" onPress={()=>close()} style={st.icon}><Icon id="back"/></Pressable>
       <TextInput value={rec.current.name} onChangeText={t=>{rec.current={...rec.current,name:t};bump(n=>n+1);save()}} style={st.name} placeholder="Nom du design" placeholderTextColor="#8d8c9c"/>
-      <Pressable accessibilityLabel="Annuler" disabled={!hist.current.canUndo} onPress={undo} style={[st.icon,!hist.current.canUndo&&{opacity:.3}]}><Icon id="undo"/></Pressable>
-      <Pressable accessibilityLabel="Rétablir" disabled={!hist.current.canRedo} onPress={redo} style={[st.icon,!hist.current.canRedo&&{opacity:.3}]}><Icon id="redo"/></Pressable>
-      <Pressable accessibilityLabel="Animer en vidéo" onPress={()=>openSheet({name:'video'})} style={st.icon}><Icon id="play" color={gold}/></Pressable>
-      <Pressable accessibilityLabel="Télécharger" onPress={()=>openSheet({name:'export'})} style={st.dl}><Icon id="export" color="#17161d" size={20}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Annuler" disabled={!hist.current.canUndo} onPress={undo} style={[st.icon,!hist.current.canUndo&&{opacity:.3}]}><Icon id="undo"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Rétablir" disabled={!hist.current.canRedo} onPress={redo} style={[st.icon,!hist.current.canRedo&&{opacity:.3}]}><Icon id="redo"/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Animer en vidéo" onPress={()=>openSheet({name:'video'})} style={st.icon}><Icon id="play" color={gold}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Télécharger" onPress={()=>openSheet({name:'export'})} style={st.dl}><Icon id="export" color="#17161d" size={20}/></Pressable>
     </View>
     <View style={[st.fill,st.center,{backgroundColor:'#2b2a33'}]} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setStage({w:width,h:height});setTimeout(measure,50)}}>
       {k>0&&<View ref={pageView} onLayout={()=>setTimeout(measure,30)} style={{width:pageW,height:pageH,backgroundColor:'#fff'}}
@@ -290,11 +290,11 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     </View>
     {ctx.length>0&&<ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.ctxBar} contentContainerStyle={{gap:4,paddingHorizontal:8,alignItems:'center'}}>{ctx}</ScrollView>}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.tabs} contentContainerStyle={{paddingHorizontal:4}}>
-      {tabs.map(([id,label,icon])=><Pressable key={id} onPress={()=>openSheet(sheet?.name===id?null:{name:id})} style={[st.tab,sheet?.name===id&&st.tabOn]}>{svgIcon(icon,22,sheet?.name===id?gold:'#cfcfdc')}<Text style={[st.tabText,sheet?.name===id&&{color:gold}]}>{label}</Text></Pressable>)}
+      {tabs.map(([id,label,icon])=><Pressable accessibilityRole="button" key={id} onPress={()=>openSheet(sheet?.name===id?null:{name:id})} style={[st.tab,sheet?.name===id&&st.tabOn]}>{svgIcon(icon,22,sheet?.name===id?gold:'#cfcfdc')}<Text style={[st.tabText,sheet?.name===id&&{color:gold}]}>{label}</Text></Pressable>)}
     </ScrollView>
     {sheet&&<KeyboardAvoidingView behavior="padding" style={[st.sheet,{height:sheet.name==='edit'?undefined:sheetH}]}>
       <View style={st.sheetHead}><Text style={st.h}>{TITLES[sheet.name]||sheet.opts?.title||''}</Text>
-        <Pressable accessibilityLabel="Fermer" onPress={()=>{Keyboard.dismiss();openSheet(null)}} style={st.icon}><Icon id="close"/></Pressable></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Fermer" onPress={()=>{Keyboard.dismiss();openSheet(null)}} style={st.icon}><Icon id="close"/></Pressable></View>
       <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText,save}}/>
     </KeyboardAvoidingView>}
   </View>
@@ -335,14 +335,14 @@ const TITLES:Record<string,string>={templates:'Modèles',text:'Texte',elements:'
   adjust:'Réglages',mask:'Forme de la photo',opacity:'Transparence',qr:'QR code',export:'Télécharger',video:'Animer en vidéo',eraser:'Gomme magique',warp:'Déformer',mockups:'Maquettes'}
 
 // ---------- feuilles ----------
-function Chip({label,on,run}:any){return <Pressable onPress={run} style={[st.chip,on&&st.chipOn]}><Text style={{color:on?gold:'#d7d6e3',fontWeight:'600',fontSize:13}}>{label}</Text></Pressable>}
+function Chip({label,on,run}:any){return <Pressable accessibilityRole="button" onPress={run} style={[st.chip,on&&st.chipOn]}><Text style={{color:on?gold:'#d7d6e3',fontWeight:'600',fontSize:13}}>{label}</Text></Pressable>}
 function Row({icon,svg,title,hint,run,disabled}:any){
-  return <Pressable disabled={disabled} onPress={run} style={[st.row,disabled&&{opacity:.4}]}>{svg?svgIcon(svg):icon?<Icon id={icon}/>:null}
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={[st.row,disabled&&{opacity:.4}]}>{svg?svgIcon(svg):icon?<Icon id={icon}/>:null}
     <View style={{flex:1}}><Text style={st.white}>{title}</Text>{!!hint&&<Text style={st.muted}>{hint}</Text>}</View></Pressable>
 }
 const TILE:Record<string,string>={pen:'#ff5757',qr:'#374151',mockup:'#6d5bd0',chart:'#10b981',frame:'#f59e0b',grid:'#c084fc',cutout:'#7c5cff',picker:'#0ea5e9',eraser:'#ec4899',upscale:'#06b6d4',sticker:'#eab308',warp:'#22c55e',filter:'#ef4444',sliders:'#64748b',crop:'#14b8a6',mask:'#a855f7'}
 function Tile({svg,title,run,disabled}:any){
-  return <Pressable disabled={disabled} onPress={run} accessibilityLabel={title} style={[st.tile,disabled&&{opacity:.4}]}>
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} accessibilityLabel={title} style={[st.tile,disabled&&{opacity:.4}]}>
     <View style={[st.tileIco,{backgroundColor:TILE[svg]||'#555'}]}>{svgIcon(svg,22,'#ffffff')}</View><Text style={st.tileText} numberOfLines={2}>{title}</Text></Pressable>
 }
 const ArtThumb=React.memo(function ArtThumb({id,size=56}:any){
@@ -376,7 +376,7 @@ const FxThumb=React.memo(function FxThumb({fx,font,weight,color}:any){
   return <Canvas style={{width:96,height:67,borderRadius:8}}><Picture picture={pic}/></Canvas>
 })
 function Swatches({colors,current,pick}:any){
-  return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
+  return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable accessibilityRole="button" key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
     {typeof c!=='string'&&<View style={{position:'absolute',right:0,top:0,bottom:0,width:'50%',backgroundColor:c.stops[1].color}}/>}</Pressable>)}</View>
 }
 function Thumb({d,page,images,size=96}:any){
@@ -395,7 +395,7 @@ function Sheet({name,opts,ctx}:any){
     case 'templates':return body(<>
       <Text style={st.muted}>Adaptés à ton format. Toucher un modèle l’ajoute en nouvelle page.</Text>
       {[...new Set(TEMPLATES.map((t:any)=>t.cat))].map((c:any)=><View key={c} style={{gap:8}}><Text style={st.h3}>{c}</Text>
-        <View style={st.wrap}>{TEMPLATES.filter((t:any)=>t.cat===c).map((t:any)=><Pressable key={t.id} onPress={async()=>{
+        <View style={st.wrap}>{TEMPLATES.filter((t:any)=>t.cat===c).map((t:any)=><Pressable accessibilityRole="button" key={t.id} onPress={async()=>{
           const p=templatePage(t,d)
           await loadDesignFonts({pages:[p]})
           change((dd:any)=>dd.pages.splice(ctx.page+1,0,p));ctx.setPage(ctx.page+1);ctx.setSel([])
@@ -404,10 +404,10 @@ function Sheet({name,opts,ctx}:any){
       const b=brand(),color=dark?'#ffffff':'#1b1a22'
       const addText=(kind:string,over:any={})=>{const x=M.textLayer(d,kind,{color,...over});fitText(x);add(x)}
       return body(<>
-        <Pressable onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.primary}><Icon id="text" color="#17161d"/><Text style={st.primaryText}>Ajouter une zone de texte</Text></Pressable>
-        <Pressable onPress={()=>addText('title',{font:b.titleFont||'Montserrat'})} style={st.big}><Text style={[st.white,{fontSize:22,fontWeight:'800'}]}>Ajouter un titre</Text></Pressable>
-        <Pressable onPress={()=>addText('subtitle')} style={st.big}><Text style={[st.white,{fontSize:17,fontWeight:'700'}]}>Ajouter un sous-titre</Text></Pressable>
-        <Pressable onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.big}><Text style={st.white}>Ajouter un peu de texte</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.primary}><Icon id="text" color="#17161d"/><Text style={st.primaryText}>Ajouter une zone de texte</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>addText('title',{font:b.titleFont||'Montserrat'})} style={st.big}><Text style={[st.white,{fontSize:22,fontWeight:'800'}]}>Ajouter un titre</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>addText('subtitle')} style={st.big}><Text style={[st.white,{fontSize:17,fontWeight:'700'}]}>Ajouter un sous-titre</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>addText('body',{font:b.bodyFont||'Montserrat'})} style={st.big}><Text style={st.white}>Ajouter un peu de texte</Text></Pressable>
         <Row svg="hash" title="Numéro de page" hint="Se met à jour tout seul sur chaque page" run={()=>add({...pageNumberLayer(d),color})}/>
         <Text style={st.h3}>Combinaisons de polices</Text>
         <View style={st.wrap}>{P.FONT_PAIRS.map(([t,s,label]:any)=><Chip key={label} label={label} run={async()=>{
@@ -418,7 +418,7 @@ function Sheet({name,opts,ctx}:any){
         }}/>)}</View>
         <Text style={st.h3}>100 styles de texte</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{TEXT_CATS.map((c:string)=><Chip key={c} label={c} on={(cat||TEXT_CATS[0])===c} run={()=>setCat(c)}/>)}</ScrollView>
-        <View style={st.wrap}>{TEXT_STYLES_100.filter((t:any)=>t.cat===(cat||TEXT_CATS[0])).map((t:any)=><Pressable key={t.id} onPress={async()=>{
+        <View style={st.wrap}>{TEXT_STYLES_100.filter((t:any)=>t.cat===(cat||TEXT_CATS[0])).map((t:any)=><Pressable accessibilityRole="button" key={t.id} onPress={async()=>{
           const layers=t.make(d,dark)
           await loadDesignFonts({pages:[{layers}]})
           layers.forEach(fitText)
@@ -427,22 +427,22 @@ function Sheet({name,opts,ctx}:any){
     }
     case 'elements':return body(<>
       <Text style={st.h3}>Formes</Text>
-      <View style={st.wrap}>{Object.keys(M.SHAPES).map(s=><Pressable key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:['line','dashed','arrowLine'].includes(s)?null:brand().colors[0]||'#7c5cff'}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={['line','dashed','arrowLine'].includes(s)?10:40}/></Pressable>)}</View>
+      <View style={st.wrap}>{Object.keys(M.SHAPES).map(s=><Pressable accessibilityRole="button" key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:['line','dashed','arrowLine'].includes(s)?null:brand().colors[0]||'#7c5cff'}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={['line','dashed','arrowLine'].includes(s)?10:40}/></Pressable>)}</View>
       <Text style={st.h3}>Illustrations, 3D et maquettes</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{ART_CATS.map((c:string)=><Chip key={c} label={c} on={(cat||ART_CATS[0])===c} run={()=>setCat(c)}/>)}</ScrollView>
-      <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.cat===(ART_CATS.includes(cat)?cat:ART_CATS[0])).map(([id,a]:any)=><Pressable key={id} accessibilityLabel={a.name} onPress={()=>{
+      <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.cat===(ART_CATS.includes(cat)?cat:ART_CATS[0])).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} accessibilityLabel={a.name} onPress={()=>{
         if(!isDevice(id))return add(artLayer(d,id))
         const parts=deviceLayers(d,id,null,null,M.imageLayer)
         change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])
       }} style={[st.cell,{width:70,height:70,backgroundColor:'#f2f1f7'}]}><ArtThumb id={id} size={62}/></Pressable>)}</View>
       <Text style={st.h3}>Cadres photo</Text>
-      <View style={st.wrap}>{Object.keys(MASKS).map(m=><Pressable key={m} onPress={()=>{const s=Math.round(Math.min(d.w,d.h)*0.45);add(M.imageLayer(d,null,{w:s,h:s,x:(d.w-s)/2,y:(d.h-s)/2,mask:m,radius:m==='rounded'?0.15:0}))}} style={st.cell}>
+      <View style={st.wrap}>{Object.keys(MASKS).map(m=><Pressable accessibilityRole="button" key={m} onPress={()=>{const s=Math.round(Math.min(d.w,d.h)*0.45);add(M.imageLayer(d,null,{w:s,h:s,x:(d.w-s)/2,y:(d.h-s)/2,mask:m,radius:m==='rounded'?0.15:0}))}} style={st.cell}>
         <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40"><path d="${m==='none'?'M0 0H40V40H0Z':svgPath(maskPath(m,40,40,0.2)!)}" fill="#9b98a8"/></svg>`} width={40} height={40}/></Pressable>)}</View>
       <Text style={st.h3}>Grilles photo</Text>
-      <View style={st.wrap}>{P.GRIDS.map((g:any,i:number)=><Pressable key={i} onPress={()=>{const fr=P.gridFrames(d,i);change((dd:any,p:any)=>fr.forEach((f:any)=>M.addLayer(p,f)));ctx.setSel(fr.map((f:any)=>f.id))}} style={st.cell}>
+      <View style={st.wrap}>{P.GRIDS.map((g:any,i:number)=><Pressable accessibilityRole="button" key={i} onPress={()=>{const fr=P.gridFrames(d,i);change((dd:any,p:any)=>fr.forEach((f:any)=>M.addLayer(p,f)));ctx.setSel(fr.map((f:any)=>f.id))}} style={st.cell}>
         <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40">${g.map(([x,y,w,h]:any)=>`<rect x="${x*40+1}" y="${y*40+1}" width="${w*40-2}" height="${h*40-2}" rx="2" fill="#9b98a8"/>`).join('')}</svg>`} width={40} height={40}/></Pressable>)}</View>
       <Text style={st.h3}>Autocollants</Text>
-      <View style={st.wrap}>{P.EMOJIS.map((e:string)=><Pressable key={e} onPress={()=>{const m=Math.min(d.w,d.h),x=M.textLayer(d,'title',{text:e,font:'Emoji',size:Math.round(m*0.18),w:Math.round(m*0.25),x:d.w*0.375,y:d.h*0.4,name:'Autocollant'});fitText(x);add(x)}} style={st.cell}><Text style={{fontSize:28}}>{e}</Text></Pressable>)}</View>
+      <View style={st.wrap}>{P.EMOJIS.map((e:string)=><Pressable accessibilityRole="button" key={e} onPress={()=>{const m=Math.min(d.w,d.h),x=M.textLayer(d,'title',{text:e,font:'Emoji',size:Math.round(m*0.18),w:Math.round(m*0.25),x:d.w*0.375,y:d.h*0.4,name:'Autocollant'});fitText(x);add(x)}} style={st.cell}><Text style={{fontSize:28}}>{e}</Text></Pressable>)}</View>
       <Text style={st.h3}>Pratique</Text>
       <Row svg="table" title="Tableau" hint="3 × 3 cases, en-tête en couleur" run={()=>add(tableGroup(d,3,3,brand().colors[0]||'#7c5cff'))}/>
       <Row svg="note" title="Note autocollante" hint="Un papier coloré où écrire" run={()=>add(stickyNote(d,NOTE_COLORS[Math.floor(Math.random()*NOTE_COLORS.length)]))}/>
@@ -454,8 +454,8 @@ function Sheet({name,opts,ctx}:any){
         change((dd:any,p:any)=>ls.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel(ls.map((x:any)=>x.id))
       },'plain-text','Jan 12, Fév 18, Mar 9, Avr 22')}/></>)
     case 'photos':return body(<>
-      <Pressable onPress={()=>ctx.pickPhotos()} style={st.primary}><Icon id="upload" color="#17161d"/><Text style={st.primaryText}>Importer des photos</Text></Pressable>
-      <View style={st.wrap}>{d.media.map((m:any)=>{const pic=images.get(m.id);return <Pressable key={m.id} onPress={()=>{
+      <Pressable accessibilityRole="button" onPress={()=>ctx.pickPhotos()} style={st.primary}><Icon id="upload" color="#17161d"/><Text style={st.primaryText}>Importer des photos</Text></Pressable>
+      <View style={st.wrap}>{d.media.map((m:any)=>{const pic=images.get(m.id);return <Pressable accessibilityRole="button" key={m.id} onPress={()=>{
         if(l?.type==='image'&&!l.media)change(()=>{l.media=m.id;l.name=m.name;l.crop={x:0,y:0,w:1,h:1}})
         else add(M.imageLayer(d,m))
       }} style={st.photo}>{pic&&<Canvas style={{width:96,height:96}}><Picture picture={(()=>{const r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,96,96)),s=Math.max(96/pic.width,96/pic.height);c.drawImageRect(pic.img,K.XYWHRect(0,0,pic.width,pic.height),K.XYWHRect((96-pic.width*s)/2,(96-pic.height*s)/2,pic.width*s,pic.height*s),K.Paint());return r.finishRecordingAsPicture()})()}/></Canvas>}</Pressable>})}</View></>)
@@ -477,7 +477,7 @@ function Sheet({name,opts,ctx}:any){
       <TextInput placeholder="#1b1a22" placeholderTextColor="#777" autoCapitalize="none" style={st.input} onSubmitEditing={e=>{const v=e.nativeEvent.text.trim();if(/^#[0-9a-f]{6}$/i.test(v))opts.set(v.toLowerCase())}}/></>)
     case 'edit':return <View style={{padding:12,gap:8}}>
       <TextInput autoFocus multiline value={l?.text} onChangeText={t=>{l.text=t;fitText(l);ctx.bump((n:number)=>n+1)}} style={[st.input,{minHeight:80,textAlignVertical:'top'}]}/>
-      <Pressable onPress={()=>{Keyboard.dismiss();ctx.openSheet(null)}} style={st.primary}><Text style={st.primaryText}>Terminé</Text></Pressable></View>
+      <Pressable accessibilityRole="button" onPress={()=>{Keyboard.dismiss();ctx.openSheet(null)}} style={st.primary}><Text style={st.primaryText}>Terminé</Text></Pressable></View>
     case 'font':return <View style={{flex:1,padding:12}}><FontBrowser clip={{text:l?.text||'Écrire en beauté',style:{font:l?.font}}} onPick={async(f:string)=>{
       await loadDesignFonts({pages:[{layers:[{...l,font:f}]}]});change(()=>{l.font=f;fitText(l)})}}/></View>
     case 'effects':{
@@ -553,7 +553,7 @@ function Sheet({name,opts,ctx}:any){
       return body(<>
         <Text style={st.muted}>Lien ou texte. Pour un Wi-Fi, écris « wifi:NomDuRéseau:MotDePasse ».</Text>
         <TextInput defaultValue={l.value} autoCapitalize="none" autoCorrect={false} onChangeText={setText} style={st.input}/>
-        <Pressable onPress={()=>{
+        <Pressable accessibilityRole="button" onPress={()=>{
           const raw=(text||l.value).trim(),m=raw.match(/^wifi:([^:]+):(.*)$/i)
           const value=m?wifiText({ssid:m[1],password:m[2]}):raw
           if(!qrMatrix(value))return Alert.alert('QR code','Texte trop long pour un QR code.')
@@ -561,15 +561,15 @@ function Sheet({name,opts,ctx}:any){
         }} style={st.primary}><Text style={st.primaryText}>Mettre à jour</Text></Pressable>
         <Text style={st.muted}>Teste toujours le QR code avec un téléphone avant d’imprimer.</Text></>)
     }
-    case 'layers':return body(pg.layers.length?[...pg.layers].reverse().map((x:any)=><Pressable key={x.id} onPress={()=>ctx.setSel([x.id])} style={[st.row,ctx.sel.includes(x.id)&&{borderColor:ink}]}>
+    case 'layers':return body(pg.layers.length?[...pg.layers].reverse().map((x:any)=><Pressable accessibilityRole="button" key={x.id} onPress={()=>ctx.setSel([x.id])} style={[st.row,ctx.sel.includes(x.id)&&{borderColor:ink}]}>
       <Text numberOfLines={1} style={[st.white,{flex:1,opacity:x.hidden?.4:1}]}>{x.type==='text'?x.text.slice(0,40)||'Texte':x.name}</Text>
-      <Pressable hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'forward'))} style={st.mini}><Icon id="later" size={16}/></Pressable>
-      <Pressable hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'backward'))} style={st.mini}><Icon id="earlier" size={16}/></Pressable>
-      <Pressable hitSlop={6} onPress={()=>change(()=>{x.hidden=!x.hidden})} style={st.mini}>{svgIcon(x.hidden?'eyeOff':'eye',16)}</Pressable>
-      <Pressable hitSlop={6} onPress={()=>change(()=>{x.locked=!x.locked})} style={st.mini}>{svgIcon(x.locked?'lock':'unlock',16)}</Pressable>
+      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'forward'))} style={st.mini}><Icon id="later" size={16}/></Pressable>
+      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'backward'))} style={st.mini}><Icon id="earlier" size={16}/></Pressable>
+      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change(()=>{x.hidden=!x.hidden})} style={st.mini}>{svgIcon(x.hidden?'eyeOff':'eye',16)}</Pressable>
+      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change(()=>{x.locked=!x.locked})} style={st.mini}>{svgIcon(x.locked?'lock':'unlock',16)}</Pressable>
       </Pressable>):<Text style={st.muted}>Cette page est vide.</Text>)
     case 'pages':return body(<>
-      <ScrollView horizontal contentContainerStyle={{gap:10}}>{d.pages.map((p:any,i:number)=><Pressable key={p.id} onPress={()=>{ctx.setPage(i);ctx.setSel([])}} style={[{padding:3,borderRadius:8,borderWidth:2,borderColor:i===ctx.page?gold:'transparent'}]}><Thumb d={d} page={p} images={images} size={80}/><Text style={st.small}>{i+1}</Text></Pressable>)}</ScrollView>
+      <ScrollView horizontal contentContainerStyle={{gap:10}}>{d.pages.map((p:any,i:number)=><Pressable accessibilityRole="button" key={p.id} onPress={()=>{ctx.setPage(i);ctx.setSel([])}} style={[{padding:3,borderRadius:8,borderWidth:2,borderColor:i===ctx.page?gold:'transparent'}]}><Thumb d={d} page={p} images={images} size={80}/><Text style={st.small}>{i+1}</Text></Pressable>)}</ScrollView>
       <View style={st.wrap}>
         <Chip label="Ajouter une page" run={()=>{change((dd:any)=>M.addPage(dd,ctx.page));ctx.setPage(ctx.page+1)}}/>
         <Chip label="Dupliquer la page" run={()=>{change((dd:any)=>M.duplicatePage(dd,ctx.page));ctx.setPage(ctx.page+1)}}/>
@@ -592,7 +592,7 @@ function Sheet({name,opts,ctx}:any){
         <Text style={st.h3}>Polices</Text>
         <Row icon="type" title={`Titres : ${b.titleFont||'à choisir'}`} hint="Toucher un titre puis ici pour l’enregistrer" run={()=>{if(l?.type==='text'){saveBrand({...b,titleFont:l.font});ctx.bump((n:number)=>n+1)}}}/>
         <Row icon="text" title={`Texte : ${b.bodyFont||'à choisir'}`} hint="Toucher un texte puis ici pour l’enregistrer" run={()=>{if(l?.type==='text'){saveBrand({...b,bodyFont:l.font});ctx.bump((n:number)=>n+1)}}}/>
-        <Pressable onPress={()=>change((dd:any,p:any)=>{
+        <Pressable accessibilityRole="button" onPress={()=>change((dd:any,p:any)=>{
           const one={...dd,pages:[p]},used=M.documentColors(one).filter((c:string)=>!['#ffffff','#000000','#1b1a22'].includes(c))
           used.forEach((c:string,i:number)=>{if(b.colors[i])M.replaceColor(one,c,b.colors[i])})
           p.layers.forEach((x:any)=>{if(x.type==='text'){const f=x.size>=Math.min(dd.w,dd.h)*0.06?b.titleFont:b.bodyFont;if(f){x.font=f;fitText(x)}}})
@@ -612,7 +612,7 @@ function ExportSheet({ctx,body}:any){
     <View style={st.wrap}>{[['png','PNG'],['jpg','JPG'],['png-t','PNG transparent'],['pdf','PDF']].map(([v,n])=><Chip key={v} label={n} on={type===v} run={()=>setType(v)}/>)}</View>
     <View style={st.wrap}>{[1,2,3].map(s=><Chip key={s} label={`×${s} · ${Math.round(d.w*s)} × ${Math.round(d.h*s)}`} on={scale===s} run={()=>setScale(s)}/>)}</View>
     {d.pages.length>1&&<View style={st.wrap}><Chip label={`Toutes les pages (${d.pages.length})`} on={all} run={()=>setAll(true)}/><Chip label="Page actuelle" on={!all} run={()=>setAll(false)}/></View>}
-    <Pressable style={st.primary} onPress={async()=>{
+    <Pressable accessibilityRole="button" style={st.primary} onPress={async()=>{
       ctx.setBusy('Préparation…')
       try{
         const uris=await exportFiles({...d,name:ctx.rec.name},images,{type,scale,pages:all?d.pages:[ctx.pg]})
@@ -628,7 +628,7 @@ function VideoSheet({ctx,body,scrub}:any){
     <Text style={st.muted}>Ton design devient un projet vidéo : chaque élément apparaît avec une animation, puis tu retrouves tout l’éditeur (musique, transitions, export).</Text>
     <View style={st.wrap}>{[['cascade','Cascade'],['pop','Rebond'],['fade','Fondu'],['none','Sans animation']].map(([v,n])=><Chip key={v} label={n} on={style===v} run={()=>setStyle(v)}/>)}</View>
     {scrub(ctx.d.pages.length>1?'Durée de chaque page':'Durée',duration,2,20,setDuration,'s')}
-    <Pressable style={st.primary} onPress={async()=>{
+    <Pressable accessibilityRole="button" style={st.primary} onPress={async()=>{
       try{
         const p=await designToVideo(ctx.rec,ctx.d,ctx.images,{style,duration},t=>ctx.setBusy(t))
         ctx.setBusy('')
@@ -670,7 +670,7 @@ function ToolsSheet({ctx,opts,body,scrub}:any){
     setMode('')
   }}/>
   if(mode==='mockups')return body(<><Text style={st.muted}>{photo?'La photo sélectionnée sera placée dans l’écran.':'L’écran est un cadre : dépose ensuite une capture ou une photo dessus.'}</Text>
-    <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.screen).map(([id,a]:any)=><Pressable key={id} onPress={()=>{
+    <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.screen).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} onPress={()=>{
       const media=photo?d.media.find((x:any)=>x.id===photo.media):null
       const parts=deviceLayers(d,id,media,null,M.imageLayer)
       change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])
@@ -743,7 +743,7 @@ function Eraser({pic,done}:any){
       <Canvas style={{width:W,height:H}} pointerEvents="none"><Picture picture={picture}/></Canvas>
     </View>
     <View style={st.wrap}><Chip label="Recommencer" run={()=>setStrokes([])}/>
-      <Pressable style={st.primary} onPress={()=>{
+      <Pressable accessibilityRole="button" style={st.primary} onPress={()=>{
         if(!strokes.length)return
         // masque à la résolution de travail (≤ 1 200 px de large)
         const k=Math.min(1,1200/pic.width),MW=Math.round(pic.width*k),MH=Math.round(pic.height*k),f=MW/W
@@ -762,20 +762,20 @@ function Eraser({pic,done}:any){
 const st=StyleSheet.create({
   fill:{flex:1,backgroundColor:'#17161d'},center:{alignItems:'center',justifyContent:'center'},
   top:{flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:6,paddingVertical:6,backgroundColor:'#1f1e29',borderBottomWidth:1,borderColor:'#2f2e38'},
-  icon:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:10},
-  dl:{width:40,height:36,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:gold},
-  name:{flex:1,color:'#ecebf2',fontSize:15,fontWeight:'600',paddingHorizontal:8,height:38},
+  icon:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:12},
+  dl:{width:44,height:40,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:gold},
+  name:{flex:1,color:'#ecebf2',fontSize:15,fontWeight:'600',paddingHorizontal:8,height:44},
   ctxBar:{flexGrow:0,height:62,backgroundColor:'#1c1b23',borderTopWidth:1,borderColor:'#2f2e38'},
   tb:{minWidth:62,height:52,alignItems:'center',justifyContent:'center',gap:3,paddingHorizontal:6,borderRadius:10},
   tbOn:{backgroundColor:'#37363f'},tbText:{color:'#d2d2df',fontSize:11},
   tabs:{flexGrow:0,backgroundColor:'#1c1b23',borderTopWidth:1,borderColor:'#2f2e38'},
   tab:{width:70,height:58,alignItems:'center',justifyContent:'center',gap:3},tabOn:{backgroundColor:'#2b2a35'},tabText:{color:'#cfcfdc',fontSize:11},
   sheet:{position:'absolute',left:0,right:0,bottom:0,backgroundColor:'#212029',borderTopLeftRadius:18,borderTopRightRadius:18,paddingBottom:24,shadowColor:'#000',shadowOpacity:.5,shadowRadius:20},
-  sheetHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingTop:6},
+  sheetHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:16,paddingTop:8},
   h:{color:'#ecebf2',fontSize:17,fontWeight:'800'},h3:{color:'#ecebf2',fontSize:14,fontWeight:'700',marginTop:6},
-  white:{color:'#ecebf2',fontSize:14},muted:{color:'#9b98a8',fontSize:12,lineHeight:17},small:{color:'#c8c7d4',fontSize:11,maxWidth:100,textAlign:'center'},
+  white:{color:'#ecebf2',fontSize:14},muted:{color:'#a9a6b6',fontSize:12.5,lineHeight:18},small:{color:'#c8c7d4',fontSize:11,maxWidth:100,textAlign:'center'},
   wrap:{flexDirection:'row',flexWrap:'wrap',gap:8},
-  chip:{paddingHorizontal:12,minHeight:34,justifyContent:'center',borderRadius:17,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f'},chipOn:{borderColor:gold},
+  chip:{paddingHorizontal:14,minHeight:40,justifyContent:'center',borderRadius:17,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f'},chipOn:{borderColor:gold},
   row:{flexDirection:'row',alignItems:'center',gap:12,padding:12,borderRadius:12,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f'},
   big:{padding:14,borderRadius:12,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f'},
   cell:{width:58,height:58,borderRadius:10,backgroundColor:'#2b2a35',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#37363f'},
@@ -787,7 +787,7 @@ const st=StyleSheet.create({
   handle:{position:'absolute',width:28,height:28,borderRadius:14,backgroundColor:'#fff',borderWidth:2,borderColor:ink},
   side:{width:18,borderRadius:9},
   rot:{position:'absolute',width:30,height:30,borderRadius:15,backgroundColor:'#fff',borderWidth:2,borderColor:ink,alignItems:'center',justifyContent:'center'},
-  mini:{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:8},
+  mini:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:10},
   fx:{alignItems:'center',gap:3,padding:3,borderRadius:10,borderWidth:2,borderColor:'#3a3946'},
   fxOn:{borderColor:gold},
   tiles:{flexDirection:'row',flexWrap:'wrap',gap:8},
