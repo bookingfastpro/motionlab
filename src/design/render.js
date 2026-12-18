@@ -3,6 +3,7 @@ import { shapePath, maskPath, tracePath, isLine } from './shapes.js';
 import { lookOf, cssFilter, postProcess, needsPixels } from '../effects.js';
 import { fontSpec } from '../fontLibrary.js';
 import { qrMatrix } from './qr.js';
+import { ART } from './art.js';
 
 // Ce qui dépend de la plateforme : surfaces temporaires, mesure du texte et filtres des photos.
 // Le web utilise le Canvas 2D du navigateur ; l'iPhone fournit l'équivalent Skia avec setPlatform().
@@ -30,6 +31,7 @@ export async function ensureFonts(d) {
   const specs = new Set();
   const walk = (list) => list.forEach((l) => { if (l.type === 'text') specs.add(fontOf(l, 40)); if (l.type === 'group') walk(l.children); });
   d.pages.forEach((p) => walk(p.layers));
+  specs.add(fontOf({ font: 'Montserrat', weight: 800 }, 40)); // badges et étiquettes des illustrations
   await Promise.allSettled([...specs].map((s) => document.fonts.load(s)));
 }
 
@@ -39,7 +41,7 @@ const upperOf = (l, s) => (l.upper ? s.toLocaleUpperCase('fr') : s);
 export function layoutText(l, ctx = measurer()) {
   ctx.font = fontOf(l);
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${(l.letter || 0) * l.size / 100}px`;
-  const max = Math.max(l.size, l.w - (l.highlight ? l.size * 0.5 : 0));
+  const max = Math.max(l.size, l.w - (l.highlight ? l.size * 0.5 : 0) - (l.box ? (l.box.pad ?? 0.45) * l.size * 2 : 0));
   const lines = [];
   const paras = upperOf(l, String(l.text ?? '')).split('\n');
   paras.forEach((para, pi) => {
@@ -58,7 +60,7 @@ export function layoutText(l, ctx = measurer()) {
 /** Hauteur nécessaire au texte (calques en taille automatique). */
 export function textHeight(l) {
   const n = layoutText(l).length;
-  return Math.ceil(n * l.size * (l.lineHeight || 1.2) + (l.highlight ? l.size * 0.3 : 0));
+  return Math.ceil(n * l.size * (l.lineHeight || 1.2) + (l.highlight ? l.size * 0.3 : 0) + (l.box ? (l.box.pad ?? 0.45) * l.size * 1.3 : 0) + (l.effect ? (l.effect.depth ?? 8) * l.size / 100 : 0));
 }
 
 function fillStyleOf(ctx, src, w, h) {
@@ -91,6 +93,24 @@ function drawText(ctx, l) {
   const xOf = (width) => (l.align === 'left' ? 0 : l.align === 'right' ? l.w - width : (l.w - width) / 2);
   if (l.curve) return drawCurved(ctx, l, lines.join(' '));
   const fill = fillStyleOf(ctx, l.gradient || l.color, l.w, l.h);
+  if (l.skew) {
+    // texte penché (dynamique, sportif) : inclinaison autour du centre du calque
+    ctx.translate(l.w / 2, l.h / 2);
+    ctx.transform(1, 0, -Math.tan(l.skew * Math.PI / 180), 1, 0, 0);
+    ctx.translate(-l.w / 2, -l.h / 2);
+  }
+  if (l.box) {
+    // encadré derrière tout le bloc de texte (étiquette, badge, bouton)
+    const widest = Math.max(...lines.map((t) => ctx.measureText(t).width));
+    const pad = (l.box.pad ?? 0.45) * l.size, x = xOf(widest) - pad, y = top - pad * 0.6;
+    ctx.save();
+    noShadow(ctx);
+    ctx.beginPath();
+    ctx.roundRect?.(x, y, widest + pad * 2, total + pad * 1.2, (l.box.radius ?? 0.2) * l.size);
+    if (l.box.color) { ctx.fillStyle = fillStyleOf(ctx, l.box.color, l.w, l.h); ctx.fill(); }
+    if (l.box.stroke) { ctx.lineWidth = Math.max(1, l.size * 0.05); ctx.strokeStyle = l.box.stroke; ctx.stroke(); }
+    ctx.restore();
+  }
   lines.forEach((line, i) => {
     const width = ctx.measureText(line).width;
     const x = xOf(width), y = top + lh * (i + 0.5);
@@ -105,6 +125,7 @@ function drawText(ctx, l) {
       ctx.fill();
       ctx.restore();
     }
+    if (l.effect) drawEffect(ctx, l, line, x, y);
     if (l.stroke?.width) {
       ctx.save();
       ctx.lineJoin = 'round';
@@ -126,6 +147,47 @@ function drawText(ctx, l) {
       ctx.restore();
     }
   });
+}
+/**
+ * Effets de texte modernes, dessinés sous le texte : extrusion 3D, ombre longue, écho, glitch,
+ * décalé (contour ou aplat), double contour. `depth` en centièmes de la taille du texte.
+ */
+export const TEXT_EFFECTS = {
+  extrude: 'Relief 3D', long: 'Ombre longue', echo: 'Écho', glitch: 'Glitch', splice: 'Décalé', offset: 'Ombre pleine', double: 'Double contour',
+};
+function drawEffect(ctx, l, line, x, y) {
+  const e = l.effect, s = l.size, c = e.color || '#000000', d = (e.depth ?? 8) * s / 100;
+  ctx.save();
+  noShadow(ctx);
+  ctx.lineJoin = 'round';
+  if (e.type === 'extrude') {
+    ctx.fillStyle = c;
+    for (let i = Math.ceil(d); i > 0; i--) ctx.fillText(line, x + i * 0.6, y + i);
+  } else if (e.type === 'long') {
+    const n = Math.ceil(d * 2.5);
+    for (let i = n; i > 0; i--) { ctx.globalAlpha = 0.35 * (1 - i / (n + 1)); ctx.fillStyle = c; ctx.fillText(line, x + i, y + i); }
+  } else if (e.type === 'echo') {
+    ctx.strokeStyle = c;
+    ctx.lineWidth = Math.max(1, s * 0.025);
+    for (let i = 3; i > 0; i--) { ctx.globalAlpha = 0.25 + 0.2 * (3 - i); ctx.strokeText(line, x, y + i * d); }
+  } else if (e.type === 'glitch') {
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = e.color || '#00e5ff'; ctx.fillText(line, x - d * 0.5, y);
+    ctx.fillStyle = e.color2 || '#ff2bd6'; ctx.fillText(line, x + d * 0.5, y + d * 0.15);
+  } else if (e.type === 'splice') {
+    ctx.strokeStyle = c;
+    ctx.lineWidth = Math.max(1, s * 0.035);
+    ctx.strokeText(line, x + d, y + d);
+  } else if (e.type === 'offset') {
+    ctx.fillStyle = c;
+    ctx.fillText(line, x + d, y + d);
+  } else if (e.type === 'double') {
+    ctx.strokeStyle = e.color2 || '#ffffff';
+    ctx.lineWidth = s * 0.16; ctx.strokeText(line, x, y);
+    ctx.strokeStyle = c;
+    ctx.lineWidth = s * 0.08; ctx.strokeText(line, x, y);
+  }
+  ctx.restore();
 }
 /** Texte en arc : courbure de −100 (creux) à 100 (bombé). */
 function drawCurved(ctx, l, text) {
@@ -295,6 +357,7 @@ export function drawLayer(ctx, l, images, opts = {}) {
   else if (l.type === 'image') drawImageLayer(ctx, l, images, opts);
   else if (l.type === 'draw') drawStroke(ctx, l);
   else if (l.type === 'qr') drawQR(ctx, l);
+  else if (l.type === 'art') ART[l.art]?.draw(ctx, l.w, l.h, l.colors || ART[l.art].colors, l.part);
   else if (l.type === 'group') {
     noShadow(ctx);
     ctx.scale(l.w / (l.ow || l.w), l.h / (l.oh || l.h));

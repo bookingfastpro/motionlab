@@ -13,6 +13,10 @@ import {root} from './projects'
 import {Icon} from './ui'
 import {gold} from './timeline'
 import {ScrubValue} from './preview'
+import {painter} from './paint.js'
+import {faces} from './graphics'
+import {ART,artLayer,deviceLayers,isDevice} from '../src/design/art.js'
+import {TEXT_STYLES_100,TEXT_CATS} from '../src/design/textStyles.js'
 import {FontBrowser} from './library'
 import {ICONS} from '../src/design/icons.js'
 import * as M from '../src/design/model.js'
@@ -243,6 +247,8 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     if(l.type==='draw')ctx.push(tb('ink','Couleur',()=>openSheet({name:'color',opts:{title:'Couleur du trait',get:()=>l.color,set:(c:string)=>change(()=>{l.color=c})}}),'palette'))
     if(l.type==='qr')ctx.push(tb('qr','Contenu',()=>openSheet({name:'qr'}),undefined,'qr'),
       tb('qrc','Couleur',()=>openSheet({name:'color',opts:{title:'Couleur du QR code',get:()=>l.color,set:(c:string)=>change(()=>{l.color=c})}}),'palette'))
+    if(l.type==='art')ctx.push(...(l.colors||[]).map((c:string,i:number)=>tb('ac'+i,'Couleur '+(i+1),()=>openSheet({name:'color',opts:{title:'Couleur '+(i+1),get:()=>l.colors[i],set:(v:string)=>change(()=>{l.colors=l.colors.map((x:string,j:number)=>j===i?v:x)})}}),'palette')),
+      tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'))
     if(l.type==='group')ctx.push(tb('ug','Dégrouper',()=>{const kids=change((dd,p)=>M.ungroup(p,l.id));setSel(kids.map((x:any)=>x.id))},undefined,'ungroup'))
     ctx.push(tb('op','Transparence',()=>openSheet({name:'opacity'}),undefined,'opacity'),tb('pos','Position',()=>openSheet({name:'position'}),undefined,'position'),
       tb('lock',l.locked?'Déverrouiller':'Verrouiller',()=>change(()=>{l.locked=!l.locked}),undefined,l.locked?'lock':'unlock',l.locked),
@@ -299,6 +305,7 @@ function inkPicture(points:number[][],tool:any,k:number){
   return rec.finishRecordingAsPicture()
 }
 
+const ART_CATS=[...new Set(Object.values(ART).map((a:any)=>a.cat))] as string[]
 const TITLES:Record<string,string>={templates:'Modèles',text:'Texte',elements:'Éléments',photos:'Photos',background:'Arrière-plan',tools:'Outils et IA',
   layers:'Calques',pages:'Pages',brand:'Kit de marque',edit:'Texte',font:'Police',effects:'Effets',position:'Position',crop:'Recadrer',filters:'Filtres',
   adjust:'Réglages',mask:'Forme de la photo',opacity:'Transparence',qr:'QR code',export:'Télécharger',video:'Animer en vidéo',eraser:'Gomme magique',warp:'Déformer',mockups:'Maquettes'}
@@ -308,6 +315,31 @@ function Chip({label,on,run}:any){return <Pressable onPress={run} style={[st.chi
 function Row({icon,svg,title,hint,run,disabled}:any){
   return <Pressable disabled={disabled} onPress={run} style={[st.row,disabled&&{opacity:.4}]}>{svg?svgIcon(svg):icon?<Icon id={icon}/>:null}
     <View style={{flex:1}}><Text style={st.white}>{title}</Text>{!!hint&&<Text style={st.muted}>{hint}</Text>}</View></Pressable>
+}
+const TILE:Record<string,string>={pen:'#ff5757',qr:'#374151',mockup:'#6d5bd0',chart:'#10b981',frame:'#f59e0b',grid:'#c084fc',cutout:'#7c5cff',picker:'#0ea5e9',eraser:'#ec4899',upscale:'#06b6d4',sticker:'#eab308',warp:'#22c55e',filter:'#ef4444',sliders:'#64748b',crop:'#14b8a6',mask:'#a855f7'}
+function Tile({svg,title,run,disabled}:any){
+  return <Pressable disabled={disabled} onPress={run} accessibilityLabel={title} style={[st.tile,disabled&&{opacity:.4}]}>
+    <View style={[st.tileIco,{backgroundColor:TILE[svg]||'#555'}]}>{svgIcon(svg,22,'#ffffff')}</View><Text style={st.tileText} numberOfLines={2}>{title}</Text></Pressable>
+}
+function ArtThumb({id,size=56}:any){
+  const pic=useMemo(()=>{
+    const a=(ART as any)[id],r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,size,size)),g=painter(K,c,faces)
+    const box=size-8,w=a.ratio>=1?box:box*a.ratio,h=a.ratio>=1?box/a.ratio:box
+    g.translate((size-w)/2,(size-h)/2);a.draw(g,w,h,a.colors);if(a.top)a.draw(g,w,h,a.colors,'top');g.dispose()
+    return r.finishRecordingAsPicture()
+  },[id,size])
+  return <Canvas style={{width:size,height:size}}><Picture picture={pic}/></Canvas>
+}
+const previewDesign:any={kind:'design',w:1080,h:720,unit:'px',media:[],pages:[]}
+function StyleThumb({style,dark}:any){
+  const [pic,setPic]=useState<any>(null)
+  useEffect(()=>{
+    let live=true
+    const page={bg:{type:'color',color:dark?'#17161d':'#ffffff'},layers:style.make(previewDesign,dark)}
+    loadDesignFonts({pages:[page]}).then(()=>{if(live)setPic(pagePicture(previewDesign,page,new Map(),150/1080))})
+    return ()=>{live=false}
+  },[style.id,dark])
+  return <View style={{width:150,height:100,borderRadius:8,overflow:'hidden',backgroundColor:dark?'#17161d':'#ffffff'}}>{pic&&<Canvas style={{width:150,height:100}}><Picture picture={pic}/></Canvas>}</View>
 }
 function Swatches({colors,current,pick}:any){
   return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
@@ -321,6 +353,7 @@ function Thumb({d,page,images,size=96}:any){
 function Sheet({name,opts,ctx}:any){
   const {d,pg,l,change,tweak,add,images}=ctx
   const [text,setText]=useState('')
+  const [cat,setCat]=useState('')
   const body=(children:any)=><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:12,gap:10,paddingBottom:40}}>{children}</ScrollView>
   const scrub=(title:string,value:number,min:number,max:number,on:(v:number)=>void,unit='')=><ScrubValue key={title} title={title} value={Math.round(value)} min={min} max={max} unit={unit} onChange={on}/>
   const dark=P.isDark(pg.bg)
@@ -347,12 +380,25 @@ function Sheet({name,opts,ctx}:any){
           fitText(title);fitText(sub);sub.y=title.y+title.h+d.h*0.02;title.y-=sub.h/2;sub.y-=sub.h/2
           change((dd:any,p:any)=>{M.addLayer(p,title);M.addLayer(p,sub)});ctx.setSel([title.id,sub.id])
         }}/>)}</View>
-        <Text style={st.h3}>Styles de texte</Text>
-        <View style={st.wrap}>{Object.keys(P.TEXT_STYLES).map(id=><Chip key={id} label={(P.STYLE_NAMES as any)[id]} run={()=>{const x=M.textLayer(d,'title',{text:'Style',color});Object.assign(x,(P.TEXT_STYLES as any)[id](color));fitText(x);add(x)}}/>)}</View></>)
+        <Text style={st.h3}>100 styles de texte</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{TEXT_CATS.map((c:string)=><Chip key={c} label={c} on={(cat||TEXT_CATS[0])===c} run={()=>setCat(c)}/>)}</ScrollView>
+        <View style={st.wrap}>{TEXT_STYLES_100.filter((t:any)=>t.cat===(cat||TEXT_CATS[0])).map((t:any)=><Pressable key={t.id} onPress={async()=>{
+          const layers=t.make(d,dark)
+          await loadDesignFonts({pages:[{layers}]})
+          layers.forEach(fitText)
+          change((dd:any,p:any)=>layers.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel(layers.map((x:any)=>x.id))
+        }} style={{gap:3}}><StyleThumb style={t} dark={dark}/><Text style={st.small}>{t.name}</Text></Pressable>)}</View></>)
     }
     case 'elements':return body(<>
       <Text style={st.h3}>Formes</Text>
       <View style={st.wrap}>{Object.keys(M.SHAPES).map(s=><Pressable key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:['line','dashed','arrowLine'].includes(s)?null:brand().colors[0]||'#7c5cff'}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={['line','dashed','arrowLine'].includes(s)?10:40}/></Pressable>)}</View>
+      <Text style={st.h3}>Illustrations, 3D et maquettes</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{ART_CATS.map((c:string)=><Chip key={c} label={c} on={(cat||ART_CATS[0])===c} run={()=>setCat(c)}/>)}</ScrollView>
+      <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.cat===(ART_CATS.includes(cat)?cat:ART_CATS[0])).map(([id,a]:any)=><Pressable key={id} accessibilityLabel={a.name} onPress={()=>{
+        if(!isDevice(id))return add(artLayer(d,id))
+        const parts=deviceLayers(d,id,null,null,M.imageLayer)
+        change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])
+      }} style={[st.cell,{width:70,height:70,backgroundColor:'#f2f1f7'}]}><ArtThumb id={id} size={62}/></Pressable>)}</View>
       <Text style={st.h3}>Cadres photo</Text>
       <View style={st.wrap}>{Object.keys(MASKS).map(m=><Pressable key={m} onPress={()=>{const s=Math.round(Math.min(d.w,d.h)*0.45);add(M.imageLayer(d,null,{w:s,h:s,x:(d.w-s)/2,y:(d.h-s)/2,mask:m,radius:m==='rounded'?0.15:0}))}} style={st.cell}>
         <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40"><path d="${m==='none'?'M0 0H40V40H0Z':svgPath(maskPath(m,40,40,0.2)!)}" fill="#9b98a8"/></svg>`} width={40} height={40}/></Pressable>)}</View>
@@ -579,42 +625,43 @@ function ToolsSheet({ctx,opts,body,scrub}:any){
     })
     setMode('')
   }}/>
-  if(mode==='mockups')return body(Object.entries(P.MOCKUPS).map(([id,m]:any)=><Row key={id} svg="mockup" title={m.name} hint={photo?'Avec la photo sélectionnée':'Écran vide, à remplir'} run={()=>{
-    const media=photo?d.media.find((x:any)=>x.id===photo.media):null
-    const {parts,screen,name}=P.mockupLayers(d,id,media)
-    change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)))
-    if(!media)return ctx.setSel([screen.id])
-    const g=change((dd:any,p:any)=>M.group(p,parts.map((x:any)=>x.id)),false)
-    if(g){g.name='Maquette '+name;ctx.setSel([g.id])}
-  }}/>))
+  if(mode==='mockups')return body(<><Text style={st.muted}>{photo?'La photo sélectionnée sera placée dans l’écran.':'L’écran est un cadre : dépose ensuite une capture ou une photo dessus.'}</Text>
+    <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.screen).map(([id,a]:any)=><Pressable key={id} onPress={()=>{
+      const media=photo?d.media.find((x:any)=>x.id===photo.media):null
+      const parts=deviceLayers(d,id,media,null,M.imageLayer)
+      change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])
+    }} style={[st.cell,{width:76,height:92,gap:2}]}><ArtThumb id={id} size={64}/><Text style={st.small} numberOfLines={1}>{a.name}</Text></Pressable>)}</View></>)
   return body(<>
     {opts.only!=='photo'&&<>
-      <Text style={st.h3}>Créer</Text>
-      <Row svg="pen" title="Dessin" hint="Stylo, surligneur et néon au doigt" run={()=>{ctx.setTool({kind:'draw',color:'#1b1a22',width:Math.round(Math.min(d.w,d.h)/120),pen:'pen'});ctx.setSel([]);ctx.openSheet(null)}}/>
-      <Row svg="qr" title="QR code" hint="Lien, Wi-Fi ou texte" run={()=>{const q=ctx.add(M.qrLayer(d,'https://'));ctx.setSel([q.id]);ctx.openSheet({name:'qr'})}}/>
-      <Row svg="mockup" title="Maquettes" hint="Ton visuel dans un téléphone, un écran, un cadre" run={()=>setMode('mockups')}/></>}
-    <Text style={st.h3}>Retouche de la photo {photo?'':'(sélectionne une photo)'}</Text>
-    <Row svg="cutout" disabled={!photo||!engine.cutout} title="Détourer la personne ou l’objet" hint={engine.cutout?'Détourage d’iOS, sur l’iPhone':'Nécessite iOS 17'} run={()=>retouch('Détourage…',async()=>{
+      <Text style={st.h3}>Créer</Text><View style={st.tiles}>
+      <Tile svg="pen" title="Dessin" hint="Stylo, surligneur et néon au doigt" run={()=>{ctx.setTool({kind:'draw',color:'#1b1a22',width:Math.round(Math.min(d.w,d.h)/120),pen:'pen'});ctx.setSel([]);ctx.openSheet(null)}}/>
+      <Tile svg="qr" title="QR code" hint="Lien, Wi-Fi ou texte" run={()=>{const q=ctx.add(M.qrLayer(d,'https://'));ctx.setSel([q.id]);ctx.openSheet({name:'qr'})}}/>
+      <Tile svg="mockup" title="Maquettes" hint="Ton visuel dans un téléphone, un écran, un cadre" run={()=>setMode('mockups')}/>
+      <Tile svg="chart" title="Graphique" run={()=>ctx.openSheet({name:'elements'})}/>
+      <Tile svg="frame" title="Cadres photo" run={()=>ctx.openSheet({name:'elements'})}/>
+      <Tile svg="grid" title="Grilles" run={()=>ctx.openSheet({name:'elements'})}/></View></>}
+    <Text style={st.h3}>Retouche de la photo {photo?'':'(sélectionne une photo)'}</Text><View style={st.tiles}>
+    <Tile svg="cutout" disabled={!photo||!engine.cutout} title="Détourer la personne ou l’objet" hint={engine.cutout?'Détourage d’iOS, sur l’iPhone':'Nécessite iOS 17'} run={()=>retouch('Détourage…',async()=>{
       const m=d.media.find((x:any)=>x.id===photo.media)
       const uri:string=await engine.cutout(new File(root,m.file).uri)
       const data=await K.Data.fromURI(uri),img=K.Image.MakeImageFromEncoded(data)
       if(!img)throw Error('Aucun sujet trouvé')
       return {img,width:img.width(),height:img.height()}
     })}/>
-    <Row svg="picker" disabled={!photo} title="Supprimer un fond uni" hint="Produit ou logo sur fond simple" run={()=>retouch('Détourage…',src=>{
+    <Tile svg="picker" disabled={!photo} title="Supprimer un fond uni" hint="Produit ou logo sur fond simple" run={()=>retouch('Détourage…',src=>{
       const px=readRGBA(src.img,Math.min(1,1600/Math.max(src.width,src.height)))
       removeColor(px.data,px.width,px.height,18)
       return imageFromRGBA(px.data,px.width,px.height)
     })}/>
-    <Row svg="eraser" disabled={!photo} title="Gomme magique" hint="Effacer un petit objet ou une tache" run={()=>setMode('eraser')}/>
-    <Row svg="upscale" disabled={!photo} title="Agrandir ×2" hint="Plus de pixels, bords lissés" run={()=>retouch('Agrandissement…',src=>{
+    <Tile svg="eraser" disabled={!photo} title="Gomme magique" hint="Effacer un petit objet ou une tache" run={()=>setMode('eraser')}/>
+    <Tile svg="upscale" disabled={!photo} title="Agrandir ×2" hint="Plus de pixels, bords lissés" run={()=>retouch('Agrandissement…',src=>{
       const k=Math.min(2,6000/Math.max(src.width,src.height)),W=Math.round(src.width*k),H=Math.round(src.height*k)
       const s=K.Surface.Make(W,H)
       s.getCanvas().drawImageRectCubic(src.img,K.XYWHRect(0,0,src.width,src.height),K.XYWHRect(0,0,W,H),1/3,1/3,null)
       s.flush()
       return {img:s.makeImageSnapshot(),width:W,height:H}
     })}/>
-    <Row svg="sticker" disabled={!photo} title="Contour autocollant" hint="Bordure blanche autour d’un sujet détouré" run={()=>retouch('Contour…',src=>{
+    <Tile svg="sticker" disabled={!photo} title="Contour autocollant" hint="Bordure blanche autour d’un sujet détouré" run={()=>retouch('Contour…',src=>{
       const r=Math.max(6,Math.round(Math.max(src.width,src.height)/60)),pad=r*2
       const s=K.Surface.Make(src.width+pad*2,src.height+pad*2),c=s.getCanvas(),p=K.Paint()
       p.setColorFilter(K.ColorFilter.MakeBlend(K.Color('#ffffff'),5))
@@ -623,7 +670,11 @@ function ToolsSheet({ctx,opts,body,scrub}:any){
       s.flush()
       return {img:s.makeImageSnapshot(),width:src.width+pad*2,height:src.height+pad*2}
     })}/>
-    <Row svg="warp" disabled={!photo} title="Déformer" hint="Perspective et inclinaison" run={()=>setMode('warp')}/>
+    <Tile svg="warp" disabled={!photo} title="Déformer" hint="Perspective et inclinaison" run={()=>setMode('warp')}/>
+    <Tile svg="filter" disabled={!photo} title="Filtres" run={()=>ctx.openSheet({name:'filters'})}/>
+    <Tile svg="sliders" disabled={!photo} title="Réglages" run={()=>ctx.openSheet({name:'adjust'})}/>
+    <Tile svg="crop" disabled={!photo} title="Recadrer" run={()=>ctx.openSheet({name:'crop'})}/>
+    <Tile svg="mask" disabled={!photo} title="Forme" run={()=>ctx.openSheet({name:'mask'})}/></View>
     <Text style={st.muted}>Les retouches créent une nouvelle version de la photo et s’annulent avec la flèche ↶.</Text></>)
 }
 
@@ -693,4 +744,8 @@ const st=StyleSheet.create({
   side:{width:18,borderRadius:9},
   rot:{position:'absolute',width:30,height:30,borderRadius:15,backgroundColor:'#fff',borderWidth:2,borderColor:ink,alignItems:'center',justifyContent:'center'},
   mini:{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:8},
+  tiles:{flexDirection:'row',flexWrap:'wrap',gap:8},
+  tile:{width:96,height:96,borderRadius:14,backgroundColor:'#2b2a35',borderWidth:1,borderColor:'#37363f',alignItems:'center',justifyContent:'center',gap:6,padding:6},
+  tileIco:{width:42,height:42,borderRadius:12,alignItems:'center',justifyContent:'center'},
+  tileText:{color:'#ecebf2',fontSize:11,fontWeight:'600',textAlign:'center'},
 })

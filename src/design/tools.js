@@ -4,6 +4,8 @@ import { ICONS } from './icons.js';
 import { qrLayer, addLayer, group, layerById } from './model.js';
 import { removeColor, inpaint, growMask, warpCorners } from './pixels.js';
 import { MOCKUPS, mockupLayers } from './presets.js';
+import { ART, deviceLayers } from './art.js';
+import { imageLayer } from './model.js';
 export { inpaint, warpCorners };
 import { qrMatrix, wifiText } from './qr.js';
 
@@ -16,16 +18,24 @@ export function renderTools(body, E, opts = {}) {
   const photo = l?.type === 'image' && l.media ? l : null;
   if (opts.run === 'qr-edit') return qrEditor(body, E, opts.layer ? layerById(E.page, opts.layer) : l);
   if (opts.run === 'cutout' && photo) return cutoutPanel(body, E, photo);
-  body.innerHTML = `<h3>Créer</h3><div class="sp-list">
-      <button class="sp-row" data-t="draw">${ICONS.pen}<span><b>Dessin</b><small>Stylo, surligneur et néon à main levée</small></span></button>
-      <button class="sp-row" data-t="qr">${ICONS.qr}<span><b>QR code</b><small>Lien, Wi-Fi ou texte</small></span></button>
-      <button class="sp-row" data-t="mockup">${ICONS.mockup}<span><b>Maquettes</b><small>Ton visuel dans un téléphone, un écran, un cadre</small></span></button></div>
-    <h3>Retouche de la photo ${photo ? '' : '<small>(sélectionne une photo)</small>'}</h3><div class="sp-list">
-      <button class="sp-row" data-t="cutout" ${photo ? '' : 'disabled'}>${ICONS.cutout}<span><b>Détourer</b><small>Supprimer l’arrière-plan</small></span></button>
-      <button class="sp-row" data-t="eraser" ${photo ? '' : 'disabled'}>${ICONS.eraser}<span><b>Gomme magique</b><small>Effacer un petit objet ou une tache</small></span></button>
-      <button class="sp-row" data-t="upscale" ${photo ? '' : 'disabled'}>${ICONS.upscale}<span><b>Agrandir ×2</b><small>Plus de pixels, bords lissés et netteté</small></span></button>
-      <button class="sp-row" data-t="sticker" ${photo ? '' : 'disabled'}>${ICONS.sticker}<span><b>Contour autocollant</b><small>Bordure blanche autour d’un sujet détouré</small></span></button>
-      <button class="sp-row" data-t="warp" ${photo ? '' : 'disabled'}>${ICONS.warp}<span><b>Déformer</b><small>Perspective et inclinaison</small></span></button></div>
+  const tile = (t, icon, label, color, disabled = false) => `<button class="sp-tool" data-t="${t}" ${disabled ? 'disabled' : ''} title="${label}"><span class="ico" style="background:${color}">${ICONS[icon]}</span>${label}</button>`;
+  body.innerHTML = `<h3>Créer</h3><div class="sp-tools">
+      ${tile('draw', 'pen', 'Dessin', 'linear-gradient(135deg,#ff9a9e,#ff5757)')}
+      ${tile('qr', 'qr', 'QR code', 'linear-gradient(135deg,#4b5563,#111827)')}
+      ${tile('mockup', 'mockup', 'Maquettes', 'linear-gradient(135deg,#667eea,#764ba2)')}
+      ${tile('chart', 'chart', 'Graphique', 'linear-gradient(135deg,#43e97b,#0ea5e9)')}
+      ${tile('frames', 'frame', 'Cadres photo', 'linear-gradient(135deg,#f6d365,#fda085)')}
+      ${tile('grid', 'grid', 'Grilles', 'linear-gradient(135deg,#a18cd1,#fbc2eb)')}</div>
+    <h3>Retouche photo ${photo ? '' : '<small>(sélectionne une photo)</small>'}</h3><div class="sp-tools">
+      ${tile('cutout', 'cutout', 'Détourer', 'linear-gradient(135deg,#7c5cff,#c792ff)', !photo)}
+      ${tile('eraser', 'eraser', 'Gomme magique', 'linear-gradient(135deg,#ff66c4,#ff9a9e)', !photo)}
+      ${tile('upscale', 'upscale', 'Agrandir ×2', 'linear-gradient(135deg,#0ea5e9,#22d3ee)', !photo)}
+      ${tile('sticker', 'sticker', 'Contour autocollant', 'linear-gradient(135deg,#f59e0b,#fde047)', !photo)}
+      ${tile('warp', 'warp', 'Déformer', 'linear-gradient(135deg,#10b981,#84cc16)', !photo)}
+      ${tile('filters', 'filter', 'Filtres', 'linear-gradient(135deg,#ef4444,#f97316)', !photo)}
+      ${tile('adjust', 'sliders', 'Réglages', 'linear-gradient(135deg,#64748b,#94a3b8)', !photo)}
+      ${tile('crop', 'crop', 'Recadrer', 'linear-gradient(135deg,#0f766e,#14b8a6)', !photo)}
+      ${tile('mask', 'mask', 'Forme', 'linear-gradient(135deg,#9333ea,#ec4899)', !photo)}</div>
     <p class="sp-hint">Les retouches créent une nouvelle version de la photo : l’originale reste dans « Importer », et tout s’annule avec Ctrl+Z.</p>`;
   body.onclick = (e) => {
     const t = e.target.closest('[data-t]')?.dataset.t;
@@ -38,6 +48,8 @@ export function renderTools(body, E, opts = {}) {
     if (t === 'upscale') return run(E, photo, upscale, 'Photo agrandie ×2');
     if (t === 'sticker') return run(E, photo, (img) => stickerOutline(img, Math.max(6, Math.round(Math.max(img.width, img.height) / 60))), 'Contour ajouté');
     if (t === 'warp') return warpPanel(body, E, photo);
+    if (t === 'chart' || t === 'frames' || t === 'grid') return E.openPanel('elements');
+    if (['filters', 'adjust', 'crop', 'mask'].includes(t)) return E.openPanel(t);
   };
 }
 
@@ -221,19 +233,21 @@ function warpPanel(body, E, l) {
 // ---------- maquettes ----------
 function mockupPanel(body, E) {
   const photo = E.selected[0]?.type === 'image' && E.selected[0].media ? E.selected[0] : null;
-  body.innerHTML = `<h3>Maquettes</h3><p class="sp-hint">${photo ? 'La photo sélectionnée sera placée dans l’écran.' : 'Sans photo sélectionnée, l’écran affiche un cadre vide où déposer une image.'}</p>
-    <div class="sp-list">${Object.entries(MOCKUPS).map(([id, m]) => `<button class="sp-row" data-mk="${id}">${ICONS.mockup}<span><b>${m.name}</b></span></button>`).join('')}</div>
-    <button class="sp-chip" data-page="1">Placer une image de la page 1 dans un téléphone</button>`;
-  body.onclick = async (e) => {
-    const id = e.target.closest('[data-mk]')?.dataset.mk;
-    if (e.target.closest('[data-page]')) {
-      const c = E.canvasOf(E.d.pages[0], { scale: Math.min(1, 1600 / Math.max(E.d.w, E.d.h)) });
-      const { storeImage } = await import('./store.js');
-      const m = await storeImage(await toBlob(c), 'Page 1');
-      await E.addMedia(m);
-      return addMockup(E, 'phone', m);
-    }
-    if (id) addMockup(E, id, photo ? E.media.find((x) => x.id === photo.media) : null);
+  const devices = Object.entries(ART).filter(([, a]) => a.screen);
+  body.innerHTML = `<h3>Maquettes</h3><p class="sp-hint">${photo ? 'La photo sélectionnée sera placée dans l’écran.' : 'L’écran est un cadre : dépose ensuite une capture ou une photo dessus.'}</p>
+    <div class="sp-grid art">${devices.map(([id, a]) => `<button class="sp-el art" data-art="${id}" title="${a.name}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`;
+  body.querySelectorAll('[data-art]').forEach((b) => {
+    const a = ART[b.dataset.art], g = b.querySelector('canvas').getContext('2d');
+    const box = 76, w = a.ratio >= 1 ? box : box * a.ratio, h = a.ratio >= 1 ? box / a.ratio : box;
+    g.save(); g.translate((88 - w) / 2, (88 - h) / 2); a.draw(g, w, h, a.colors); if (a.top) a.draw(g, w, h, a.colors, 'top'); g.restore();
+  });
+  body.onclick = (e) => {
+    const id = e.target.closest('[data-art]')?.dataset.art;
+    if (!id) return;
+    const media = photo ? E.media.find((x) => x.id === photo.media) : null;
+    const parts = deviceLayers(E.d, id, media, null, imageLayer);
+    E.change((d, p) => parts.forEach((l) => addLayer(p, l)));
+    E.select([parts[1].id]);
   };
 }
 function addMockup(E, id, media) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDesign, formatOf, addPage, addLayer, textLayer, shapeLayer } from '../src/design/model.js';
 import { TEMPLATES, templatePage } from '../src/design/templates.js';
+import { ART } from '../src/design/art.js';
 import { videoPlan, entryFor } from '../src/design/toVideo.js';
 import { warpCorners, inpaint } from '../src/design/tools.js';
 import { qrMatrix, wifiText } from '../src/design/qr.js';
@@ -13,7 +14,8 @@ test('Modèles : identifiants uniques, page complète et proportionnelle à chaq
     const d = createDesign(formatOf(id));
     for (const t of TEMPLATES) {
       const p = templatePage(t, d);
-      assert.equal(p.layers.length, t.items.length, t.id);
+      const expected = t.items.reduce((n, it) => n + (it.t === 'device' ? (ART[it.art].top ? 3 : 2) : 1), 0); // maquette : corps, écran (et dessus)
+      assert.equal(p.layers.length, expected, t.id);
       assert.ok(p.layers.every((l) => Number.isFinite(l.x + l.y + l.w + l.h) && l.w > 0 && l.h > 0), `${t.id} ${id}`);
       assert.ok(new Set(p.layers.map((l) => l.id)).size === p.layers.length);
     }

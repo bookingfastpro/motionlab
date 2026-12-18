@@ -115,3 +115,30 @@ test('PDF en octets (iPhone) et plan vidéo du design', ()=>{
   assert.equal(plan.length,8)
   assert.equal(plan.aspect,'4:5')
 })
+
+test('Bibliothèque : 82 illustrations, 100 styles de texte et 100 modèles se dessinent avec Skia', async ()=>{
+  const {ART,deviceLayers}=await import('../src/design/art.js')
+  const {TEXT_STYLES_100}=await import('../src/design/textStyles.js')
+  const {TEMPLATES:ALL}=await import('../src/design/templates.js')
+  const ink=(px)=>{let n=0;for(let i=3;i<px.length;i+=4*13)if(px[i]>20)n++;return n}
+  assert.equal(Object.keys(ART).length,82)
+  for(const [id,a] of Object.entries(ART)){
+    const s=surface(96,96),g=painter(K,s.getCanvas(),faces)
+    a.draw(g,80,80/a.ratio>96?96:80/a.ratio,a.colors);g.dispose();s.flush()
+    assert.ok(ink(s.makeImageSnapshot().readPixels(0,0,{width:96,height:96,colorType:4,alphaType:3}))>3,`illustration vide : ${id}`)
+  }
+  const d=M.createDesign(M.formatOf('ig-post'))
+  assert.equal(TEXT_STYLES_100.length,100)
+  for(const st of TEXT_STYLES_100){
+    const r=draw(d,{bg:{type:'color',color:'#808080'},layers:st.make(d,false)},new Map(),0.2)
+    let diff=0;for(let i=0;i<r.px.length;i+=4*7)if(Math.abs(r.px[i]-128)+Math.abs(r.px[i+1]-128)+Math.abs(r.px[i+2]-128)>40)diff++
+    assert.ok(diff>2,`style vide : ${st.id}`)
+  }
+  assert.equal(ALL.length,100)
+  for(const t of ALL)assert.ok(draw(d,templatePage(t,d),new Map(),0.15).px.length>0,t.id)
+  // maquette iPhone : corps, écran (cadre photo) et dessus, dans cet ordre
+  const parts=deviceLayers(d,'iphone',{id:'p',w:1170,h:2532},null,M.imageLayer)
+  assert.deepEqual(parts.map(p=>p.type),['art','image','art'])
+  assert.equal(parts[2].part,'top')
+  assert.ok(parts[1].x>parts[0].x&&parts[1].x+parts[1].w<parts[0].x+parts[0].w)
+})

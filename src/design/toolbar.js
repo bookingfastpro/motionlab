@@ -61,6 +61,8 @@ export function buildToolbar(box, E) {
     html = `${swatch('ink', l.color, 'Couleur du trait')}<label class="st-num">Épaisseur <input type="range" min="1" max="80" value="${l.width}" data-tb-in="ink-width"></label>`;
   } else if (l.type === 'qr') {
     html = `${btn('qr', ICONS.qr, 'Contenu du QR code', { text: true })}${swatch('qr-color', l.color, 'Couleur')}${swatch('qr-bg', l.bg, 'Fond')}`;
+  } else if (l.type === 'art') {
+    html = `${(l.colors || []).map((c, i) => swatch(`artc-${i}`, c, `Couleur ${i + 1}`)).join('')}${btn('effects', ICONS.effects, 'Effets', { text: true })}`;
   } else if (l.type === 'group') {
     html = btn('ungroup', ICONS.ungroup, 'Dégrouper', { text: true });
   }
@@ -132,13 +134,18 @@ function onTool(e, E, box) {
     case 'qr': return E.openPanel('tools', { run: 'qr-edit' });
     case 'qr-color': return color('Couleur du QR code', () => l.color, (c) => E.change(() => { l.color = c; }));
     case 'qr-bg': return color('Fond du QR code', () => l.bg, (c) => E.change(() => { l.bg = c; }));
+    default:
+      if (act.startsWith('artc-')) {
+        const i = +act.slice(5);
+        return color(`Couleur ${i + 1}`, () => l.colors[i], (c) => E.change(() => { l.colors = l.colors.map((x, k) => (k === i ? c : x)); }));
+      }
+      break;
     case 'opacity': return popover(b, box, `<label>Transparence <input type="range" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" data-pop="opacity"></label>`,
       (k, v) => E.live(() => sel.forEach((x) => { x.opacity = v / 100; })));
     case 'position': return E.openPanel('position');
     case 'lock': { const lock = !sel.every((x) => x.locked); return ch(() => sel.forEach((x) => { x.locked = lock; })); }
     case 'duplicate': { const c = E.change((d, p) => duplicateLayers(p, E.sel)); return E.select(c.map((x) => x.id)); }
     case 'delete': return ch((d, p) => removeLayers(p, E.sel));
-    default:
   }
 }
 

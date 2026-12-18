@@ -281,3 +281,18 @@ button.sp-fmt:hover { border-color: var(--beam); }
   .st-stage { grid-column: 1; grid-row: 2; }
   .st-panel { grid-column: auto; grid-row: auto; }
 }
+
+/* éléments dessinés et styles de texte (aperçus) */
+.sp-grid.art .sp-el { padding: 2px; background: #f2f1f7; }
+.sp-grid.art canvas { width: 100%; height: 100%; }
+.sp-tstyles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sp-ts { display: flex; flex-direction: column; gap: 3px; padding: 0; border: 1px solid var(--g600); border-radius: 10px; background: var(--g700); overflow: hidden; cursor: pointer; color: var(--muted); font-size: 11px; }
+.sp-ts:hover { border-color: var(--beam); }
+.sp-ts canvas { width: 100%; aspect-ratio: 3 / 2; display: block; }
+.sp-ts span { padding: 0 8px 6px; text-align: left; }
+.sp-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sp-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 1; padding: 6px; border-radius: 14px; border: 1px solid var(--g600); background: var(--g700); color: var(--text); font: 600 11px var(--ui); cursor: pointer; text-align: center; }
+.sp-tool:hover:not(:disabled) { border-color: var(--beam); }
+.sp-tool:disabled { opacity: .4; cursor: default; }
+.sp-tool .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; }
+.sp-tool .ico svg { width: 22px; height: 22px; }

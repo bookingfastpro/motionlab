@@ -1,7 +1,10 @@
 // Modèles du mode Image. Chaque modèle est décrit en proportions de la page (x, y, largeur, hauteur en fractions,
 // tailles de texte en fraction du petit côté) : il s'adapte à tous les formats (carré, story, A4, bannière…).
 // Les cadres photo restent vides : on y dépose ses propres photos.
-import { newPage, uid } from './model.js';
+import { newPage, uid, imageLayer } from './model.js';
+import { ART, artLayer, deviceLayers } from './art.js';
+import { textHeight } from './render.js';
+import { MORE_TEMPLATES } from './templates2.js';
 
 const BASE = { rot: 0, opacity: 1, locked: false, hidden: false };
 // Raccourcis de description
@@ -11,7 +14,7 @@ const F = (x, y, w, h, o = {}) => ({ t: 'frame', x, y, w, h, ...o });
 const solid = (color) => ({ type: 'color', color });
 const grad = (a, b, angle = 135) => ({ type: 'gradient', angle, stops: [{ at: 0, color: a }, { at: 1, color: b }] });
 
-export const TEMPLATES = [
+const BASE_TEMPLATES = [
   // ---------- réseaux sociaux ----------
   { id: 'promo', name: 'Promo -30 %', cat: 'Promotions', tags: 'soldes réduction offre', bg: solid('#ffde59'), items: [
     S('ellipse', 0.55, -0.15, 0.7, 0.7, { fill: '#ff5757' }),
@@ -143,35 +146,57 @@ export const TEMPLATES = [
   ] },
 ];
 
+export const TEMPLATES = [...BASE_TEMPLATES, ...MORE_TEMPLATES];
+
 /** Construit une page à partir du modèle, aux dimensions du design. */
 export function templatePage(t, d) {
   const m = Math.min(d.w, d.h);
   const page = newPage(t.bg);
-  page.layers = t.items.map((it) => {
+  page.layers = t.items.flatMap((it) => {
     const x = it.x * d.w, y = it.y * d.h, w = it.w * d.w;
     const common = { ...BASE, id: uid(), x, y, w, rot: it.rot || 0 };
     if (it.t === 'text') {
-      const size = it.size * m;
-      const lines = String(it.text).split('\n').length;
-      const h = size * (it.lineHeight || 1.2) * lines;
-      return {
-        ...common, type: 'text', name: 'Texte', h, text: it.text, font: it.font || 'Montserrat', size, weight: it.weight ?? 400,
-        italic: !!it.italic, underline: false, strike: false, upper: false, align: it.align || 'center', color: it.color || '#1b1a22',
-        lineHeight: it.lineHeight || 1.2, letter: it.letter || 0, list: 'none', stroke: it.stroke ? { ...it.stroke, width: it.stroke.width } : null,
-        shadow: it.shadow || null, highlight: null, curve: 0, gradient: null, autoSize: true,
+      const { t: _t, x: _x, y: _y, w: _w, size: s0, text, rot: _r, ...rest } = it;
+      const size = s0 * m;
+      const lines = String(text).split('\n').length;
+      const h = size * (it.lineHeight || 1.2) * lines + (it.box ? size * 0.6 : 0);
+      const l = {
+        ...common, type: 'text', name: 'Texte', h, text, font: 'Montserrat', size, weight: 400,
+        italic: false, underline: false, strike: false, upper: false, align: 'center', color: '#1b1a22',
+        lineHeight: 1.2, letter: 0, list: 'none', stroke: null, shadow: null, highlight: null, curve: 0, gradient: null, autoSize: true,
+        ...rest,
       };
+      // texte qui passe sur plusieurs lignes : la boîte s'agrandit vers le bas (le haut reste en place)
+      try { l.h = Math.max(l.h, textHeight(l)); } catch { /* pas de mesure (tests hors navigateur) */ }
+      return [l];
     }
     if (it.t === 'shape') {
       const line = ['line', 'dashed', 'arrowLine'].includes(it.shape);
-      return {
+      return [{
         ...common, type: 'shape', name: 'Forme', shape: it.shape, h: it.h * d.h, fill: it.fill === undefined ? (line ? null : '#7c5cff') : it.fill,
-        gradient: null, stroke: it.stroke || null, strokeWidth: (it.strokeWidth || 0) * m, dash: 'solid', radius: it.radius || 0, shadow: it.shadow || null,
-      };
+        gradient: it.gradient || null, stroke: it.stroke || null, strokeWidth: (it.strokeWidth || 0) * m, dash: it.dash || 'solid', radius: it.radius || 0,
+        shadow: it.shadow || null, opacity: it.opacity ?? 1,
+      }];
     }
-    return {
+    if (it.t === 'art') {
+      // illustration : largeur en fraction de la page, hauteur selon ses proportions (sauf si `h` est donné)
+      const a = ART[it.art];
+      const h = it.h ? it.h * d.h : w / a.ratio;
+      return [artLayer(d, it.art, { x, y, w, h, rot: it.rot || 0, colors: it.colors || [...a.colors], opacity: it.opacity ?? 1 })];
+    }
+    if (it.t === 'device') {
+      // maquette : hauteur en fraction du petit côté, centrée sur (cx, cy) ; l'écran reste un cadre photo
+      const a = ART[it.art];
+      const h = it.size * m, wd = h * a.ratio;
+      const box = { x: it.cx * d.w - wd / 2, y: it.cy * d.h - h / 2, w: wd, h };
+      const parts = deviceLayers(d, it.art, null, box, imageLayer);
+      if (it.colors) parts.filter((p) => p.type === 'art').forEach((p) => { p.colors = [...it.colors]; });
+      return parts;
+    }
+    return [{
       ...common, type: 'image', name: 'Cadre photo', h: it.h * d.h, media: null, crop: { x: 0, y: 0, w: 1, h: 1 }, flipX: false, flipY: false,
-      mask: it.mask || 'none', radius: it.radius || 0, adjust: {}, filter: null, stroke: null, shadow: null, fade: null, warp: null,
-    };
+      mask: it.mask || 'none', radius: it.radius || 0, adjust: {}, filter: null, stroke: it.stroke || null, shadow: it.shadow || null, fade: null, warp: null,
+    }];
   });
   return page;
 }

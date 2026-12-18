@@ -13,6 +13,8 @@ import { chooseFont } from '../fontPicker.js';
 import { exportImage, exportPDF, ensureFonts } from './render.js';
 import { deliverFile } from '../native.js';
 import { brand, saveBrand } from './brand.js';
+import { ART, artLayer, deviceLayers, isDevice } from './art.js';
+import { TEXT_STYLES_100, TEXT_CATS } from './textStyles.js';
 import { PALETTE, GRADIENTS, GRIDS, gridFrames, STYLE_NAMES, TEXT_STYLES, FONT_PAIRS, EMOJIS, hexA, isDark, parseChart, chartLayers } from './presets.js';
 export { PALETTE, GRADIENTS, TEXT_STYLES };
 
@@ -90,11 +92,14 @@ const RENDER = {
       <h3>Cadres photo</h3><p class="sp-hint">Glisse ou dépose une photo dedans : elle s’ajuste toute seule.</p>
       <div class="sp-grid">${Object.keys(MASKS).map((m) => `<button class="sp-el frame" data-frame="${m}" data-q="cadre ${esc(MASKS[m].toLowerCase())}" title="Cadre ${esc(MASKS[m])}">${m === 'none' ? '<svg viewBox="0 0 44 44" width="44" height="44"><rect width="44" height="44" fill="currentColor"/></svg>' : `<svg viewBox="0 0 44 44" width="44" height="44"><path d="${svgPath(maskPath(m, 44, 44, 0.2))}" fill="currentColor"/></svg>`}</button>`).join('')}</div>
       <h3>Grilles photo</h3><div class="sp-grid">${GRIDS.map((g, i) => `<button class="sp-el grid" data-grid="${i}" data-q="grille collage ${g.length} photos" title="Grille de ${g.length} photos"><svg viewBox="0 0 44 44" width="44" height="44">${g.map(([x, y, w, h]) => `<rect x="${x * 44 + 1}" y="${y * 44 + 1}" width="${w * 44 - 2}" height="${h * 44 - 2}" rx="2" fill="currentColor"/>`).join('')}</svg></button>`).join('')}</div>
+      ${[...new Set(Object.values(ART).map((a) => a.cat))].map((cat) => `<h3>${esc(cat)}</h3>${cat.startsWith('Maquettes') ? '<p class="sp-hint">Dépose une capture ou une photo sur l’écran : elle s’ajuste toute seule.</p>' : ''}
+        <div class="sp-grid art">${Object.entries(ART).filter(([, a]) => a.cat === cat).map(([id, a]) => `<button class="sp-el art" data-art="${id}" data-q="${esc(`${a.name} ${cat}`.toLowerCase())}" title="${esc(a.name)}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`).join('')}
       <h3>Autocollants</h3><div class="sp-grid">${emojis.map((m) => `<button class="sp-el emoji" data-emoji="${m}" data-q="autocollant emoji">${m}</button>`).join('')}</div>
       <h3>Pratique</h3><div class="sp-list">
         <button class="sp-row" data-extra="qr" data-q="qr code lien">${ICONS.qr}<span><b>QR code</b><small>Un lien, un Wi-Fi ou un texte à scanner</small></span></button>
         <button class="sp-row" data-extra="chart" data-q="graphique diagramme barres">${ICONS.chart}<span><b>Graphique</b><small>Barres à partir de tes chiffres</small></span></button>
       </div>`;
+    drawArtPreviews(body);
     body.oninput = (e) => {
       const q = e.target.value.toLowerCase().trim();
       body.querySelectorAll('[data-q]').forEach((b) => { b.hidden = q && !b.dataset.q.includes(q); });
@@ -102,6 +107,14 @@ const RENDER = {
     body.onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.art) {
+        const id = b.dataset.art;
+        if (!isDevice(id)) return E.addLayer(artLayer(E.d, id));
+        // maquette : corps, écran (cadre photo) et dessus, séparés pour pouvoir changer l'image de l'écran
+        const parts = deviceLayers(E.d, id, null, null, imageLayer);
+        E.change((d, p) => parts.forEach((l) => addLayer(p, l)));
+        return E.select([parts[1].id]);
+      }
       if (b.dataset.shape) return E.addLayer(shapeLayer(E.d, b.dataset.shape, { fill: b.dataset.shape.includes('line') ? null : brand().colors[0] || '#7c5cff' }));
       if (b.dataset.frame) {
         const s = Math.round(Math.min(E.d.w, E.d.h) * 0.45);
@@ -130,7 +143,14 @@ const RENDER = {
       <button class="sp-big" data-add="body"><span>Ajouter un peu de texte</span></button>
       ${b.titleFont ? `<h3>Ta marque</h3><button class="sp-big" data-brand="1"><b style="font-family:'${esc(b.titleFont)}';font-size:20px">Titre de marque</b></button>` : ''}
       <h3>Combinaisons de polices</h3><div class="sp-pairs">${pairs.map(([t, s, name], i) => `<button class="sp-pair" data-pair="${i}"><b style="font-family:'${esc(t)}'">${esc(name)}</b><small style="font-family:'${esc(s)}'">Texte d’accompagnement</small></button>`).join('')}</div>
-      <h3>Styles de texte</h3><div class="sp-styles">${styles.map(([id, name]) => `<button class="sp-style st-${id}" data-style="${id}">${esc(name)}</button>`).join('')}</div>`;
+      <h3>Effets rapides</h3><div class="sp-styles">${styles.map(([id, name]) => `<button class="sp-style st-${id}" data-style="${id}">${esc(name)}</button>`).join('')}</div>
+      <input type="search" class="sp-search" placeholder="Rechercher parmi 100 styles" aria-label="Rechercher un style de texte">
+      ${TEXT_CATS.map((cat) => `<h3>${esc(cat)}</h3><div class="sp-tstyles">${TEXT_STYLES_100.filter((t) => t.cat === cat).map((t) => `<button class="sp-ts" data-ts="${t.id}" data-q="${esc(`${t.name} ${cat}`.toLowerCase())}" title="${esc(t.name)}"><canvas width="150" height="100"></canvas><span>${esc(t.name)}</span></button>`).join('')}</div>`).join('')}`;
+    drawTextPreviews(body, isDark(E.page.bg));
+    body.oninput = (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      body.querySelectorAll('[data-ts]').forEach((b) => { b.hidden = q && !b.dataset.q.includes(q); });
+    };
     Promise.allSettled(pairs.flatMap(([t, s]) => [document.fonts?.load(`800 20px "${t}"`), document.fonts?.load(`400 14px "${s}"`)]));
     body.onclick = async (e) => {
       const btn = e.target.closest('button');
@@ -146,6 +166,14 @@ const RENDER = {
         title.y -= sub.h / 2; sub.y -= sub.h / 2;
         E.change((d, p) => { addLayer(p, title); addLayer(p, sub); });
         return E.select([title.id, sub.id]);
+      }
+      if (btn.dataset.ts) {
+        const st = TEXT_STYLES_100.find((t) => t.id === btn.dataset.ts);
+        const layers = st.make(E.d, isDark(E.page.bg));
+        await ensureFonts({ pages: [{ layers }] });
+        layers.forEach((l) => fitted(l));
+        E.change((d, p) => layers.forEach((l) => addLayer(p, l)));
+        return E.select(layers.map((l) => l.id));
       }
       if (btn.dataset.style) {
         const l = textLayer(E.d, 'title', { text: 'Style', color });
@@ -640,4 +668,31 @@ function addChart(E) {
   const layers = chartLayers(E.d, rows, brand().colors.length ? brand().colors : undefined);
   E.change((dd, p) => layers.forEach((l) => addLayer(p, l)));
   E.select(layers.map((l) => l.id));
+}
+
+// ---------- aperçus dessinés au fil de l'eau ----------
+async function drawArtPreviews(body) {
+  for (const b of body.querySelectorAll('[data-art]')) {
+    if (!body.isConnected) return;
+    const a = ART[b.dataset.art], c = b.querySelector('canvas'), g = c.getContext('2d');
+    const box = 76, w = a.ratio >= 1 ? box : box * a.ratio, h = a.ratio >= 1 ? box / a.ratio : box;
+    g.clearRect(0, 0, 88, 88);
+    g.save(); g.translate((88 - w) / 2, (88 - h) / 2);
+    a.draw(g, w, h, a.colors); if (a.top) a.draw(g, w, h, a.colors, 'top');
+    g.restore();
+    await new Promise((r) => setTimeout(r));
+  }
+}
+const previewDesign = { kind: 'design', w: 1080, h: 720, unit: 'px', media: [], pages: [] };
+async function drawTextPreviews(body, dark) {
+  const { renderPage } = await import('./render.js');
+  for (const b of body.querySelectorAll('[data-ts]')) {
+    if (!body.isConnected) return;
+    const st = TEXT_STYLES_100.find((t) => t.id === b.dataset.ts);
+    const page = { bg: { type: 'color', color: dark ? '#17161d' : '#ffffff' }, layers: st.make(previewDesign, dark) };
+    await ensureFonts({ pages: [page] });
+    const c = b.querySelector('canvas');
+    renderPage(c.getContext('2d'), previewDesign, page, new Map(), { scale: c.width / previewDesign.w, quality: 'preview' });
+    await new Promise((r) => setTimeout(r));
+  }
 }
