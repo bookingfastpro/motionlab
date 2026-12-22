@@ -22,7 +22,7 @@ import {ElementEditor,ElementLayer} from './elementEditor'
 import {elementItem} from './elementOptions.mjs'
 import {OpeningFrame,ScrubValue,Manipulate,Exporting,ExportOptions,SoundLevels} from './preview'
 import {Home,Icon,Tap,Gallery,AutoDemo,tools,library} from './ui'
-import {materialize,montage,clearOverlays,onProxyReady} from './graphics'
+import {materialize,montage,clearOverlays,onProxyReady,proxiesPending,trimProxies} from './graphics'
 import {overlayCache} from './textures.mjs'
 import {projectAction} from './projects'
 import {Asset} from 'expo-asset'
@@ -144,7 +144,8 @@ function Studio(){
     let timer:ReturnType<typeof setTimeout>|undefined
     const cancel=new Promise<null>(resolve=>{
       setCancelPick(()=>()=>resolve(null))
-      timer=setTimeout(()=>resolve(null),300000)
+      // Une longue 4K venant d'iCloud peut demander plusieurs minutes. « Annuler » reste disponible.
+      timer=setTimeout(()=>resolve(null),3600000)
     })
     try{return await Promise.race([launch(),cancel])}
     finally{clearTimeout(timer);setCancelPick(null)}
@@ -167,6 +168,7 @@ function Studio(){
   const stopAt=useRef<number|null>(null)
   // Copie légère terminée pendant la lecture : l'aperçu y bascule à la prochaine pause.
   const proxySwap=useRef(false)
+  const swapTimer=useRef<ReturnType<typeof setTimeout>>(undefined)
   const settle=useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(()=>()=>clearTimeout(settle.current),[])
   function transport(t=s.time,go=false,end:number|null=null){
@@ -270,9 +272,17 @@ function Studio(){
   },[project,revision])
   useEffect(()=>onProxyReady(name=>{
     if(!project||!s.media.some((m:any)=>m.file&&name.endsWith('-'+m.file+'.mp4')))return
-    if(s.playing)proxySwap.current=true
-    else rev(n=>n+1)
+    // Regrouper les copies : un seul rechargement du lecteur pour plusieurs vidéos.
+    if(swapTimer.current&&proxiesPending())return
+    clearTimeout(swapTimer.current)
+    swapTimer.current=setTimeout(()=>{
+      swapTimer.current=undefined
+      if(s.playing)proxySwap.current=true
+      else rev(n=>n+1)
+    },proxiesPending()?15000:800)
   }),[project])
+  useEffect(()=>()=>{clearTimeout(swapTimer.current);swapTimer.current=undefined},[project])
+  useEffect(()=>{if(ios&&project)trimProxies()},[project?.id])
   useEffect(()=>{
     if(!plan?.raw||!showFirst)return
     const fallback=setTimeout(()=>opening(false),2500)
@@ -316,11 +326,23 @@ function Studio(){
       await picker(()=>Pick.launchImageLibraryAsync({mediaTypes:['images','videos'],allowsMultipleSelection:true,orderedSelection:true,selectionLimit:layout?layout.slots-existing.length:0,quality:1,videoExportPreset:Pick.VideoExportPreset.Passthrough}))
     if(!assets||assets.canceled)return
     if(layout&&assets.assets.length+existing.length!==layout.slots)throw Error('Sélectionne exactement '+(layout.slots-existing.length)+' photos ou vidéos.')
-    const media=[...existing]
+    const media=[...existing],failed:string[]=[]
     for(const [index,a] of assets.assets.entries()){
       setBusy('Import · '+(index+1)+' / '+assets.assets.length)
-      media.push(await importAsset(a,audio?'audio':'type' in a&&a.type==='video'?'video':'image'))
+      try{
+        if((Paths.availableDiskSpace??Infinity)<5e8)throw Error('il reste moins de 500 Mo sur l’iPhone')
+        media.push(await importAsset(a,audio?'audio':'type' in a&&a.type==='video'?'video':'image'))
+      }catch(e:any){
+        // Un modèle exige tous ses médias. Sinon, garder les fichiers déjà importés.
+        if(layout){discardFiles(media.filter(m=>!existing.includes(m)));throw e}
+        failed.push(((a as any).fileName||(a as any).name||'Fichier '+(index+1))+' : '+(e?.message||e))
+      }finally{
+        // Copie déposée par le sélecteur : inutile après l'import, elle doublerait l'espace occupé.
+        if(a.uri.startsWith(Paths.cache.uri))try{new File(a.uri).delete()}catch{ /* déjà retirée */ }
+      }
     }
+    if(!media.length)throw Error('Import impossible.\n'+failed.slice(0,4).join('\n'))
+    if(failed.length)Alert.alert(failed.length+(failed.length>1?' fichiers non importés':' fichier non importé'),failed.slice(0,4).join('\n'))
     if(initial){
       activate();s.aspect=format;s.media.push(...media)
       edit.appendClips(media.map(m=>m.id));s.selectedId=null

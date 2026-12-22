@@ -108,8 +108,15 @@ function restore(json) {
 /** À appeler juste AVANT une modification. */
 export function checkpoint() {
   undoStack.push(snapshot());
-  if (undoStack.length > 200) undoStack.shift();
   redoStack.length = 0;
+  // Un plan stabilisé pèse lourd : borner aussi la mémoire, en gardant toujours quelques étapes.
+  let size = 0, keep = 0;
+  while (keep < undoStack.length && keep < 200) {
+    size += undoStack[undoStack.length - 1 - keep].length;
+    if (keep >= 5 && size > 32e6) break;
+    keep++;
+  }
+  if (keep < undoStack.length) undoStack.splice(0, undoStack.length - keep);
 }
 export function undo() {
   if (!undoStack.length) return;

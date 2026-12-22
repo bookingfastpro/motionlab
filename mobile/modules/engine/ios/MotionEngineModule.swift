@@ -166,6 +166,8 @@ public final class MotionEngineModule: Module {
                   fps == 30 || fps == 60 else { throw invalid }
             let asset = AVURLAsset(url:url)
             guard let track = asset.tracks(withMediaType:.video).first else { throw invalid }
+            // L'export est prioritaire : pas deux encodages 4K en même temps.
+            while self.exporting != nil { Thread.sleep(forTimeInterval:0.5) }
             try fastProxy(asset:asset,track:track,dest:folder.appendingPathComponent(name),
                           maxSide:1280,srcPath:uri,fps:fps)
         }.runOnQueue(DispatchQueue(label:"motion.native.proxies",qos:.utility))
@@ -278,12 +280,16 @@ public final class MotionEngineModule: Module {
             self?.exporting = token
             DispatchQueue.main.async {
                 guard UIApplication.shared.applicationState != .background else {
+                    if self?.exporting === token { self?.exporting = nil }
                     promise.reject("INTERRUPTED","Export interrompu en arrière-plan.")
                     return
                 }
                 let shield = ExportGuard(token)
                 DispatchQueue.global(qos:.userInitiated).async {
-                    defer { DispatchQueue.main.async { shield.end() } }
+                    defer {
+                        if self?.exporting === token { self?.exporting = nil }
+                        DispatchQueue.main.async { shield.end() }
+                    }
                     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
                     do {
                         let movie = try Movie(plan,token)

@@ -5,6 +5,7 @@ import {groupWords} from '../src/text.js'
 import {mediaOf} from '../src/state.js'
 import {hop,planCuts,keptRanges,presets} from '../src/derushPlan.js'
 import {processVoice} from '../src/voiceclean.js'
+import {voiceBlocks} from './voiceBlocks.mjs'
 
 async function weights(vad:boolean){
   const name=vad?'ggml-silero-v6.2.0.bin':'ggml-tiny.bin'
@@ -58,19 +59,37 @@ export async function captions(clips:any[],notify:(s:string)=>void){
 
 export async function cleaned(c:any,out:File,progress?:(p:number)=>void){
   const sr=48000
-  const samples=new Int16Array(await pcm(c,sr))
-  const audio=Float32Array.from(samples,v=>v/32768)
-  const [ch]=await processVoice([audio],sr,{nr:c.denoise||0,iso:!!c.isolate},progress)
-  const data=new Uint8Array(44+ch.length*2)
-  const view=new DataView(data.buffer)
-  data.set(new TextEncoder().encode('RIFF    WAVEfmt '));data.set(new TextEncoder().encode('data'),36)
-  for(const [at,n] of [[4,data.length-8],[16,16],[24,sr],[28,sr*2],[40,data.length-44]])view.setUint32(at,n,true)
-  for(const [at,n] of [[20,1],[22,1],[32,2],[34,16]])view.setUint16(at,n,true)
-  let prev=0
-  for(let i=0;i<ch.length;i++){
-    const x=c.enhance?Math.tanh(ch[i]*1.65+.42*(ch[i]-prev)):ch[i]
-    view.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true)
-    prev=ch[i]
+  if(!out.exists)out.create()
+  const file=out.open()
+  let total=0,prev=0,complete=false
+  try{
+    await file.writeBytes(new Uint8Array(44))
+    await voiceBlocks(c.out-c.in,sr,
+      async(from:number,to:number)=>new Int16Array(await pcm({...c,in:c.in+from,out:c.in+to},sr)),
+      async(samples:Int16Array,at:(p:number)=>number)=>{
+        const audio=new Float32Array(samples.length)
+        for(let i=0;i<samples.length;i++)audio[i]=samples[i]/32768
+        return (await processVoice([audio],sr,{nr:c.denoise||0,iso:!!c.isolate},(p:number)=>progress?.(at(p))))[0]
+      },
+      async(ch:Float32Array)=>{
+        const data=new Uint8Array(ch.length*2),view=new DataView(data.buffer)
+        for(let i=0;i<ch.length;i++){
+          const x=c.enhance?Math.tanh(ch[i]*1.65+.42*(ch[i]-prev)):ch[i]
+          view.setInt16(i*2,Math.max(-1,Math.min(1,x))*32767,true)
+          prev=ch[i]
+        }
+        await file.writeBytes(data)
+        total+=data.length
+      })
+    const head=new Uint8Array(44),view=new DataView(head.buffer)
+    head.set(new TextEncoder().encode('RIFF    WAVEfmt '));head.set(new TextEncoder().encode('data'),36)
+    for(const [at,n] of [[4,total+36],[16,16],[24,sr],[28,sr*2],[40,total]])view.setUint32(at,n,true)
+    for(const [at,n] of [[20,1],[22,1],[32,2],[34,16]])view.setUint16(at,n,true)
+    file.offset=0
+    await file.writeBytes(head)
+    complete=true
+  }finally{
+    file.close()
+    if(!complete)try{out.delete()}catch{ /* jamais créé */ }
   }
-  await out.write(data)
 }

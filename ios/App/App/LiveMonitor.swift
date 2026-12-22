@@ -549,6 +549,12 @@ struct LiveComposition {
     let composition = AVMutableComposition()
     let video: AVMutableVideoComposition?
     let audio = AVMutableAudioMix()
+    // Chaque modification reconstruit le montage. Ne pas rouvrir les mêmes rushs à chaque fois.
+    private static let library: NSCache<NSURL, AVURLAsset> = {
+        let store = NSCache<NSURL, AVURLAsset>()
+        store.countLimit = 48
+        return store
+    }()
     init(_ plan: JSObject, _ directory: URL, _ token: Progress, exportFPS: Int32? = nil, workspace: URL? = nil) throws {
         guard let visuals = plan["visual"] as? [JSObject], let sounds = plan["audio"] as? [JSObject],
               let background = plan["background"] as? String else { throw badPreview }
@@ -565,10 +571,12 @@ struct LiveComposition {
             guard !token.isCancelled, let file = c["file"] as? String, file != ".", file != "..",
                   !file.isEmpty, file == (file as NSString).lastPathComponent else { throw badPreview }
             let folder = file.hasPrefix("source-") ? (workspace ?? directory) : directory
-            let asset = sources[file] ?? AVURLAsset(url:folder.appendingPathComponent(file),
+            let address = folder.appendingPathComponent(file)
+            let asset = sources[file] ?? LiveComposition.library.object(forKey:address as NSURL) ?? AVURLAsset(url:address,
                 options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
             sources[file] = asset
             guard let src = asset.tracks(withMediaType:type).first else { throw badPreview }
+            LiveComposition.library.setObject(asset,forKey:address as NSURL)
             let start = stamp(num(c,"start"))
             let overlap = stamp(num(c,"overlap"))
             let first = CMTimeSubtract(start,overlap)

@@ -72,16 +72,57 @@ export function onProxyReady(fn:(name:string)=>void){
 let away=0
 AppState.addEventListener('change',value=>{if(value!=='active')away++})
 const retries=new Map<string,number>()
+// Une copie à la fois, et seulement pour le projet ouvert : dix vidéos 4K importées
+// ne laissent pas dix conversions derrière un projet refermé.
+const queued:{file:string,run:()=>Promise<void>,drop:(e:Error)=>void}[]=[]
+let converting=false
+export const proxiesPending=()=>converting||queued.length>0
+async function convertNext(){
+  if(converting)return
+  converting=true
+  try{
+    for(let next=queued.shift();next;next=queued.shift()){
+      if(!s.media.some((m:any)=>m.file===next!.file))next.drop(Error('Copie abandonnée'))
+      else if((Paths.availableDiskSpace??Infinity)<1.5e9)next.drop(Error('Espace insuffisant pour la copie légère'))
+      else await next.run()
+    }
+  }finally{converting=false}
+}
+/** Libère les copies légères des autres projets. Elles sont refaites à la demande. */
+export function trimProxies(){
+  try{
+    const files=cache.list().filter((f):f is File=>f instanceof File&&f.name.startsWith('source-preview-'))
+    const other=files.filter(f=>!s.media.some((m:any)=>m.file&&f.name.endsWith('-'+m.file+'.mp4')))
+      .sort((a,b)=>(a.modificationTime||0)-(b.modificationTime||0))
+    let total=files.reduce((n,f)=>n+(f.size||0),0)
+    const limit=(Paths.availableDiskSpace??Infinity)<4e9?0:3e9
+    for(const f of other){
+      if(total<=limit)break
+      total-=f.size||0
+      f.delete()
+    }
+  }catch{ /* cache déjà purgé par iOS */ }
+}
 function makeProxy(file:string,name:string,fps:number){
-  const before=away
-  if(!jobs.has(name))jobs.set(name,engine.proxy(new File(root,file).uri,cache.uri,name,fps)
-    .then(()=>{for(const fn of proxyListeners)fn(name)},(e:any)=>{
-      const count=(retries.get(name)||0)+1
-      retries.set(name,count)
-      if(count>3||before===away&&AppState.currentState==='active')refused.add(name)
-      throw e
-    })
+  let before=away
+  if(!jobs.has(name))jobs.set(name,new Promise<void>((resolve,drop)=>{
+    queued.push({file,drop,run:async()=>{
+      before=away
+      try{
+        await engine.proxy(new File(root,file).uri,cache.uri,name,fps)
+        resolve()
+        setTimeout(()=>{for(const fn of proxyListeners)fn(name)},0)
+      }catch(e:any){convertFailed(e);drop(e)}
+    }})
+  })
     .finally(()=>jobs.delete(name)))
+  // Prévenir une fois la file avancée : « reste-t-il des copies ? » donne alors la bonne réponse.
+  function convertFailed(_:any){
+    const count=(retries.get(name)||0)+1
+    retries.set(name,count)
+    if(count>3||before===away&&AppState.currentState==='active')refused.add(name)
+  }
+  convertNext()
   return jobs.get(name)!
 }
 export async function materialize(plan:any,clips:any[],active=()=>true,preview=false,batch?:ReturnType<typeof overlayCache>,report?:(label:string)=>void,media:any[]=s.media,idle=()=>false){

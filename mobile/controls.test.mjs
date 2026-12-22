@@ -1,3 +1,5 @@
+import {voiceBlocks} from './voiceBlocks.mjs'
+import {state as editState,checkpoint,resetHistory,getHistory} from '../src/state.js'
 import {buildPlan} from './model.mjs'
 import {readFileSync} from 'node:fs'
 import {processPixels} from '../src/effects.js'
@@ -255,4 +257,40 @@ test('Réglages de base : une seule application, dans la table sur iPhone, hors 
     assert.equal(item.brightness+(item.grade?.brightness||0),20,platform)
     assert.equal(item.brightness,platform==='ios'?0:20,platform)
   }
+})
+
+test('Longue voix : traitée par tranches, sans trou ni saut au raccord',async()=>{
+  const sr=1000,duration=700,parts=[];let largest=0
+  const source=i=>Math.sin(i/50)
+  await voiceBlocks(duration,sr,
+    async(a,b)=>{const from=Math.round(a*sr),n=Math.round(b*sr)-from;largest=Math.max(largest,n);return Float32Array.from({length:n},(_,i)=>source(from+i))},
+    async x=>x,async x=>{parts.push(...x)})
+  assert.equal(parts.length,duration*sr)
+  assert.ok(largest<=121*sr*1.01)
+  for(let i=0;i<parts.length;i++)if(Math.abs(parts[i]-source(i))>1e-5)assert.fail('écart à '+i)
+  const short=[];await voiceBlocks(90,sr,async(a,b)=>new Float32Array((b-a)*sr),async x=>x,async x=>{short.push(x.length)})
+  assert.equal(short.length,1)
+})
+test('Annuler : l’historique d’un gros projet reste borné, avec au moins cinq étapes',()=>{
+  const clips=editState.clips
+  try{
+    resetHistory()
+    editState.clips=[{id:'lourd',data:'x'.repeat(4e6)}]
+    for(let i=0;i<30;i++)checkpoint()
+    const {undo}=getHistory(200)
+    assert.ok(undo.length>=5&&undo.reduce((n,x)=>n+x.length,0)<=33e6,String(undo.length))
+    editState.clips=[{id:'très lourd',data:'x'.repeat(2e7)}]
+    for(let i=0;i<9;i++)checkpoint()
+    assert.equal(getHistory(200).undo.length,5)
+    resetHistory();editState.clips=[]
+    for(let i=0;i<250;i++)checkpoint()
+    assert.equal(getHistory(300).undo.length,200)
+  }finally{resetHistory();editState.clips=clips}
+})
+test('80 vidéos 4K animées : aperçu à 30 i/s et export à 60 i/s au lieu d’un refus',()=>{
+  const media=Array.from({length:80},(_,i)=>({id:'m'+i,type:'video',file:i+'.mov',width:3840,height:2160,duration:60,fps:60}))
+  const clips=media.map((m,i)=>({id:'c'+i,mediaId:m.id,track:'V1',start:i*8,in:0,out:8,speed:1,volume:1,scale:1,x:0,y:0,opacity:1,animIn:{type:'fade',dur:.4}}))
+  const st={aspect:'9:16',background:'#000000',tracks:[{id:'V1',kind:'video'}],media,clips}
+  assert.equal(buildPlan(st,'ios').fps,30)
+  assert.equal(buildPlan(st,'ios',1080,{fps:60,bitrate:12000000}).fps,60)
 })

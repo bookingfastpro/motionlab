@@ -86,12 +86,22 @@ export function exportSettings(format,short,fps,mbps=0){
   const recommended=Math.round(Math.max(5,Math.min(100,12*(width*height/2073600)*(fps/30)**.75)))
   return {width,height,short,fps,recommended,bitrate:(mbps||recommended)*1000000}
 }
+// Au-delà d'environ 36 000 poses (10 min animées à 60 i/s), l'aperçu passe à 30 i/s
+// au lieu d'échouer. L'export garde la cadence choisie, avec un plafond plus haut.
+const tooLong='Montage animé trop long pour cette version'
 /** @param {{fps?: number,bitrate?: number}|null} [settings] */
 export function buildPlan(s,platform,short=720,settings=null){
+  try{return composePlan(s,platform,short,settings)}
+  catch(e){
+    if(settings||e.message!==tooLong)throw e
+    return composePlan(s,platform,short,null,30)
+  }
+}
+function composePlan(s,platform,short,settings,limited=0){
   const {width,height}=outputSize(s.aspect,short)
   const sources=new Map(s.media.map(m=>[m.id,m]))
   const interpolated=platform==='ios'&&s.clips.some(c=>c.retime&&c.speed<1&&!c.audioOnly)
-  const fps=settings?.fps??(interpolated?60:previewRate(s.clips,sources))
+  const fps=settings?.fps??(limited||(interpolated?60:previewRate(s.clips,sources)))
   const {incoming}=modelCuts(s)
   const visual=[],audio=[],warnings=new Set()
   let length=0,frames=0
@@ -150,7 +160,7 @@ export function buildPlan(s,platform,short=720,settings=null){
     if(grid)item.firstFrame=grid.first
     const timeAt=grid?.at??(i=>c.start+i/fps)
     const count=animated?(grid?.count??Math.max(1,Math.ceil(duration*fps-1e-7))):1
-    if((frames+=count)>36000)throw Error('Montage animé trop long pour cette version')
+    if((frames+=count)>(settings||limited?108000:36000))throw Error(tooLong)
     item.poses=Array.from({length:count},(_,i)=>modelPose(c,timeAt(i),width,height,title?width:m.width||width,title?height:m.height||height,true))
     if(c.mask&&c.mask!=='none')for(const p of item.poses){
       const size=Math.min(p[8],p[9])
