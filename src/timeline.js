@@ -10,6 +10,7 @@ import { visibleKeys } from './effects.js';
 import { TRANSITIONS } from './transitions.js';
 import { toggleMarker } from './capcut.js';
 import { edgeSpeed, insertionPlan } from './reorder.js';
+import { rowScroll } from './rowScroll.js';
 import { selectedLane, blockAt, timeOnBlock } from './playheadSelection.js';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +71,9 @@ export function init() {
     const t = Math.max(0, Math.min(projectDuration(), scrollEl.scrollLeft / state.pps));
     if (Math.abs(t - state.time) > 1e-4) player.seek(t);
   }, { passive: true });
+  // La règle et la tête de lecture restent en haut quand on fait défiler les pistes.
+  const body = scrollEl.parentElement;
+  body.addEventListener('scroll', () => body.style.setProperty('--tl-y', `${body.scrollTop}px`), { passive: true });
   bindPan();
   // La timeline est cachée (largeur 0) quand un panneau prend sa place sur téléphone : à son retour, on
   // recalcule les marges et la ligne centrale, et on se replace sur le temps courant.
@@ -80,7 +84,7 @@ export function init() {
       if (w === lastW) return;
       lastW = w;
       cancelAnimationFrame(raf);
-      if (w > 0) raf = requestAnimationFrame(() => { if (isCentered()) render(); else { updatePlayhead(); updateRuler(); } });
+      if (w > 0) raf = requestAnimationFrame(() => { if (isCentered() || !shownRows.length) render(); else { updatePlayhead(); updateRuler(); } });
     }).observe(scrollEl);
   }
   render();
@@ -112,6 +116,27 @@ function updateRuler() {
     ticks += `<div class="tick minor" style="left:${(s + step / 2) * pps}px"></div>`;
   }
   r.el.innerHTML = ticks;
+}
+
+let shownRows = [];
+const rowBox = (id) => {
+  const el = contentEl.querySelector(`.track-row[data-track="${id}"]`);
+  return el && { id, top: el.offsetTop, height: el.offsetHeight };
+};
+/** Délier un modèle ajoute ses calques au-dessus des rushes : garder les vidéos et les sons à l'écran. */
+function keepRows(ids, main, before) {
+  const same = ids.length === shownRows.length && ids.every((id, i) => id === shownRows[i]);
+  if (same || !main) return;
+  const body = scrollEl.parentElement;
+  if (!body.clientHeight) return; // timeline cachée : à refaire à son retour
+  const added = ids.filter((id) => !shownRows.includes(id));
+  const single = shownRows.length && added.length === 1 && ids.length === shownRows.length + 1;
+  shownRows = ids;
+  body.scrollTop = rowScroll({
+    rows: ids.map(rowBox), main, added: single ? added[0] : null, before,
+    view: body.clientHeight, ruler: $('ruler').offsetHeight,
+  });
+  body.style.setProperty('--tl-y', `${body.scrollTop}px`);
 }
 
 export function render() {
@@ -192,6 +217,11 @@ export function render() {
     return row;
   }).join('');
 
+  const ids = visible.map((r) => r.track.id);
+  const anchor = ids.includes(mainV?.id) ? mainV.id : visible.filter((r) => r.track.kind === 'video').at(-1)?.track.id || ids[0];
+  const old = shownRows.includes(anchor) && rowBox(anchor);
+  const before = old ? old.top - scrollEl.parentElement.scrollTop : null;
+
   contentEl.style.width = width + 2 * pad + 'px';
   contentEl.style.paddingLeft = pad + 'px';
   contentEl.style.paddingRight = pad + 'px';
@@ -204,6 +234,7 @@ export function render() {
     b.ondblclick = (e) => { e.stopPropagation(); toggleMarker(m.t, 0.001); };
   });
   playheadEl = $('playhead');
+  keepRows(ids, anchor, before);
   if (centerLine) {
     centerLine.hidden = !centered;
     centerLine.style.left = `${scrollEl.offsetLeft + scrollEl.clientWidth / 2}px`;

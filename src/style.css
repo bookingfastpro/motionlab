@@ -757,9 +757,14 @@ input[type="checkbox"].switch:checked::after { transform: translateX(15px); }
 .insp-thumb { width: 46px; height: 46px; }
 
 /* la zone des pistes occupe toute la hauteur : la tête de lecture descend jusqu'en bas */
-.tl-body { align-items: stretch; }
-.tl-scroll { display: flex; flex-direction: column; }
+.tl-body { align-items: flex-start; }
+/* min-height et non stretch : étirée, la zone des clips était coupée à la hauteur du panneau */
+.tl-scroll { display: flex; flex-direction: column; min-height: 100%; }
 .tl-content { flex: 1 0 auto; min-height: 100%; }
+/* la règle et la tête de lecture restent en haut quand les pistes défilent (--tl-y : timeline.js) */
+.tl-ruler-spacer { position: sticky; top: 0; z-index: 2; background: var(--g800); }
+.ruler { z-index: 5; background: var(--g800); translate: 0 var(--tl-y, 0px); }
+.tl-marker, .playhead::before, .playhead .ph-grab, .center-playhead { translate: 0 var(--tl-y, 0px); }
 
 /* poignées de redimensionnement des panneaux */
 .gutter { position: fixed; z-index: 20; touch-action: none; display: grid; place-items: center; }
