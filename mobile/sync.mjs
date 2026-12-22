@@ -21,7 +21,11 @@ const proxy=part(swift('MediaImportPlugin'),'private struct ProxyError','    ///
             let current = heartbeat.completedUnitCount
             if previous == current || writer.status == .failed {
                 reader.cancelReading()
-                writer.cancelWriting()
+                // Attendre les deux files avant d'annuler l'écriture, puis équilibrer le groupe.
+                videoQueue.async { if !vDone { vDone = true; group.leave() } }
+                if aIn != nil { audioQueue.async { if !aDone { aDone = true; group.leave() } } }
+                // Un décodeur bloqué ne doit pas retenir toutes les copies suivantes.
+                if group.wait(timeout: .now()+3) == .success { writer.cancelWriting() }
                 throw ProxyError(message: "Préparation de la copie interrompue")
             }
             previous = current

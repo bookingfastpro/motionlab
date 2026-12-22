@@ -1,4 +1,6 @@
-import {lookOf} from '../src/effects.js'
+import {lookOf,processPixels} from '../src/effects.js'
+import {cssSteps,cssLike} from '../src/design/pixels.js'
+import {gradeValues} from '../src/movieComposition.js'
 
 // Les profils de détail sont dosés pour le couple CISharpenLuminance /
 // CIUnsharpMask. Pas de deuxième hausse du contraste sur l'image entière.
@@ -23,10 +25,42 @@ export function mobileLook(clip){
 
 // Seules ces propriétés modifient la table colorimétrique. Netteté, grain,
 // etc. sont déjà appliqués par le compositeur, sans fichier supplémentaire.
+const basics=['brightness','contrast','saturation','hue','sepia']
+export const hasBasics=look=>basics.some(key=>look[key])
 export function cubeGrade(grade){
-  const keys=['lut','temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt']
+  const keys=[...basics,'lut','temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt']
   if(!keys.some(key=>grade[key]))return null
   return Object.fromEntries([...keys,'shadowColor','highlightColor','duo'].map(key=>[key,grade[key]]))
+}
+
+// Luminosité, contraste, saturation, teinte et sépia suivent exactement les filtres
+// du navigateur, donc de la version Windows. Les filtres Core Image du même nom
+// travaillent en lumière linéaire et donnaient une autre image.
+export function videoCube(grade){
+  const steps=cssSteps(grade)
+  if(!steps.length)return gradeValues(grade)
+  const n=32,size=n*n*n
+  const data=new Float32Array(size*4)
+  for(let i=0;i<size;i++){
+    data[i*4]=(i%n)*255/(n-1)
+    data[i*4+1]=((i>>5)%n)*255/(n-1)
+    data[i*4+2]=(i>>10)*255/(n-1)
+    data[i*4+3]=255
+  }
+  cssLike(data,grade)
+  const rest=['lut','temperature','tint','wb','fade','chroma','shadowAmt','highlightAmt','duoAmt'].some(key=>grade[key])
+  if(rest){
+    const bytes=new Uint8ClampedArray(data)
+    processPixels({data:bytes,width:1024,height:32},{chroma:grade.chroma},{
+      ...grade,grain:0,vignette:0,scanlines:0,sharpen:0,rgbShift:0,posterize:0})
+    data.set(bytes)
+  }
+  for(let i=0;i<data.length;i+=4){
+    const alpha=data[i+3]/255
+    for(let k=0;k<3;k++)data[i+k]*=alpha/255
+    data[i+3]=alpha
+  }
+  return data
 }
 
 export const palettes=[

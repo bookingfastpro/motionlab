@@ -39,10 +39,17 @@ func encodeMP4(_ source: LiveComposition, _ target: URL, _ token: Progress, _ bi
     var selected: AVAssetWriterInput?
     var codec = ""
     for type in candidates.isEmpty ? codecs : candidates {
+        var quality: [String:Any] = [AVVideoAverageBitRateKey: bitrate,
+            AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: fps * 2]
+        // Le profil High donne une image plus fine que Main à débit égal.
+        if type == .h264 { quality[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel }
         let settings: [String:Any] = [
             AVVideoCodecKey: type, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate,
-                AVVideoExpectedSourceFrameRateKey: fps, AVVideoMaxKeyFrameIntervalKey: fps * 2]
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: quality
         ]
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { continue }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -74,6 +81,7 @@ func encodeMP4(_ source: LiveComposition, _ target: URL, _ token: Progress, _ bi
     writer.startSession(atSourceTime: .zero)
     let end = try pumpMovie(streams,reader,writer,"",token,comp.duration.seconds,false,codec)
     guard end >= 0, !token.isCancelled else { throw exportError("Export interrompu.") }
+    guard writer.status == .writing else { throw writer.error ?? exportError("Écriture de la vidéo interrompue.") }
     writer.endSession(atSourceTime: comp.duration)
     let done = DispatchSemaphore(value: 0)
     writer.finishWriting { done.signal() }

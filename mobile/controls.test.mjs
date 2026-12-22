@@ -1,8 +1,12 @@
+import {buildPlan} from './model.mjs'
+import {readFileSync} from 'node:fs'
+import {processPixels} from '../src/effects.js'
+import {cssLike} from '../src/design/pixels.js'
 import {keyNav,toggleKey,setKeyed,propsAt} from '../src/effects.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
-import {mobileLook,cubeGrade,paletteAt,blendColors,palettes} from './look.mjs'
+import {mobileLook,cubeGrade,videoCube,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
 import {scrubLane} from './controls.mjs'
@@ -92,7 +96,7 @@ test('La netteté conserve les réglages manuels et ne double pas le contraste',
   for(const id of ['hd','4k','8k']){
     const l=mobileLook({filter:{id},color:{contrast:6},quality:{enhance:50}})
     assert.equal(l.contrast,6)
-    assert.equal(cubeGrade(l),null)
+    assert.deepEqual(Object.keys(cubeGrade(l)||{}).filter(k=>cubeGrade(l)[k]&&!['brightness','contrast','saturation','hue','sepia'].includes(k)),[])
     assert.equal(mobileLook({filter:{id,amount:0}}).sharpen,0)
   }
 })
@@ -195,4 +199,60 @@ test('Le rognage annonce le côté, la durée coupée ou ajoutée et la nouvelle
   assert.equal(trimNote(c,{in:3.5,out:10},'left'),'✂ Rogner le début −1,5 s · 6,5 s')
   assert.equal(trimNote(c,{in:2,out:12},'right'),'✂ Rallonger la fin +2,0 s · 10,0 s')
   assert.equal(trimNote({...c,speed:2},{in:2,out:8},'right'),'✂ Rogner la fin −1,0 s · 3,0 s')
+})
+
+// Lecture d'une table 32³ comme le fait Core Image (interpolation trilinéaire).
+function sampleCube(cube,rgb){
+  const p=rgb.map(v=>v/255*31),lo=p.map(v=>Math.min(30,Math.floor(v))),f=p.map((v,i)=>v-lo[i]),out=[0,0,0]
+  for(let n=0;n<8;n++){
+    const d=[n&1,n>>1&1,n>>2]
+    const w=d.reduce((a,on,i)=>a*(on?f[i]:1-f[i]),1)
+    const at=4*((lo[0]+d[0])+32*(lo[1]+d[1])+1024*(lo[2]+d[2]))
+    for(let k=0;k<3;k++)out[k]+=w*cube[at+k]*255
+  }
+  return out
+}
+test('Vidéo iPhone : luminosité, contraste, saturation, teinte et sépia comme sur Windows',()=>{
+  for(const look of [{brightness:18},{contrast:-30},{saturation:36,contrast:4,brightness:3},{hue:40},{sepia:32,saturation:-16,contrast:4},{saturation:-100}]){
+    const cube=videoCube(look)
+    let sum=0,count=0
+    for(let r=5;r<255;r+=24)for(let g=9;g<255;g+=31)for(let b=2;b<255;b+=37){
+      const want=cssLike([r,g,b,255],look),got=sampleCube(cube,[r,g,b])
+      for(let k=0;k<3;k++){sum+=Math.abs(want[k]-got[k]);count++}
+    }
+    assert.ok(sum/count<1,JSON.stringify(look)+' : écart moyen '+(sum/count).toFixed(2))
+  }
+})
+test('Vidéo iPhone : réglages de base puis balance dans le même ordre que Windows',()=>{
+  const look={brightness:20,contrast:10,temperature:40,fade:20}
+  const cube=videoCube(look),px=new Uint8ClampedArray(cssLike([120,90,60,255],look))
+  processPixels({data:px,width:1,height:1},{},{...look})
+  sampleCube(cube,[120,90,60]).forEach((v,i)=>assert.ok(Math.abs(v-px[i])<2,i+' : '+v+' / '+px[i]))
+})
+test('Tête de lecture : une valeur identique ne redessine rien, un abonné retiré n’est plus appelé',async()=>{
+  const source=readFileSync(new URL('./App.tsx',import.meta.url),'utf8')
+  const tickBody=source.slice(source.indexOf('onTick={'),source.indexOf('onFailure={'))
+  assert.ok(tickBody.includes('playhead.set(e.time)'))
+  assert.ok(!/[^.]\btick\(/.test(tickBody),'la lecture ne doit pas redessiner tout l’éditeur')
+})
+test('Moteur iOS : aucune piste close ni image ajoutée après un échec d’écriture',()=>{
+  const swift=readFileSync(new URL('./modules/engine/ios/Composition.generated.swift',import.meta.url),'utf8')
+  const engine=swift.slice(swift.indexOf('func fastProxy'))
+  for(const line of engine.split('\n').filter(l=>l.includes('.markAsFinished()')))
+    assert.match(line,/writer\.status == \.writing/,line)
+  assert.ok(engine.includes('pumps.forEach { $0.stop() }'))
+  assert.ok(engine.includes('videoQueue.async { if !vDone'))
+  assert.ok(swift.includes('output.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2'))
+  assert.ok(swift.includes('CGColorSpace.itur_709'))
+})
+
+test('Réglages de base : une seule application, dans la table sur iPhone, hors de la table sur Android',()=>{
+  const state={aspect:'9:16',background:'#000000',tracks:[{id:'V1',kind:'video'}],
+    media:[{id:'m',type:'video',file:'a.mp4',width:1080,height:1920,duration:5,fps:30}],
+    clips:[{id:'c',mediaId:'m',track:'V1',start:0,in:0,out:2,speed:1,volume:1,scale:1,x:0,y:0,opacity:1,color:{brightness:20}}]}
+  for(const platform of ['ios','android']){
+    const [item]=buildPlan(state,platform).visual
+    assert.equal(item.brightness+(item.grade?.brightness||0),20,platform)
+    assert.equal(item.brightness,platform==='ios'?0:20,platform)
+  }
 })

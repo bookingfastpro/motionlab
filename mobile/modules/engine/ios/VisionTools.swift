@@ -341,6 +341,7 @@ func retimeFrames(_ uri:String,_ dir:String,_ from:Double,_ to:Double,_ speed:Do
             job.completedUnitCount=Int64((i+1)*980/total)
         }
     }
+    guard writer.status == .writing else { throw writer.error ?? toolError("Écriture interrompue.") }
     writer.endSession(atSourceTime:CMTime(seconds:duration,preferredTimescale:60000))
     lane.markAsFinished()
     let done=DispatchSemaphore(value:0)

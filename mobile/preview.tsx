@@ -49,8 +49,16 @@ export const OpeningFrame=React.memo(function OpeningFrame({width,height,time,re
   </View>
 })
 
-export function Manipulate({clip,width,height,commit,pause,textures,playing}:any){
+export function Manipulate({clip,width,height,commit,pause,textures,playing,displayed}:any){
   const [pose,set]=useState<any>(null)
+  // Après le geste, garder l'aperçu à sa nouvelle place jusqu'à l'image du lecteur.
+  const [held,hold]=useState(false)
+  useEffect(()=>{if(displayed)hold(false)},[displayed])
+  useEffect(()=>{
+    if(!held)return
+    const timer=setTimeout(()=>hold(false),2500)
+    return ()=>clearTimeout(timer)
+  },[held])
   const gesture=useRef<any>(null)
   const current=useRef<any>(null)
   const layers=React.useMemo(()=>{
@@ -81,7 +89,10 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
   function finish(ok:boolean){
     const pose=current.current,time=gesture.current?.time??s.time
     current.current=null
-    if(ok&&pose)commit(()=>{for(const key of ['x','y','scale','rot'])placeInScene(clip,key,pose[key]||0,time,width/height)},true)
+    if(ok&&pose){
+      commit(()=>{for(const key of ['x','y','scale','rot'])placeInScene(clip,key,pose[key]||0,time,width/height)},true)
+      hold(Platform.OS==='ios')
+    }
     gesture.current=null
     set(null)
   }
@@ -130,7 +141,7 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing}:any
   const quick=(fn:()=>void)=>commit(fn,true)
   return <View style={{position:'absolute',width,height,overflow:'hidden'}} onStartShouldSetResponder={()=>true}
     onResponderGrant={sample} onResponderMove={sample} onResponderRelease={()=>finish(true)} onResponderTerminate={()=>finish(false)}>
-    {!playing&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:s.background,opacity:pose?1:0}]}>
+    {!playing&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:s.background,opacity:pose||held?1:0}]}>
       {layers.map((layer:any)=><StillLayer key={layer.id} clip={layer} time={s.time} width={width} height={height}
         textures={textures} pose={layer===clip?pose||propsAt(clip,s.time):null}/>)}
       {pose&&<Text style={{position:'absolute',top:8,color:gold,padding:5,borderRadius:6,backgroundColor:'#15151dcc',alignSelf:'center',fontVariant:['tabular-nums']}}>{Math.round(pose.scale*100)} %{pose.rot?' · '+Math.round(pose.rot)+'°':''}</Text>}

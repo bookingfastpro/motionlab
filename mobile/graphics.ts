@@ -1,4 +1,5 @@
 import {cleaned} from './speech'
+import {AppState} from 'react-native'
 import {Skia} from '@shopify/react-native-skia'
 import {Asset} from 'expo-asset'
 import {File,Directory,Paths} from 'expo-file-system'
@@ -7,13 +8,12 @@ import {fonts} from './generated/library'
 import {regular} from './generated/regular'
 import {newId} from '../src/state.js'
 import {modelDraft,acceptModel} from './lanes.mjs'
-import {gradeValues} from '../src/movieComposition.js'
 import {layersOf} from '../src/montages.js'
 import {engine,root,s} from './projects'
 import {texturePlan,textureIndex,writeFrames,overlayCache} from './textures.mjs'
 import {aspect} from './model.mjs'
 
-import {cubeGrade} from './look.mjs'
+import {cubeGrade,videoCube} from './look.mjs'
 import {scene} from './scene.mjs'
 import {analyze} from './analysisJob'
 import {useRetimedFile} from './smart.mjs'
@@ -68,9 +68,19 @@ export function onProxyReady(fn:(name:string)=>void){
   proxyListeners.add(fn)
   return ()=>{proxyListeners.delete(fn)}
 }
+// iOS coupe l'encodeur en arrière-plan. Un tel échec ne dit rien du format : réessayer plus tard.
+let away=0
+AppState.addEventListener('change',value=>{if(value!=='active')away++})
+const retries=new Map<string,number>()
 function makeProxy(file:string,name:string,fps:number){
+  const before=away
   if(!jobs.has(name))jobs.set(name,engine.proxy(new File(root,file).uri,cache.uri,name,fps)
-    .then(()=>{for(const fn of proxyListeners)fn(name)},(e:any)=>{refused.add(name);throw e})
+    .then(()=>{for(const fn of proxyListeners)fn(name)},(e:any)=>{
+      const count=(retries.get(name)||0)+1
+      retries.set(name,count)
+      if(count>3||before===away&&AppState.currentState==='active')refused.add(name)
+      throw e
+    })
     .finally(()=>jobs.delete(name)))
   return jobs.get(name)!
 }
@@ -94,7 +104,7 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
     if(item.grade){
       const cube=cubeGrade(item.grade)
       if(cube){
-        const key=JSON.stringify(['grade-v1',cube])
+        const key=JSON.stringify(['grade-v2',cube])
         grades.set(item,{cube,key})
         if(store)keys.add(key)
       }
@@ -169,7 +179,7 @@ export async function materialize(plan:any,clips:any[],active=()=>true,preview=f
       let name=available.get(key)??prepared.get(key)
       if(!name||!new File(cache,name).exists){
         name=newId(store?'grade-cache-':'grade-')+'.bin'
-        const bytes=new Uint8Array(gradeValues(cube).buffer)
+        const bytes=new Uint8Array(videoCube(cube).buffer)
         await new File(cache,name).write(bytes)
         if(store)await engine.keepLayer(key,name,[0],bytes.byteLength).catch(()=>false)
         prepared.set(key,name)

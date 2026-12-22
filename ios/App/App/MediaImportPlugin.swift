@@ -650,14 +650,22 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
         var nextKeep = -1.0
         var lastNote = Date.distantPast
         var vDone = false
+        var aDone = false
+        let videoQueue = DispatchQueue(label: "motionlab.proxy.video", qos: .utility)
+        let audioQueue = DispatchQueue(label: "motionlab.proxy.audio", qos: .utility)
+        // AVFoundation lève une exception, fatale pour l'app, si une piste est close alors que
+        // l'écriture a échoué ou a été annulée (passage en arrière-plan, espace insuffisant…).
+        let close = { (input: AVAssetWriterInput) -> Void in
+            if writer.status == .writing { input.markAsFinished() }
+        }
 
         group.enter()
-        vIn.requestMediaDataWhenReady(on: DispatchQueue(label: "motionlab.proxy.video", qos: .utility)) {
+        vIn.requestMediaDataWhenReady(on: videoQueue) {
             if vDone { return }
             while vIn.isReadyForMoreMediaData {
                 guard reader.status == .reading, let sample = vOut.copyNextSampleBuffer() else {
                     vDone = true
-                    vIn.markAsFinished()
+                    close(vIn)
                     group.leave()
                     return
                 }
@@ -668,7 +676,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
                 nextKeep = (nextKeep < 0 || t - nextKeep > frame) ? t + frame : nextKeep + frame
                 if !vIn.append(sample) {
                     vDone = true
-                    vIn.markAsFinished()
+                    close(vIn)
                     group.leave()
                     return
                 }
@@ -679,14 +687,13 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             }
         }
         if let aOut = aOut, let aIn = aIn {
-            var aDone = false
             group.enter()
-            aIn.requestMediaDataWhenReady(on: DispatchQueue(label: "motionlab.proxy.audio", qos: .utility)) {
+            aIn.requestMediaDataWhenReady(on: audioQueue) {
                 if aDone { return }
                 while aIn.isReadyForMoreMediaData {
                     guard reader.status == .reading, let sample = aOut.copyNextSampleBuffer(), aIn.append(sample) else {
                         aDone = true
-                        aIn.markAsFinished()
+                        close(aIn)
                         group.leave()
                         return
                     }
@@ -701,6 +708,7 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             writer.cancelWriting()
             throw ProxyError(message: why)
         }
+        guard writer.status == .writing else { throw ProxyError(message: writer.error?.localizedDescription ?? "écriture interrompue") }
         let finished = DispatchSemaphore(value: 0)
         writer.finishWriting { finished.signal() }
         finished.wait()
@@ -980,16 +988,19 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     private final class MoviePump: @unchecked Sendable {
         let source: AVAssetReaderOutput
         let input: AVAssetWriterInput
+        let writer: AVAssetWriter
         let queue: DispatchQueue
         private let lock = NSLock()
+        private var stopped = false
         private var position = -1.0
         private var finished = false
         private var failed = false
         private var last = ProcessInfo.processInfo.systemUptime
 
-        init(_ pair: (AVAssetReaderOutput, AVAssetWriterInput)) {
+        init(_ pair: (AVAssetReaderOutput, AVAssetWriterInput), _ writer: AVAssetWriter) {
             source = pair.0
             input = pair.1
+            self.writer = writer
             queue = DispatchQueue(label: "motionlab.export." + input.mediaType.rawValue, qos: .userInitiated)
         }
 
@@ -998,14 +1009,35 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
             return (position, finished, failed, last)
         }
 
+        func stop() {
+            lock.lock()
+            stopped = true
+            lock.unlock()
+        }
+
+        // Vrai quand plus aucun appel n'est en cours sur la file de ce flux.
+        func idle(within seconds: Double) -> Bool {
+            let done = DispatchSemaphore(value: 0)
+            queue.async { done.signal() }
+            return done.wait(timeout: .now() + seconds) == .success
+        }
+
+        private var halted: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return stopped
+        }
+
         private func consume() -> Bool {
+            if halted { return false }
             guard let sample = source.copyNextSampleBuffer() else {
-                input.markAsFinished()
+                // Clore une piste après un échec ou une annulation lève une exception fatale.
+                if !halted && writer.status == .writing { input.markAsFinished() }
                 lock.lock()
                 finished = true
                 lock.unlock()
                 return false
             }
+            if halted { return false }
             let ok = input.append(sample)
             let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             lock.lock()
@@ -1031,8 +1063,18 @@ public class MediaImportPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControl
     private func pumpMovie(_ streams: [(AVAssetReaderOutput, AVAssetWriterInput)], _ reader: AVAssetReader,
                            _ writer: AVAssetWriter, _ job: String, _ token: Progress, _ duration: Double,
                            _ copied: Bool, _ codec: String) throws -> Double {
-        let pumps = streams.map { MoviePump($0) }
+        let pumps = streams.map { MoviePump($0, writer) }
         var reported = -1.0
+        // L'appelant annule la lecture et l'écriture juste après : attendre que les files
+        // aient rendu la main, sinon une image peut être ajoutée à un fichier déjà annulé.
+        defer {
+            pumps.forEach { $0.stop() }
+            let blocked = pumps.filter { !$0.idle(within: 3) }
+            if !blocked.isEmpty {
+                if reader.status == .reading { reader.cancelReading() }
+                blocked.forEach { _ = $0.idle(within: 3) }
+            }
+        }
         pumps.forEach { $0.start() }
         while true {
             let states = pumps.map { $0.snapshot() }

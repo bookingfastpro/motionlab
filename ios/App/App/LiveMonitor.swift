@@ -1,6 +1,7 @@
 import AVFoundation
 import Capacitor
 import CoreImage
+import ImageIO
 import Vision
 import Metal
 import UIKit
@@ -49,6 +50,9 @@ private struct Visual {
     let id: CMPersistentTrackID
     let orientation: CGAffineTransform
     let image: CIImage?
+    // Photo lue à la demande, à la plus grande taille réellement affichée.
+    let photo: URL?
+    let photoSide: Int
     let texture: URL?
     let firstFrame: Int?
     let textureCount: Int
@@ -63,7 +67,7 @@ private struct Visual {
     let style: JSObject
 
     init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32,
-         still: CIImage? = nil, texture: URL? = nil, cube: Data? = nil) throws {
+         photo: URL? = nil, texture: URL? = nil, cube: Data? = nil) throws {
         self.cube = cube
         self.texture = texture
         firstFrame = (c["firstFrame"] as? NSNumber)?.intValue
@@ -87,8 +91,17 @@ private struct Visual {
         orientation = transform
         style = c
         matte = c["personMask"] as? Bool == true ? PersonMatte(c["draftQuality"] as? Bool == true) : nil
-        if let still = still {
-            image = still
+        self.photo = photo
+        var side: CGFloat = 0
+        for (i,p) in poses.enumerated() where p.count == 15 {
+            let zoom = i < adjustments.count && adjustments[i].count == 5 ? abs(adjustments[i][4]) : 1
+            side = max(side,abs(p[13]*p[4])*zoom,abs(p[14]*p[5])*zoom)
+        }
+        // Une marge évite tout agrandissement. Le mode « détail x2 » part de plus de pixels.
+        if c["detail2x"] as? Bool == true { side = max(side,4096) }
+        photoSide = side.isFinite ? Int(min(8192,max(512,(side*1.25).rounded(.up)))) : 4096
+        if photo != nil {
+            image = nil
         } else if let text = c["data"] as? String {
             guard let data = Data(base64Encoded: text), let pic = CIImage(data: data) else { throw badPreview }
             image = pic
@@ -118,8 +131,9 @@ private struct Visual {
         guard p.count == 15, p[0] > 0, abs(p[4]) > 0.0001, abs(p[5]) > 0.0001, p[8] > 0, p[9] > 0 else { return nil }
         // Les poses du montage sont en coordonnées haut-gauche. Core Image part du bas.
         var pic = input.transformed(by: orientation)
-        if let matte { pic = try matte.apply(pic,still:image != nil) }
-        if image != nil, style["detail2x"] as? Bool == true {
+        let still = image != nil || photo != nil
+        if let matte { pic = try matte.apply(pic,still:still) }
+        if still, style["detail2x"] as? Bool == true {
             pic = pic.applyingFilter("CILanczosScaleTransform",parameters:["inputScale":2,"inputAspectRatio":1])
                 .applyingFilter("CIUnsharpMask",parameters:["inputRadius":1.5,"inputIntensity":0.45])
         }
@@ -307,7 +321,17 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
     private let blends = ["screen":"CIScreenBlendMode","multiply":"CIMultiplyBlendMode","overlay":"CIOverlayBlendMode",
         "lighten":"CILightenBlendMode","darken":"CIDarkenBlendMode","soft-light":"CISoftLightBlendMode",
         "difference":"CIDifferenceBlendMode","color":"CIColorBlendMode"]
-    private let textures = NSCache<NSURL, CIImage>()
+    private static func cache(_ bytes: Int, _ count: Int) -> NSCache<NSString, CIImage> {
+        let store = NSCache<NSString, CIImage>()
+        store.totalCostLimit = bytes
+        store.countLimit = count
+        return store
+    }
+    private let textures = PreviewRenderer.cache(96 * 1024 * 1024,24)
+    private let photos = PreviewRenderer.cache(Int(min(256 * 1024 * 1024,ProcessInfo.processInfo.physicalMemory/16)),12)
+    // NSCache refuse une image plus lourde que sa limite. Garder la dernière évite
+    // de décoder la même photo à chaque image de la vidéo.
+    private var latest: (key: NSString, image: CIImage)?
     private let queue = DispatchQueue(label:"motionlab.render",qos:.userInteractive)
     // Réutiliser les pipelines Metal entre les modifications du montage.
     private static let sharedGPU: CIContext = {
@@ -315,9 +339,34 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
         return CIContext(options:[.cacheIntermediates:false])
     }()
     private let gpu = PreviewRenderer.sharedGPU
-    private let outputSpace = CGColorSpace(name:CGColorSpace.sRGB)
+    // Même espace que l'étiquette de la composition : un rush sans effet ressort à l'identique.
+    private let outputSpace = CGColorSpace(name:CGColorSpace.itur_709)
     private let lock = NSLock()
     private var epoch = 0
+    // Décoder une seule fois. CIImage(contentsOf:) garde le fichier compressé et
+    // peut le relire à chaque image ; une photo de 48 Mpx y occupe près de 200 Mo.
+    private func decoded(_ file: URL, _ side: Int?) -> CIImage? {
+        let key = (file.path + "@" + String(side ?? 0)) as NSString
+        let store = side == nil ? textures : photos
+        if let hit = store.object(forKey:key) { return hit }
+        if side != nil, let latest, latest.key == key { return latest.image }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL,nil) else { return nil }
+        let picture: CGImage?
+        if let side {
+            picture = CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceShouldCacheImmediately:true,
+                kCGImageSourceThumbnailMaxPixelSize:side] as [CFString:Any] as CFDictionary)
+        } else {
+            picture = CGImageSourceCreateImageAtIndex(source,0,[kCGImageSourceShouldCacheImmediately:true] as [CFString:Any] as CFDictionary)
+        }
+        guard let picture else { return nil }
+        let image = CIImage(cgImage:picture)
+        store.setObject(image,forKey:key,cost:picture.bytesPerRow * picture.height)
+        if side != nil { latest = (key,image) }
+        return image
+    }
     private func generation(_ cancel: Bool = false) -> Int {
         lock.lock(); defer { lock.unlock() }
         if cancel { epoch += 1 }
@@ -365,14 +414,11 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                     if grouped { join = l }
                     let source: CIImage?
                     if let file = l.textureURL(at:t) {
-                        if let cached = textures.object(forKey:file as NSURL) { source = cached }
-                        else {
-                            guard let png = CIImage(contentsOf:file) else { request.finish(with:badPreview); return }
-                            textures.totalCostLimit = 32 * 1024 * 1024
-                            textures.countLimit = 24
-                            textures.setObject(png,forKey:file as NSURL,cost:Int(png.extent.width * png.extent.height * 4))
-                            source = png
-                        }
+                        guard let png = decoded(file,nil) else { request.finish(with:badPreview); return }
+                        source = png
+                    } else if let file = l.photo {
+                        guard let picture = decoded(file,l.photoSide) else { request.finish(with:badPreview); return }
+                        source = picture
                     } else { source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) } }
                     guard let source = source else { continue }
                     let rendered: CIImage?
@@ -562,16 +608,16 @@ struct LiveComposition {
         for c in visuals.sorted(by:{ num($0,"start")-num($0,"overlap") < num($1,"start")-num($1,"overlap") }) {
             var id = kCMPersistentTrackID_Invalid
             var transform = CGAffineTransform.identity
-            var still: CIImage?
+            var photo: URL?
             var texture: URL?
             if let workspace, let file = c["texture"] as? String {
                 guard file.hasPrefix("overlay-"), file == (file as NSString).lastPathComponent else { throw badPreview }
                 texture = workspace.appendingPathComponent(file)
             } else if exportFPS != nil, let file = c["imageFile"] as? String {
+                let source = directory.appendingPathComponent(file)
                 guard !file.isEmpty, file != ".", file != "..", file == (file as NSString).lastPathComponent,
-                      let picture = CIImage(contentsOf: directory.appendingPathComponent(file),
-                                            options: [.applyOrientationProperty: true]) else { throw badPreview }
-                still = picture
+                      FileManager.default.fileExists(atPath:source.path) else { throw badPreview }
+                photo = source
             } else if c["data"] == nil {
                 let (track,orientation) = try insert(c,.video)
                 id = track.trackID
@@ -587,7 +633,7 @@ struct LiveComposition {
                 }
                 cube = grades[file]
             }
-            let layer = try Visual(c,id,transform,fps,still:still,texture:texture,cube:cube)
+            let layer = try Visual(c,id,transform,fps,photo:photo,texture:texture,cube:cube)
             if layer.cutDuration > 0 { points.insert(stamp(layer.cutAt).value) }
             points.insert(stamp(layer.start-layer.overlap).value)
             points.insert(stamp(layer.end).value)
@@ -613,6 +659,11 @@ struct LiveComposition {
         output.customVideoCompositorClass = PreviewRenderer.self
         output.frameDuration = CMTime(value:1,timescale:fps)
         output.renderSize = CGSize(width:num(plan,"width"),height:num(plan,"height"))
+        // Sans ces valeurs, la composition hérite de l'étiquette du rush : une vidéo HDR
+        // d'iPhone produirait des pixels SDR annoncés comme HDR, donc de fausses couleurs.
+        output.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        output.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        output.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         layers.sort { num($0.style,"z") == num($1.style,"z") ? $0.start < $1.start : num($0.style,"z") < num($1.style,"z") }
         var patches = [Range<Int64>]()
         if workspace != nil, let spans = plan["patches"] as? [[NSNumber]] {

@@ -1,7 +1,7 @@
 import {modelPose} from '../src/modelpreview.js'
 import {stabAt} from '../src/stabilization.js'
 import {layerFrames} from '../src/frameTiming.js'
-import {mobileLook} from './look.mjs'
+import {mobileLook,hasBasics} from './look.mjs'
 import {animFx,BLENDS,MASKS} from '../src/effects.js'
 import {modelCuts, modelTiming,transitionSource} from '../src/cut.js'
 import {previewRate} from '../src/previewrate.js'
@@ -123,6 +123,9 @@ export function buildPlan(s,platform,short=720,settings=null){
     if(item.transition&&platform==='ios')item.design=designFrames(item,width,height,fps)
     const look=mobileLook(c)
     for(const k of ['brightness','contrast','saturation','hue','sepia','blur'])item[k]=look[k]
+    // Sur iPhone, ces réglages passent dans la table de couleurs (voir videoCube).
+    const baked=platform==='ios'&&!title&&hasBasics(look)
+    if(baked)for(const k of ['brightness','contrast','saturation','hue','sepia'])item[k]=0
     const complex=!!c.stab||c.mask&&c.mask!=='none'||c.blend&&c.blend!=='source-over'||c.quality||c.chroma?.on
     if(platform==='ios'&&!title){
       if(c.detail2x&&item.imageFile)item.detail2x=true
@@ -135,8 +138,8 @@ export function buildPlan(s,platform,short=720,settings=null){
     item.line=(c.frame?.bw||0)*short/1000
     item.shadow=c.frame?.sh||0
     item.glow=rgbHex(c.frame?.gc||'')
-    if(look.lut||c.filter?.id||c.color||c.chroma?.on||c.quality){
-      item.grade={...look,chroma:c.chroma?.on?c.chroma:undefined}
+    if(baked||look.lut||c.filter?.id||c.color||c.chroma?.on||c.quality){
+      item.grade={...look,...(baked?{}:{brightness:0,contrast:0,saturation:0,hue:0,sepia:0}),chroma:c.chroma?.on?c.chroma:undefined}
       if(platform==='android'&&Object.entries(look).some(([k,v])=>v&&!['brightness','contrast','saturation','hue'].includes(k)))item.approximate=true
     }
     const f=c.frame

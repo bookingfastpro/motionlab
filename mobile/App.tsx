@@ -37,15 +37,23 @@ import {insertionPlan} from '../src/reorder.js'
 import {SoundBrowser,MediaGrid,picture} from './library'
 import {DesignStudio} from './designStudio'
 import {Guard} from './safety'
+import {playhead,command,usePlayhead,useCommand} from './playhead'
 import {listDesigns,deleteDesign,newDesignId} from './designStore'
 import {createDesign} from '../src/design/model.js'
 import {SPEED_CURVES,curveSamples,applySpeedCurve,removeSpeedCurve,speedCurveOf,insertFreeze,sourceTimeAt,toggleMarker,nextMarker} from '../src/capcut.js'
 import {SvgXml} from 'react-native-svg'
 
-const Monitor=requireNativeViewManager<any>('MotionEngine')
+const NativeMonitor=requireNativeViewManager<any>('MotionEngine')
+// Les ordres de lecture passent directement au lecteur, sans redessiner l'éditeur.
+function Monitor(props:any){return <NativeMonitor {...props} command={useCommand()}/>}
+function LiveClock(props:any){return <Text {...props}>{clock(usePlayhead())}</Text>}
 const ios=Platform.OS==='ios'
 
 
+// Attendre que l'app soit revenue à l'écran depuis un court instant.
+async function foreground(){
+  do{await new Promise<void>(resolve=>setTimeout(resolve,700))}while(AppState.currentState!=='active')
+}
 const fail=(e:any)=>Alert.alert('MotionLab',e?.message||String(e))
 export default function App(){
   return <SafeAreaProvider><StatusBar barStyle="light-content"/><SafeAreaView style={css.screen}><Studio/></SafeAreaView><Intro/></SafeAreaProvider>
@@ -145,7 +153,6 @@ function Studio(){
   const [revision,rev]=useState(0)
   const [selection,mark]=useState(0)
   const [time,tick]=useState(0)
-  const [command,setCommand]=useState('{"play":false,"time":0}')
   const [playing,play]=useState(false)
   const [area,size]=useState({width:0,height:0})
   const [error,setError]=useState('')
@@ -160,16 +167,33 @@ function Studio(){
   const stopAt=useRef<number|null>(null)
   // Copie légère terminée pendant la lecture : l'aperçu y bascule à la prochaine pause.
   const proxySwap=useRef(false)
+  const settle=useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(()=>()=>clearTimeout(settle.current),[])
   function transport(t=s.time,go=false,end:number|null=null){
+    clearTimeout(settle.current)
     stopAt.current=end
     if(!go&&proxySwap.current){proxySwap.current=false;rev(n=>n+1)}
     const pos=Math.min(pendingModel.current?.length??edit.projectDuration(),Math.max(0,t))
     if(!pendingModel.current)s.time=pos
     clockRef.current={time:pos,at:performance.now()}
+    playhead.set(pos)
     tick(pos)
     s.playing=go
     play(go)
-    setCommand(JSON.stringify({seq:++seq.current,time:pos,play:go}))
+    command.set(JSON.stringify({seq:++seq.current,time:pos,play:go}))
+  }
+  // Défilement de la timeline : l'image suit le doigt, le reste de l'écran se met
+  // à jour quand le geste marque une pause.
+  function scrub(t:number){
+    if(s.playing||pendingModel.current)return transport(t)
+    const pos=Math.min(edit.projectDuration(),Math.max(0,t))
+    if(pos===playhead.get())return
+    s.time=pos
+    clockRef.current={time:pos,at:performance.now()}
+    playhead.set(pos)
+    command.set(JSON.stringify({seq:++seq.current,time:pos,play:false}))
+    clearTimeout(settle.current)
+    settle.current=setTimeout(()=>transport(s.time),140)
   }
   useEffect(()=>{
     setAudioModeAsync({playsInSilentMode:true}).catch(fail)
@@ -224,10 +248,12 @@ function Studio(){
   const [plan,setPlan]=useState<any>(null)
   const [showFirst,opening]=useState(false)
   const [waiting,wait]=useState(false)
+  const [displayed,displayTo]=useState(-1)
   const [loadingLabel,indicate]=useState('')
   useEffect(()=>{
     let live=true
-    setPlan(null)
+    // Garder l'image et le lecteur pendant la mise à jour d'un montage déjà affiché.
+    if(!ios||showFirst||!project||!s.clips.length)setPlan(null)
     if(!project||!s.clips.length){opening(false);wait(false);return}
     wait(true);indicate('')
     async function prepare(){
@@ -237,7 +263,7 @@ function Studio(){
       }
       const data=buildPlan(s,Platform.OS)
       const raw=await materialize(data,s.clips,()=>live,ios,undefined,label=>{if(live&&label.includes('%'))indicate(label)})
-      if(live)setPlan({raw,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
+      if(live)setPlan({raw,revision,textures:new Map(data.visual.filter((v:any)=>v.texture).map((v:any)=>[v.clipId,v])),fps:data.fps,length:data.length,warnings:data.warnings,approximate:data.visual.some((x:any)=>x.approximate)})
     }
     prepare().catch(e=>{if(live){opening(false);setError(e.message)}}).finally(()=>{if(live)wait(false)})
     return ()=>{live=false}
@@ -266,8 +292,17 @@ function Studio(){
           label=>{preparation.current=label})
         if(!raw||abort.current)return
         encode(true)
-        const uri=await engine.render(raw)
-        if(!abort.current)resultTo(uri)
+        // iOS coupe l'encodage quand l'app passe en arrière-plan : reprendre au retour.
+        for(let attempt=0;!abort.current;attempt++){
+          try{
+            const uri=await engine.render(raw)
+            if(!abort.current)resultTo(uri)
+            break
+          }catch(e:any){
+            if(e?.code!=='INTERRUPTED'||attempt>=4)throw e
+            await foreground()
+          }
+        }
       }catch(e){if(!abort.current)throw e}
       finally{encode(false);overlays.finish()}
     })
@@ -424,7 +459,9 @@ function Studio(){
     return item?<ElementEditor key={custom.clip.id} item={item} {...titleProps}/>:<TitleEditor key={custom.clip.id} {...titleProps}/>
   },[editing,custom,playing,auto,item])
   const audition=pendingModel.current
-  const len=audition?.length||plan?.length||edit.projectDuration()
+  // L'ancien plan reste affiché pendant la préparation du nouveau, mais sa durée n'est plus valable.
+  const fresh=plan?.revision===revision
+  const len=audition?.length||(fresh&&plan.length)||edit.projectDuration()
   const resume=(p:Project)=>run('Ouverture',async()=>{await load(p.id);open(p)})
   function start(tool:string){
     run('Création du projet',async()=>{
@@ -504,7 +541,9 @@ function Studio(){
   },[progress,lift,area.height,w,ratio])
   const warnings=[...(plan?.warnings||[]),error].filter(Boolean).join(' · ')
   function trim(left:boolean){
-    const before={...c}
+    const before={...c},time=s.time
+    // En lecture, la tête a pu sortir du plan sélectionné : ne jamais l'inverser ni l'allonger.
+    if(!c||!(time>c.start+.05&&time<edit.clipEnd(c)-.05))return
     commit(()=>{
       if(left){c.in=edit.mediaTimeAt(c,time);c.start=time}
       else c.out=edit.mediaTimeAt(c,time)
@@ -531,10 +570,10 @@ function Studio(){
     if(!clip||!m?.file)return
     const at=s.time
     run('Image figée…',async()=>{
-      const side=Math.min(2160,Math.max(m.width||1080,m.height||1920))
-      const uri=await engine.still(new File(root,m.file).uri,sourceTimeAt(clip,at),side)
+      const uri=await engine.frame(new File(root,m.file).uri,sourceTimeAt(clip,at))
       const name=String(m.name||'Vidéo').replace(/\.[^.]+$/,'')+' — image figée.jpg'
-      const img=await importAsset({uri,name,mimeType:'image/jpeg'},'image')
+      const img=await importAsset({uri,name,mimeType:'image/jpeg',width:m.width,height:m.height},'image')
+      try{new File(uri).delete()}catch{ /* fichier temporaire déjà retiré */ }
       commit(()=>insertFreeze(clip,at,img,3))
     })
   }
@@ -571,7 +610,7 @@ function Studio(){
     if(!mode||!targetClip)return null
     return <VisualEditor createScene={createTitle} openOverlays={()=>{transport(time);panelTo('Superpositions')}} key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
   },[panel,serial,targetClip,plan?.raw,mode])
-  const canCut=c&&time>c.start+.05&&time<edit.clipEnd(c)-.05
+  const canCut=c&&(playing||time>c.start+.05&&time<edit.clipEnd(c)-.05)
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button symbol={panel==='Format'?'scale':'vol-mid'} key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
   return <View style={{flex:1,gap:9}} onLayout={e=>measureBody(e.nativeEvent.layout.height)}>
@@ -598,7 +637,7 @@ function Studio(){
             <ActivityIndicator size="small" color={gold}/><Text numberOfLines={1} style={{color:'#fff',fontSize:12,flexShrink:1}}>{waiting&&loadingLabel||'Ouverture…'}</Text>
           </View>
         </View>}
-        {loadingFirst&&!plan?.raw?<View style={{width:w,height:w/ratio}}/>:waiting?<><ActivityIndicator color={gold}/><Text style={css.muted}>{loadingLabel||'Préparation de l’aperçu…'}</Text></>:(plan?.raw||sample)&&w>0?<Monitor {...(ios?{onDisplay:()=>opening(false)}:{})} style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw} command={command}
+        {loadingFirst&&!plan?.raw?<View style={{width:w,height:w/ratio}}/>:waiting&&!plan?.raw?<><ActivityIndicator color={gold}/><Text style={css.muted}>{loadingLabel||'Préparation de l’aperçu…'}</Text></>:(plan?.raw||sample)&&w>0?<Monitor {...(ios?{onDisplay:({nativeEvent:e}:any)=>{if(e?.updated)displayTo(plan?.revision??-1);else opening(false)}}:{})} style={{width:w,height:w/ratio}} plan={backdrop||sample||plan.raw}
           onTick={({nativeEvent:e}:any)=>{
             if(!s.playing)return
             if(e.ended||stopAt.current!=null&&e.time>=stopAt.current){
@@ -606,13 +645,15 @@ function Studio(){
             }else if(Number.isFinite(e.time)){
               clockRef.current={time:e.time,at:performance.now()}
               if(!pendingModel.current)s.time=e.time
-              tick(e.time)
+              playhead.set(e.time)
             }
           }}
           onFailure={({nativeEvent:e}:any)=>{opening(false);transport();setError(e.message)}}/>:
           editing?<View style={{width:w,height:w/ratio,backgroundColor:s.background}}/>:<Button primary symbol="media" label="Médias" run={()=>run('Import des médias',()=>pick())}/>}
+        {waiting&&!!plan?.raw&&!loadingFirst&&<View pointerEvents="none" style={{position:'absolute',top:8,right:8,flexDirection:'row',alignItems:'center',gap:6,padding:6,borderRadius:14,backgroundColor:'#101019b8'}}>
+          <ActivityIndicator size="small" color={gold}/>{!!loadingLabel&&<Text style={{color:'#fff',fontSize:12}}>{loadingLabel}</Text>}</View>}
         {editing&&w>0&&!waiting&&<ElementLayer clip={custom.clip} time={custom.anchor} width={w} height={w/ratio} clock={clockRef} playing={playing} before={custom.before}/>}
-        {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
+        {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} displayed={displayed===revision} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
         </Animated.View>
         {c&&keyClip===c.id&&!panel&&!playing&&!s.soundSel&&!c.linkId&&
           <KeyGuide clip={c} time={time} seek={transport} close={()=>showKeys(null)}
@@ -624,7 +665,7 @@ function Studio(){
       <View style={[css.row,{justifyContent:'space-between'}]}>
         <View style={[css.row,{flex:1,gap:3}]}>
           <View style={{flex:1}}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={[css.name,css.time]}>{clock(time)}</Text>
+            <LiveClock numberOfLines={1} adjustsFontSizeToFit style={[css.name,css.time]}/>
             <Text numberOfLines={1} adjustsFontSizeToFit style={[css.muted,css.time]}>{clock(len)}</Text>
           </View>
           <Tap id="start" access={editing?'Début de l’élément':'Début'} run={()=>transport(editing?custom.clip.start:audition?.start??0)}/>
@@ -632,7 +673,7 @@ function Studio(){
             <Tap id="vol-off" access="Réactiver le son des clips" run={()=>commit(toggleClipSounds,true)}/>:
             <Tap id="vol-mid" access="Désactiver son des clips" run={()=>commit(toggleClipSounds,true)}/>)}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':editing?'Rejouer sur la vidéo':'Lecture'} style={css.play} disabled={(!editing&&!plan?.raw&&!sample)||!!error||waiting} onPress={()=>playing?transport(time):editing?replayElement(custom.scope):audition?transport(time>=audition.end-.03?audition.start:time,true,audition.end):transport(time>=len-.02?0:time,true)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause':editing?'Rejouer sur la vidéo':'Lecture'} style={css.play} disabled={(!editing&&!plan?.raw&&!sample)||!!error||waiting} onPress={()=>{const now=playhead.get();return playing?transport(now):editing?replayElement(custom.scope):audition?transport(now>=audition.end-.03?audition.start:now,true,audition.end):transport(now>=len-.02?0:now,true)}}>
           <Icon id={playing?"pause":"play"} color="#17171c"/>
         </Pressable>
         <View style={[css.row,{flex:1,gap:2,justifyContent:'flex-end'}]}>
@@ -644,7 +685,7 @@ function Studio(){
       </View>
       </Animated.View>
       <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
-      <Timeline commit={commit} join={join} zoom={zoom} time={time} length={len} playing={playing} version={revision+':'+selection} select={select} seek={(t:number)=>transport(t)} add={()=>show('Médias')}/>
+      <Timeline commit={commit} join={join} zoom={zoom} length={len} playing={playing} version={revision+':'+selection} select={select} seek={scrub} add={()=>show('Médias')}/>
       <View><ScrollView key={c?[c.id,s.soundSel?'sound':c.linkId?'model':kind].join(':'):'tools'} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
         {!c?<>{tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>)}
           <Tap id="marker" label={(s.markers||[]).some((m:any)=>Math.abs(m.t-s.time)<=.05)?'Retirer':'Marqueur'} run={()=>commit(()=>toggleMarker(s.time))}/>
@@ -656,7 +697,7 @@ function Studio(){
               const keys=()=>{transport(edit.isActive(c,s.time)?s.time:c.start);showKeys(keyClip===c.id?null:c.id)}
               const groups:any={
                 cut:{icon:'cut',label:'Couper',items:[['cut','Couper',()=>commit(edit.splitSelected),!canCut],['trimStart','Garder la fin',()=>trim(true),!canCut],['trimEnd','Garder le début',()=>trim(false),!canCut],
-                  kind==='video'&&!!engine.still&&['freeze','Figer',freeze]]},
+                  kind==='video'&&!!engine.frame&&['freeze','Figer',freeze]]},
                 speed:{icon:'speed',label:'Vitesse',items:[['speed','Normale',()=>show('Vitesse')],kind==='video'&&['speed','Courbe',()=>show('Courbe de vitesse')],ios&&kind==='video'&&['speed','Ralenti',()=>show('Ralenti')]]},
                 look:{icon:'palette',label:'Couleur',items:[ios&&['sliders','Ajuster',()=>show('Ajuster')],['palette','Couleur',()=>show('Couleur')],['filter','Filtres',()=>show('Filtres')],ios&&['palette','LUT',()=>show('LUT')]]},
                 sound:{icon:'vol-mid',label:'Audio',items:[['vol-mid','Volume',()=>show('Volume')],ios&&['mic','Voix',()=>show('Voix et bruit')],kind==='video'&&['unlink','Séparer le son',()=>commit(()=>edit.extractAudio(c))],
@@ -762,7 +803,7 @@ function Studio(){
         </View>}
     </Sheet>
     {recording&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#111119ed',gap:20}]}><Icon id="mic" size={40} color="#ff617a"/><Text style={css.h}>Enregistrement en cours</Text><Button symbol="mic" label="Arrêter et ajouter" primary run={()=>run('Ajout de la voix',voice)}/></View>}
-    {busy==='Export natif en cours…'||output?<Exporting preparation={preparation} encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>resultTo('')} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button symbol="close" label="Annuler" run={cancelPick}/>}</View>}
+    {busy==='Export natif en cours…'||output?<Exporting preparation={preparation} encoding={encoding} cover={picture(visualMedia)||picture(s.media.find((m:any)=>!m.gen&&m.type!=='audio'))} done={!!output} cancel={()=>{abort.current=true;engine.cancel()}} close={()=>{try{new File(output).delete()}catch{ /* déjà retiré */ }resultTo('')}} share={()=>shareAsync(output,{mimeType:'video/mp4'}).catch(fail)}/>:!!busy&&<View style={[StyleSheet.absoluteFill,css.stage,{backgroundColor:'#101016ed',gap:12}]}><ActivityIndicator color={gold}/><Text style={css.name}>{busy}</Text>{cancelPick&&<Button symbol="close" label="Annuler" run={cancelPick}/>}</View>}
   </View>
 }
 const css=StyleSheet.create({

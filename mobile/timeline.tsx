@@ -8,6 +8,7 @@ import {edgeSpeed} from '../src/reorder.js'
 import {Icon} from './ui'
 import {adjacentBlock} from '../src/cut.js'
 import {timeOnBlock} from '../src/playheadSelection.js'
+import {usePlayhead} from './playhead'
 export const gold='#ffda52'
 import {clock,trackLayout,ruler,gap,soundHeight,compactBlock,modelLane,scrubLane,trimGrip,blockFrame,trimNote} from './controls.mjs'
 export {clock}
@@ -83,7 +84,8 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
     </React.Fragment>)}
   </View>
 })
-export function Timeline({time,length,version,select,seek,playing,add,join,commit,zoom}:any){
+export function Timeline({length,version,select,seek,playing,add,join,commit,zoom}:any){
+  const time=usePlayhead()
   const {height}=useWindowDimensions()
   const {rows,addTop,viewport}=useMemo(()=>trackLayout(s),[version])
   const ref=useRef<React.ComponentRef<typeof ScrollView>>(null)

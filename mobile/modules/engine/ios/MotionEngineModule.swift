@@ -55,6 +55,39 @@ private final class Movie {
     }
 }
 
+private let interruptedKey = ProgressUserInfoKey("motion.interrupted")
+
+// iOS refuse la carte graphique et l'encodeur aux apps en arrière-plan. L'export s'arrête
+// alors proprement et l'app le relance au retour. L'écran reste allumé pendant l'encodage.
+@MainActor private final class ExportGuard {
+    private let token: Progress
+    private var task = UIBackgroundTaskIdentifier.invalid
+    private var watch: NSObjectProtocol?
+
+    init(_ token: Progress) {
+        self.token = token
+        UIApplication.shared.isIdleTimerDisabled = true
+        task = UIApplication.shared.beginBackgroundTask(withName:"MotionLab export") { [weak self] in
+            DispatchQueue.main.async { self?.release() }
+        }
+        watch = NotificationCenter.default.addObserver(forName:UIApplication.didEnterBackgroundNotification,object:nil,queue:.main) { _ in
+            token.setUserInfoObject(true,forKey:interruptedKey)
+            token.cancel()
+        }
+    }
+    private func release() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+    func end() {
+        if let watch { NotificationCenter.default.removeObserver(watch) }
+        watch = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        release()
+    }
+}
+
 public final class MotionEngineModule: Module {
     private let layers=LayerStore()
     private let layerQueue=DispatchQueue(label:"motion.native.layers",qos:.userInitiated)
@@ -68,6 +101,17 @@ public final class MotionEngineModule: Module {
     }
     public func definition() -> ModuleDefinition {
         Name("MotionEngine")
+        OnCreate {
+            // Exports, sons et images temporaires laissés par les sessions précédentes.
+            DispatchQueue.global(qos:.utility).async {
+                let fm = FileManager.default, limit = Date().addingTimeInterval(-86400)
+                let files = (try? fm.contentsOfDirectory(at:fm.temporaryDirectory,includingPropertiesForKeys:[.contentModificationDateKey])) ?? []
+                for file in files where ["mp4","pcm","caf"].contains(file.pathExtension) {
+                    let date = (try? file.resourceValues(forKeys:[.contentModificationDateKey]))?.contentModificationDate
+                    if let date, date < limit { try? fm.removeItem(at:file) }
+                }
+            }
+        }
         AsyncFunction("findLayers") { (keys:[String]) -> [String] in
             self.layers.lookup(keys)
         }.runOnQueue(layerQueue)
@@ -191,6 +235,24 @@ public final class MotionEngineModule: Module {
                   let data = UIImage(cgImage:image).jpegData(compressionQuality:0.88) else { throw invalid }
             return "data:image/jpeg;base64,"+data.base64EncodedString()
         }.runOnQueue(DispatchQueue(label:"motion.native.still",qos:.userInitiated))
+        // Image figée : pleine définition, à l'instant exact, dans un fichier à importer.
+        AsyncFunction("frame") { (uri:String, seconds:Double) throws -> String in
+            guard let url = URL(string:uri), url.isFileURL, seconds.isFinite else { throw invalid }
+            let generator = AVAssetImageGenerator(asset:AVURLAsset(url:url,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true]))
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let time = CMTime(seconds:max(0,seconds),preferredTimescale:60000)
+            var image = try? generator.copyCGImage(at:time,actualTime:nil)
+            if image == nil {
+                generator.requestedTimeToleranceBefore = CMTime(value:1,timescale:5)
+                image = try? generator.copyCGImage(at:time,actualTime:nil)
+            }
+            guard let image, let data = UIImage(cgImage:image).jpegData(compressionQuality:0.96) else { throw invalid }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".jpg")
+            try data.write(to:file)
+            return file.absoluteString
+        }.runOnQueue(DispatchQueue(label:"motion.native.frame",qos:.userInitiated))
         AsyncFunction("probe") { (uri:String) throws -> [String:Any] in
             guard let url = URL(string:uri), url.isFileURL else { throw invalid }
             let asset = AVURLAsset(url:url)
@@ -214,17 +276,26 @@ public final class MotionEngineModule: Module {
         AsyncFunction("render") { [weak self] (plan:String,promise:Promise) in
             let token = Progress(totalUnitCount:1000)
             self?.exporting = token
-            DispatchQueue.global(qos:.userInitiated).async {
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
-                do {
-                    let movie = try Movie(plan,token)
-                    try withExtendedLifetime(movie) {
-                        try encodeMP4(movie.source,file,token,movie.bitrate)
+            DispatchQueue.main.async {
+                guard UIApplication.shared.applicationState != .background else {
+                    promise.reject("INTERRUPTED","Export interrompu en arrière-plan.")
+                    return
+                }
+                let shield = ExportGuard(token)
+                DispatchQueue.global(qos:.userInitiated).async {
+                    defer { DispatchQueue.main.async { shield.end() } }
+                    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4")
+                    do {
+                        let movie = try Movie(plan,token)
+                        try withExtendedLifetime(movie) {
+                            try encodeMP4(movie.source,file,token,movie.bitrate)
+                        }
+                        promise.resolve(file.absoluteString)
+                    } catch {
+                        try? FileManager.default.removeItem(at:file)
+                        let left = token.userInfo[interruptedKey] != nil
+                        promise.reject(left ? "INTERRUPTED" : "EXPORT",left ? "Export interrompu en arrière-plan." : error.localizedDescription)
                     }
-                    promise.resolve(file.absoluteString)
-                } catch {
-                    try? FileManager.default.removeItem(at:file)
-                    promise.reject("EXPORT",error.localizedDescription)
                 }
             }
         }
@@ -253,6 +324,9 @@ private final class Monitor: ExpoView {
     private var seeking = false
     private var request = 0
     private var playing = false
+    // Vrai entre une modification du montage et l'arrivée de sa nouvelle version.
+    private var loading = false
+    private var announce = false
 
     required init(appContext:AppContext? = nil) {
         super.init(appContext:appContext)
@@ -291,28 +365,32 @@ private final class Monitor: ExpoView {
     }
     private func apply(){
         request += 1
-        guard !seeking else { return }
-        guard av.currentItem != nil else { return }
+        guard !loading, !seeking else { return }
+        guard let item = av.currentItem else { return }
         let current = request
         seeking = true
         av.pause()
         let t = CMTime(seconds:position,preferredTimescale:60000)
         av.seek(to:t,toleranceBefore:.zero,toleranceAfter:.zero) { [weak self] done in
             DispatchQueue.main.async {
-                guard let self else { return }
+                // Réponse d'un montage déjà remplacé : la recherche en cours n'est pas la sienne.
+                guard let self, self.av.currentItem === item else { return }
                 self.seeking = false
+                if self.loading { return }
                 if current != self.request { self.apply(); return }
+                if self.announce {
+                    self.announce = false
+                    self.onDisplay(["updated":true])
+                }
                 if done && self.playing { self.av.play() }
             }
         }
     }
     func load(_ plan:String){
         job?.cancel()
-        status = nil
-        if let end { NotificationCenter.default.removeObserver(end) }
         av.pause()
-        av.replaceCurrentItem(with:nil)
-        movie = nil
+        // L'image affichée reste en place pendant la préparation, sans passage au noir.
+        loading = true
         let token = Progress(totalUnitCount:1)
         job = token
         queue.async { [weak self] in
@@ -320,9 +398,13 @@ private final class Monitor: ExpoView {
             let result = Result { try Movie(plan,token) }
             DispatchQueue.main.async {
                 guard let self, !token.isCancelled else { return }
+                self.loading = false
+                self.seeking = false
+                self.status = nil
+                if let end = self.end { NotificationCenter.default.removeObserver(end) }
+                self.end = nil
                 do {
                     let movie = try result.get()
-                    self.movie = movie
                     let item = AVPlayerItem(asset:movie.source.composition)
                     item.audioMix = movie.source.audio
                     item.videoComposition = movie.source.video
@@ -334,8 +416,14 @@ private final class Monitor: ExpoView {
                         self?.onTick(["ended":true,"time":item.duration.seconds])
                     }
                     self.av.replaceCurrentItem(with:item)
+                    self.movie = movie
+                    self.announce = true
                     self.apply()
-                } catch { self.onFailure(["message":error.localizedDescription]) }
+                } catch {
+                    self.av.replaceCurrentItem(with:nil)
+                    self.movie = nil
+                    self.onFailure(["message":error.localizedDescription])
+                }
             }
         }
     }
