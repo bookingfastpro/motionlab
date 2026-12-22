@@ -110,14 +110,17 @@ test('Chaque élément propose uniquement ses champs et se dessine pendant les m
       const pic=elementPicture(K,faces,180,320,clip,1,t)
       pic.dispose()
     }
-    const draw=clip=>Buffer.from(artwork(K,faces,180,320,clip,1.6))
+    // le libellé et la première couleur se voient avant le clic
+    const early=a.key==='kFollow'
+    const draw=(clip,t=1.6)=>Buffer.from(artwork(K,faces,180,320,clip,t))
     const base=changeElement(c,a.key&&!a.widget&&!a.accent?{panelAlpha:.8}:{},1)
     const original=draw(base)
     for(const [key] of colors){
-      if(original.equals(draw(changeElement(base,{[key]:'#12ab34'},1))))unchanged.push(a.id+'/'+key)
+      const t=early&&key==='color' ? .5 : 1.6
+      if(draw(base,t).equals(draw(changeElement(base,{[key]:'#12ab34'},1),t)))unchanged.push(a.id+'/'+key)
     }
     for(const [key] of fields){
-      const render=c=>Buffer.from(artwork(K,faces,180,320,c,key==='button' ? .5 : 1.6))
+      const render=c=>Buffer.from(artwork(K,faces,180,320,c,key==='button'||early&&key==='text' ? .5 : 1.6))
       if(render(base).equals(render(changeElement(base,{[key]:'19'},1))))unchanged.push(a.id+'/'+key)
     }
     if(level&&original.equals(draw(changeElement(base,{value:0},1))))unchanged.push(a.id+'/value')
@@ -305,9 +308,9 @@ test('Skia · les filtres de netteté préservent les nuances sombres',()=>{
 
 import {motionArt} from '../src/motionArt.js'
 import {designKeys,cutShapes,paintCut} from '../src/motionCuts.js'
-test('50 créations vectorielles en dix familles, chacune animée, stable et modifiable',()=>{
-  assert.equal(motionArt.length,50)
-  assert.equal(new Set(motionArt.map(a=>a.cat)).size,10)
+test('116 créations vectorielles en vingt et une familles, chacune animée, stable et modifiable',()=>{
+  assert.equal(motionArt.length,116)
+  assert.equal(new Set(motionArt.map(a=>a.cat)).size,21)
   const rendered=new Set()
   for(const item of motionArt){
     const c=elementClip(item)
@@ -319,7 +322,7 @@ test('50 créations vectorielles en dix familles, chacune animée, stable et mod
     rendered.add(end.toString('base64'))
     assert.ok(texturePlan({width:240,height:136,fps:60},{},c).count>=89)
   }
-  assert.equal(rendered.size,50)
+  assert.equal(rendered.size,116)
 })
 test('Les vignettes Skia des 18 volets ont des rendus distincts',()=>{
   const results=new Set()

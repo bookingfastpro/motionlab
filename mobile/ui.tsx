@@ -46,7 +46,7 @@ export function Home({list,start,resume,load,menu,archive,format,setFormat,desig
   const [formatsOpen,showFormats]=useState(false)
   const {width}=useWindowDimensions()
   const wide=width>=760
-  const actions=[['tpl','Modèles animés','60 mises en page','Modèles'],['captions','Sous-titres','Importer un fichier SRT','Sous-titres'],['media','Diaporama photo','Photos et musique','Médias'],['audio','Audio','Musique et bruitages','Son'],['text','Titre animé','Choisir une animation','Texte'],['folder','Ouvrir un fichier','Projet .motionlab','']]
+  const actions=[['tpl','Modèles animés','91 mises en page','Modèles'],['captions','Sous-titres','Importer un fichier SRT','Sous-titres'],['media','Diaporama photo','Photos et musique','Médias'],['audio','Audio','Musique et bruitages','Son'],['text','Titre animé','Choisir une animation','Texte'],['folder','Ouvrir un fichier','Projet .motionlab','']]
   return <ScrollView contentContainerStyle={{paddingHorizontal:wide?32:18,paddingTop:12,paddingBottom:64,gap:26,width:'100%',maxWidth:1180,alignSelf:'center'}}>
     <View style={u.row}><Icon id="logo" size={34}/><Text style={[u.h,{flex:1}]}>Motion<Text style={{color:gold}}>Lab</Text></Text>
       {!!resume&&<Pressable onPress={resume} hitSlop={6} accessibilityRole="button" style={({pressed})=>[u.chip,{minHeight:40,justifyContent:'center',opacity:pressed?.6:1}]}><Text style={{color:'#ecebf2',fontWeight:'600',fontSize:13}}>Reprendre le montage</Text></Pressable>}

@@ -4,9 +4,11 @@
 import { state, emit, checkpoint, newId, importFiles, clipEnd, createTrack } from './state.js';
 import { propsAt, animFx, frameGeom, framePath, frameShadow, frameBorder } from './effects.js';
 import { drawText, DEFAULT_STYLE, PRESETS } from './text.js';
-import { MONTAGES } from './montagelib.js';
+import { MONTAGES as CLASSICS } from './montagelib.js';
+import { MOTION } from './montageMotion.js';
+import { motionArt } from './motionArt.js';
 
-export { MONTAGES };
+export const MONTAGES = [...MOTION, ...CLASSICS];
 export const MONTAGE_CATS = [...new Set(MONTAGES.map((m) => m.cat))];
 
 const KEYS5 = ['x', 'y', 'scale', 'rot', 'opacity'];
@@ -41,6 +43,14 @@ function toolkit(A, dur) {
       const style = { ...DEFAULT_STYLE, ...(PRESETS[preset] || {}), ...(o.style || {}) };
       if (o.style?.sub && PRESETS[preset]?.sub) style.sub = { ...PRESETS[preset].sub, ...o.style.sub };
       layers.push({ kind: 'text', text, style, ...common(o) });
+      return L;
+    },
+    /** Élément animé du catalogue « motion design » : w = largeur voulue (petit côté = 1). */
+    element(key, o = {}) {
+      const item = motionArt.find((x) => x.key === key), [w, h] = item.size, native = Math.min(wn * 0.9 / w, hn * 0.8 / h, Math.max(wn * 0.9 / 520, hn * 0.8 / 520)) * w;
+      const [color, secondary] = o.colors || [];
+      const style = { ...DEFAULT_STYLE, ...item.style, ...(o.detail != null ? { detail: o.detail } : {}), ...(o.value != null ? { value: o.value } : {}), ...(color ? { color } : {}), ...(secondary ? { secondary } : {}) };
+      layers.push({ kind: 'text', text: o.text ?? item.text, style, ...common({ out: ['fade', 0.3], ...o, scale: (o.w || 0.8) / native }) });
       return L;
     },
     /** Décor dessiné : fn(g, W, H) ; wide > 1 = image plus large que l'écran (pour un défilement). */

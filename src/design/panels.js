@@ -6,7 +6,8 @@ import {
   SHAPES, shapeLayer, textLayer, imageLayer, qrLayer, addLayer, reorder, align, distribute, moveLayerTo, FORMATS,
   formatOf, resizeDesign, customFormat, documentColors, sizeLabel, replaceColor,
 } from './model.js';
-import { shapePath, svgPath, MASKS, maskPath } from './shapes.js';
+import { svgPath, MASKS, maskPath, maskRatio, shapeThumb, isLine } from './shapes.js';
+import { ART_CATS, artOf, SHAPE_IDS, LINE_IDS, matches, frameLayer, reshape, lazyArt } from './library.js';
 import { fitText } from './toolbar.js';
 import { FILTERS } from '../filters.js';
 import { LUTS } from '../luts.js';
@@ -14,7 +15,7 @@ import { chooseFont } from '../fontPicker.js';
 import { exportImage, exportPDF, ensureFonts } from './render.js';
 import { deliverFile } from '../native.js';
 import { brand, saveBrand } from './brand.js';
-import { ART, artLayer, deviceLayers, isDevice } from './art.js';
+import { artLayer, deviceLayers, isDevice } from './art.js';
 import { TEXT_STYLES_100, TEXT_CATS } from './textStyles.js';
 import { TEXT_FX, applyTextFx, textFxOf, stickyNote, tableGroup, pageNumberLayer, NOTE_COLORS, replaceText, countText } from './extras.js';
 import { renderPage as drawPage } from './render.js';
@@ -31,11 +32,8 @@ export const PANELS = {
   download: { title: 'Télécharger' }, video: { title: 'Animer en vidéo' }, replace: { title: 'Chercher et remplacer' }, shortcuts: { title: 'Raccourcis clavier' },
 };
 const gradCss = (g) => `linear-gradient(${g.angle ?? 90}deg, ${g.stops.map((s) => `${s.color} ${Math.round(s.at * 100)}%`).join(', ')})`;
-const shapeSvg = (name, w = 44, h = 44) => {
-  const line = ['line', 'dashed', 'arrowLine'].includes(name);
-  const ph = line ? 10 : h;
-  return `<svg viewBox="0 0 ${w} ${ph}" width="${w}" height="${ph}"><path d="${svgPath(shapePath(name, w, ph, 0.2))}" ${line ? `fill="none" stroke="currentColor" stroke-width="3"${name === 'dashed' ? ' stroke-dasharray="6 4"' : ''}` : 'fill="currentColor"'}/></svg>`;
-};
+const shapeSvg = (name, size = 44) => shapeThumb(name, size, 'currentColor');
+const maskSvg = (m, size = 44) => m === 'none' ? `<svg viewBox="0 0 44 44" width="${size}" height="${size}"><rect width="44" height="44" fill="currentColor"/></svg>` : (() => { const r = maskRatio(m), w = r >= 1 ? 44 : 44 * r, h = r >= 1 ? 44 / r : 44; return `<svg viewBox="0 0 44 44" width="${size}" height="${size}"><path transform="translate(${(44 - w) / 2} ${(44 - h) / 2})" d="${svgPath(maskPath(m, w, h, 0.2))}" fill="currentColor"/></svg>`; })();
 const range = (label, key, min, max, value, step = 1) => `<label class="sp-range"><span>${label}<b>${Math.round(value * 100) / 100}</b></span><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-k="${key}"></label>`;
 
 /** Affiche le panneau `name` dans `body`. */
@@ -87,38 +85,53 @@ const RENDER = {
 
   // ---------- éléments ----------
   elements(body, E) {
-    const shapes = Object.keys(SHAPES).filter((s) => !['line', 'dashed', 'arrowLine'].includes(s));
     const emojis = EMOJIS;
-    const artCats = [...new Set(Object.values(ART).map((a) => a.cat))];
-    const cats = [['shapes', 'Formes', ICONS.shapes, '#22c1c3,#7c5cff'], ['art-1', 'Objets 3D', ICONS.sticker, '#c471f5,#fa71cd'], ['art-2', 'Illustrations', ICONS.palette, '#f6d365,#fd7043'],
-      ['art-0', 'Maquettes', ICONS.mockup, '#4facfe,#2b5876'], ['frames', 'Cadres', ICONS.frame, '#43e97b,#38a169'], ['grids', 'Grilles', ICONS.grid, '#f093fb,#a18cd1'],
-      ['art-3', 'Décors', ICONS.magic, '#ff9a9e,#ff5757'], ['stickers', 'Autocollants', ICONS.sticker, '#ffd54a,#f59e0b'], ['handy', 'Graphiques et tableaux', ICONS.chart, '#30cfd0,#330867']];
+    const look = { 'Objets 3D': ['Objets 3D', ICONS.sticker, '#c471f5,#fa71cd'], Illustrations: ['Illustrations', ICONS.palette, '#f6d365,#fd7043'], Autocollants: ['Autocollants', ICONS.sticker, '#ffd54a,#f59e0b'],
+      'Cadres décorés': ['Cadres décorés', ICONS.frame, '#ff9a9e,#c0392b'] };
+    const jump = (cat) => `art-${ART_CATS.indexOf(cat)}`;
+    const mock = ART_CATS.find((c) => c.startsWith('Maquettes')), decor = ART_CATS.find((c) => c.startsWith('Décors'));
+    const cats = [['shapes', 'Formes', ICONS.shapes, '#22c1c3,#7c5cff'], ...Object.entries(look).filter(([c]) => ART_CATS.includes(c)).map(([c, v]) => [jump(c), ...v]),
+      [jump(mock), 'Maquettes', ICONS.mockup, '#4facfe,#2b5876'], [jump(decor), 'Décors', ICONS.magic, '#ff9a9e,#ff5757'], ['frames', 'Formes photo', ICONS.frame, '#43e97b,#38a169'], ['grids', 'Grilles', ICONS.grid, '#f093fb,#a18cd1'],
+      ['lines', 'Lignes', ICONS.shapes, '#667eea,#4b3bd6'], ['stickers', 'Émojis', ICONS.sticker, '#ffd54a,#ff8a5c'], ['handy', 'Graphiques et tableaux', ICONS.chart, '#30cfd0,#330867']];
+    const n = (x) => `<small class="sp-n">${x}</small>`;
     const recent = recentElements();
     body.innerHTML = `<input type="search" class="sp-search" placeholder="Rechercher un élément" aria-label="Rechercher un élément">
       ${recent.length ? '<h3 data-cat-hide>Utilisés récemment</h3><div class="sp-recent" data-cat-hide></div>' : ''}
       <h3 data-cat-hide>Parcourir les catégories</h3><div class="sp-cats" data-cat-hide>${cats.map(([id, n, ic, g]) => `<button class="sp-cat" data-jump="${id}"><i style="background:linear-gradient(135deg,${g})">${ic}</i>${esc(n)}</button>`).join('')}</div>
-      <h3 data-sec="shapes">Formes</h3><div class="sp-grid">${shapes.map((s) => `<button class="sp-el" data-shape="${s}" data-q="${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
-      <h3>Lignes</h3><div class="sp-grid wide">${['line', 'dashed', 'arrowLine'].map((s) => `<button class="sp-el" data-shape="${s}" data-q="ligne trait ${esc(SHAPES[s].toLowerCase())}" title="${esc(SHAPES[s])}">${shapeSvg(s, 80)}</button>`).join('')}</div>
-      <h3 data-sec="frames">Cadres photo</h3><p class="sp-hint">Glisse ou dépose une photo dedans : elle s’ajuste toute seule.</p>
-      <div class="sp-grid">${Object.keys(MASKS).map((m) => `<button class="sp-el frame" data-frame="${m}" data-q="cadre ${esc(MASKS[m].toLowerCase())}" title="Cadre ${esc(MASKS[m])}">${m === 'none' ? '<svg viewBox="0 0 44 44" width="44" height="44"><rect width="44" height="44" fill="currentColor"/></svg>' : `<svg viewBox="0 0 44 44" width="44" height="44"><path d="${svgPath(maskPath(m, 44, 44, 0.2))}" fill="currentColor"/></svg>`}</button>`).join('')}</div>
+      <h3 data-sec="shapes">Formes${n(SHAPE_IDS.length)}</h3><div class="sp-grid">${SHAPE_IDS.map((s) => `<button class="sp-el" data-shape="${s}" data-q="forme ${esc(SHAPES[s])}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
+      <h3 data-sec="lines">Lignes et flèches${n(LINE_IDS.length)}</h3><div class="sp-grid">${LINE_IDS.map((s) => `<button class="sp-el" data-shape="${s}" data-q="ligne trait ${esc(SHAPES[s])}" title="${esc(SHAPES[s])}">${shapeSvg(s)}</button>`).join('')}</div>
+      <h3 data-sec="frames">Formes photo${n(Object.keys(MASKS).length)}</h3><p class="sp-hint">Glisse ou dépose une photo dedans : elle s’ajuste toute seule.</p>
+      <div class="sp-grid">${Object.keys(MASKS).map((m) => `<button class="sp-el frame" data-frame="${m}" data-q="cadre photo ${esc(MASKS[m])}" title="Cadre ${esc(MASKS[m])}">${maskSvg(m)}</button>`).join('')}</div>
       <h3 data-sec="grids">Grilles photo</h3><div class="sp-grid">${GRIDS.map((g, i) => `<button class="sp-el grid" data-grid="${i}" data-q="grille collage ${g.length} photos" title="Grille de ${g.length} photos"><svg viewBox="0 0 44 44" width="44" height="44">${g.map(([x, y, w, h]) => `<rect x="${x * 44 + 1}" y="${y * 44 + 1}" width="${w * 44 - 2}" height="${h * 44 - 2}" rx="2" fill="currentColor"/>`).join('')}</svg></button>`).join('')}</div>
-      ${artCats.map((cat, ci) => `<h3 data-sec="art-${ci}">${esc(cat)}</h3>${cat.startsWith('Maquettes') ? '<p class="sp-hint">Dépose une capture ou une photo sur l’écran : elle s’ajuste toute seule.</p>' : ''}
-        <div class="sp-grid art">${Object.entries(ART).filter(([, a]) => a.cat === cat).map(([id, a]) => `<button class="sp-el art" data-art="${id}" data-q="${esc(`${a.name} ${cat}`.toLowerCase())}" title="${esc(a.name)}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`).join('')}
-      <h3 data-sec="stickers">Autocollants</h3><div class="sp-grid">${emojis.map((m) => `<button class="sp-el emoji" data-emoji="${m}" data-q="autocollant emoji">${m}</button>`).join('')}</div>
+      ${ART_CATS.map((cat, ci) => `<h3 data-sec="art-${ci}">${esc(cat)}${n(artOf(cat).length)}</h3>${/^(Maquettes|Cadres)/.test(cat) ? '<p class="sp-hint">Dépose une photo ou une capture à l’emplacement prévu : elle s’ajuste toute seule.</p>' : ''}
+        <div class="sp-grid art">${artOf(cat).map(([id, a]) => `<button class="sp-el art" data-art="${id}" data-q="${esc(`${a.name} ${cat}`)}" title="${esc(a.name)}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`).join('')}
+      <h3 data-sec="stickers">Émojis</h3><div class="sp-grid">${emojis.map((m) => `<button class="sp-el emoji" data-emoji="${m}" data-q="emoji autocollant">${m}</button>`).join('')}</div>
       <h3 data-sec="handy">Pratique</h3><div class="sp-list">
         <button class="sp-row" data-extra="table" data-q="tableau table cases">${ICONS.table}<span><b>Tableau</b><small>3 × 3 cases, en-tête en couleur, textes modifiables</small></span></button>
         <button class="sp-row" data-extra="note" data-q="note autocollante post-it">${ICONS.note}<span><b>Note autocollante</b><small>Un papier coloré où écrire</small></span></button>
         <button class="sp-row" data-extra="pageno" data-q="numéro de page numérotation">${ICONS.hash}<span><b>Numéro de page</b><small>Se met à jour tout seul</small></span></button>
         <button class="sp-row" data-extra="qr" data-q="qr code lien">${ICONS.qr}<span><b>QR code</b><small>Un lien, un Wi-Fi ou un texte à scanner</small></span></button>
         <button class="sp-row" data-extra="chart" data-q="graphique diagramme barres">${ICONS.chart}<span><b>Graphique</b><small>Barres à partir de tes chiffres</small></span></button>
-      </div>`;
+      </div><p class="sp-hint sp-none" hidden>Aucun élément ne correspond. Essaie un mot plus court.</p>`;
     const shelf = body.querySelector('.sp-recent');
     recent.forEach((sel) => { const src = body.querySelector(`.sp-grid ${sel}, .sp-list ${sel}`); if (src) shelf.append(src.cloneNode(true)); });
-    drawArtPreviews(body);
+    lazyArt(body);
     body.oninput = (e) => {
-      const q = e.target.value.toLowerCase().trim();
-      body.querySelectorAll('[data-q]').forEach((b) => { b.hidden = q && !b.dataset.q.includes(q); });
+      const q = e.target.value.trim();
+      let found = 0;
+      body.querySelectorAll('[data-q]').forEach((b) => { b.hidden = !matches(q, b.dataset.q); });
       body.querySelectorAll('[data-cat-hide]').forEach((b) => { b.hidden = !!q; });
+      // un titre sans résultat ne reste pas seul à l'écran
+      body.querySelectorAll('h3[data-sec]').forEach((h) => {
+        const rows = [];
+        for (let x = h.nextElementSibling; x && x.tagName !== 'H3' && !x.classList.contains('sp-none'); x = x.nextElementSibling) rows.push(x);
+        const hits = rows.reduce((s, x) => s + x.querySelectorAll('[data-q]:not([hidden])').length, 0);
+        found += hits;
+        [h, ...rows].forEach((x) => { x.hidden = !!q && !hits; });
+        const nb = h.querySelector('.sp-n');
+        if (nb) nb.textContent = hits;
+      });
+      body.querySelector('.sp-none').hidden = !q || !!found;
     };
     body.onclick = (e) => {
       const b = e.target.closest('button');
@@ -136,11 +149,8 @@ const RENDER = {
         E.change((d, p) => parts.forEach((l) => addLayer(p, l)));
         return E.select([parts[1].id]);
       }
-      if (b.dataset.shape) return E.addLayer(shapeLayer(E.d, b.dataset.shape, { fill: b.dataset.shape.includes('line') ? null : brand().colors[0] || '#7c5cff' }));
-      if (b.dataset.frame) {
-        const s = Math.round(Math.min(E.d.w, E.d.h) * 0.45);
-        return E.addLayer(imageLayer(E.d, null, { w: s, h: s, x: (E.d.w - s) / 2, y: (E.d.h - s) / 2, mask: b.dataset.frame === 'none' ? 'none' : b.dataset.frame, radius: b.dataset.frame === 'rounded' ? 0.15 : 0 }));
-      }
+      if (b.dataset.shape) return E.addLayer(shapeLayer(E.d, b.dataset.shape, { fill: isLine(b.dataset.shape) ? null : brand().colors[0] || '#7c5cff' }));
+      if (b.dataset.frame) return E.addLayer(frameLayer(E.d, b.dataset.frame));
       if (b.dataset.grid) {
         const frames = gridFrames(E.d, +b.dataset.grid);
         E.change((d, p) => frames.forEach((f) => addLayer(p, f)));
@@ -611,20 +621,13 @@ const RENDER = {
   mask(body, E) {
     const l = E.selected[0];
     if (l?.type !== 'image') { body.innerHTML = '<p class="sp-hint">Sélectionne une photo ou un cadre.</p>'; return; }
-    body.innerHTML = `<div class="sp-grid">${Object.entries(MASKS).map(([m, n]) => `<button class="sp-el${(l.mask || 'none') === m ? ' on' : ''}" data-mask="${m}" title="${esc(n)}">${m === 'none' ? '<svg viewBox="0 0 44 44" width="40" height="40"><rect width="44" height="44" fill="currentColor"/></svg>' : `<svg viewBox="0 0 44 44" width="40" height="40"><path d="${svgPath(maskPath(m, 44, 44, 0.2))}" fill="currentColor"/></svg>`}</button>`).join('')}</div>
+    body.innerHTML = `<div class="sp-grid">${Object.entries(MASKS).map(([m, n]) => `<button class="sp-el${(l.mask || 'none') === m ? ' on' : ''}" data-mask="${m}" title="${esc(n)}">${maskSvg(m, 40)}</button>`).join('')}</div>
       ${(l.mask || 'none') === 'none' || l.mask === 'rounded' ? range('Coins arrondis', 'radius', 0, 50, Math.round((l.radius || 0) * 100)) : ''}`;
     body.onclick = (e) => {
       const m = e.target.closest('[data-mask]');
       if (!m) return;
       E.change(() => {
-        l.mask = m.dataset.mask;
-        if (['ellipse', 'heart', 'star', 'hexagon', 'diamond', 'triangle', 'blob'].includes(l.mask) && Math.abs(l.w - l.h) > 1) {
-          // forme régulière : le cadre devient carré, la photo est recadrée au centre
-          const s = Math.min(l.w, l.h), cx = l.x + l.w / 2, cy = l.y + l.h / 2;
-          l.w = s; l.h = s; l.x = cx - s / 2; l.y = cy - s / 2;
-          const media = E.media.find((x) => x.id === l.media);
-          if (media) { const r = media.w / media.h; l.crop = r > 1 ? { x: (1 - 1 / r) / 2, y: 0, w: 1 / r, h: 1 } : { x: 0, y: (1 - r) / 2, w: 1, h: r }; }
-        }
+        reshape(l, m.dataset.mask, E.media.find((x) => x.id === l.media));
       });
       RENDER.mask(body, E);
     };
@@ -787,18 +790,6 @@ async function drawFxPreviews(body, l) {
     t.y = (140 - t.h) / 2;
     const page = { bg: { type: 'color', color: b.dataset.fx === 'neon' ? '#17161d' : '#f4f3f8' }, layers: [t] };
     drawPage(b.querySelector('canvas').getContext('2d'), d, page, new Map(), { scale: 1, quality: 'preview' });
-    await new Promise((r) => setTimeout(r));
-  }
-}
-async function drawArtPreviews(body) {
-  for (const b of body.querySelectorAll('[data-art]')) {
-    if (!body.isConnected) return;
-    const a = ART[b.dataset.art], c = b.querySelector('canvas'), g = c.getContext('2d');
-    const box = 76, w = a.ratio >= 1 ? box : box * a.ratio, h = a.ratio >= 1 ? box / a.ratio : box;
-    g.clearRect(0, 0, 88, 88);
-    g.save(); g.translate((88 - w) / 2, (88 - h) / 2);
-    a.draw(g, w, h, a.colors); if (a.top) a.draw(g, w, h, a.colors, 'top');
-    g.restore();
     await new Promise((r) => setTimeout(r));
   }
 }

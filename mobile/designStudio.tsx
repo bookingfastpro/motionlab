@@ -2,7 +2,7 @@
 // (src/design/*), avec des gestes tactiles : toucher pour choisir, glisser pour déplacer (aimantation),
 // pincer pour agrandir et tourner, double-toucher un texte pour l'écrire.
 import React,{useEffect,useMemo,useRef,useState} from 'react'
-import {View,Text,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,Animated,AccessibilityInfo,useWindowDimensions,Keyboard,KeyboardAvoidingView,PixelRatio} from 'react-native'
+import {View,Text,Image,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,Animated,AccessibilityInfo,useWindowDimensions,Keyboard,KeyboardAvoidingView,PixelRatio} from 'react-native'
 import {Canvas,Group,Picture,Skia} from '@shopify/react-native-skia'
 import {SvgXml} from 'react-native-svg'
 import * as Pick from 'expo-image-picker'
@@ -19,6 +19,7 @@ import {painter} from './paint.js'
 import {faces} from './graphics'
 import {makePageCache} from './pageCache.js'
 import {recordError} from './safety'
+import {ART_CATS,artOf,searchArt,SHAPE_IDS,LINE_IDS,MOCKUP_IDS,matches,frameLayer,reshape,drawArtThumb} from '../src/design/library.js'
 import {ART,artLayer,deviceLayers,isDevice} from '../src/design/art.js'
 import {TEXT_STYLES_100,TEXT_CATS} from '../src/design/textStyles.js'
 import {TEXT_FX,applyTextFx,textFxOf,stickyNote,tableGroup,pageNumberLayer,NOTE_COLORS} from '../src/design/extras.js'
@@ -27,7 +28,7 @@ import {ICONS} from '../src/design/icons.js'
 import * as M from '../src/design/model.js'
 import {TEMPLATES,templatePage} from '../src/design/templates.js'
 import * as P from '../src/design/presets.js'
-import {MASKS,maskPath,shapePath,svgPath} from '../src/design/shapes.js'
+import {MASKS,maskPath,maskRatio,shapeThumb,isLine,svgPath} from '../src/design/shapes.js'
 import {textHeight} from '../src/design/render.js'
 import {FILTERS} from '../src/filters.js'
 import {LUTS} from '../src/luts.js'
@@ -42,10 +43,8 @@ const K:any=Skia
 const ink='#8b6cff'
 const clone=(v:any)=>JSON.parse(JSON.stringify(v))
 const svgIcon=(name:string,size=22,color='#dedeea')=><SvgXml xml={(ICONS as any)[name]} width={size} height={size} color={color}/>
-const shapeSvg=(name:string,w=40,h=40)=>{
-  const line=['line','dashed','arrowLine'].includes(name),ph=line?10:h
-  return `<svg viewBox="0 0 ${w} ${ph}" width="${w}" height="${ph}"><path d="${svgPath(shapePath(name,w,ph,0.2))}" ${line?`fill="none" stroke="#b9a8ff" stroke-width="3"${name==='dashed'?' stroke-dasharray="6 4"':''}`:'fill="#b9a8ff"'}/></svg>`
-}
+const shapeSvg=(name:string)=>shapeThumb(name,40,'#b9a8ff')
+const maskSvg=(m:string)=>{const r=maskRatio(m),w=r>=1?40:40*r,h=r>=1?40/r:40;return `<svg viewBox="0 0 40 40" width="40" height="40">${m==='none'?'<rect width="40" height="40" fill="#b9a8ff"/>':`<path transform="translate(${(40-w)/2} ${(40-h)/2})" d="${svgPath(maskPath(m,w,h,.2))}" fill="#b9a8ff"/>`}</svg>`}
 function fitText(l:any){
   if(l.type!=='text'||l.autoSize===false)return
   const h0=l.h
@@ -324,7 +323,7 @@ export function DesignStudio({target:opened,onClose}:{target:Target,onClose:(rea
       tb('up','Majuscules',()=>change(()=>{l.upper=!l.upper;fitText(l)}),undefined,'text',l.upper),
       tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'))
     if(l.type==='shape')ctx.push(
-      ...(['line','dashed','arrowLine'].includes(l.shape)?[]:[tb('fill','Remplissage',()=>openSheet({name:'color',opts:{title:'Remplissage',gradient:true,get:()=>l.gradient||l.fill,set:(c:any)=>change(()=>{if(typeof c==='string'){l.fill=c;l.gradient=null}else l.gradient=c})}}),'palette')]),
+      ...(isLine(l.shape)?[]:[tb('fill','Remplissage',()=>openSheet({name:'color',opts:{title:'Remplissage',gradient:true,get:()=>l.gradient||l.fill,set:(c:any)=>change(()=>{if(typeof c==='string'){l.fill=c;l.gradient=null}else l.gradient=c})}}),'palette')]),
       tb('str','Contour',()=>openSheet({name:'color',opts:{title:'Contour',get:()=>l.stroke,set:(c:string)=>change(()=>{l.stroke=c;if(!l.strokeWidth)l.strokeWidth=Math.max(4,Math.round(Math.min(l.w,l.h)/30))})}}),undefined,'border'),
       tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'))
     if(l.type==='image')ctx.push(tb('rep',l.media?'Remplacer':'Ajouter une photo',()=>pickPhotos(l),'upload'),
@@ -416,7 +415,8 @@ function inkPicture(points:number[][],tool:any,k:number){
   return rec.finishRecordingAsPicture()
 }
 
-const ART_CATS=[...new Set(Object.values(ART).map((a:any)=>a.cat))] as string[]
+const ELEMENT_TABS=['Formes','Lignes',...ART_CATS,'Formes photo','Grilles','Émojis','Pratique'] as string[]
+const PAGE_SIZE=40
 const TITLES:Record<string,string>={templates:'Modèles',text:'Texte',elements:'Éléments',photos:'Photos',background:'Arrière-plan',tools:'Outils et IA',
   layers:'Calques',pages:'Pages',brand:'Kit de marque',edit:'Texte',font:'Police',effects:'Effets',position:'Position',crop:'Recadrer',filters:'Filtres',
   adjust:'Réglages',mask:'Forme de la photo',opacity:'Transparence',qr:'QR code',export:'Télécharger',video:'Animer en vidéo',eraser:'Gomme magique',warp:'Déformer',mockups:'Maquettes'}
@@ -432,14 +432,36 @@ function Tile({svg,title,run,disabled}:any){
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} accessibilityLabel={title} style={[st.tile,disabled&&{opacity:.4}]}>
     <View style={[st.tileIco,{backgroundColor:TILE[svg]||'#555'}]}>{svgIcon(svg,22,'#ffffff')}</View><Text style={st.tileText} numberOfLines={2}>{title}</Text></Pressable>
 }
+// Vignettes des illustrations : dessinées une par une hors écran puis gardées en petites images.
+// Une vraie surface Skia par vignette (plusieurs centaines) saturerait la mémoire du téléphone.
+const thumbs=new Map<string,string>(),waiting:[string,number,(uri:string)=>void][]=[]
+let drawing=false
+function nextThumb(){
+  const job=waiting.shift()
+  if(!job){drawing=false;return}
+  const [id,size,done]=job,key=id+size
+  try{
+    if(!thumbs.has(key)){
+      const px=Math.round(size*Math.min(2,PixelRatio.get())),s=K.Surface.Make(px,px)
+      if(s){
+        const g=painter(K,s.getCanvas(),faces)
+        try{g.scale(px/size,px/size);drawArtThumb(g,id,size,4);s.flush();const img=s.makeImageSnapshot();try{thumbs.set(key,'data:image/png;base64,'+img.encodeToBase64())}finally{img.dispose()}}finally{g.dispose();s.dispose()}
+        if(thumbs.size>400)thumbs.delete(thumbs.keys().next().value!)
+      }
+    }
+    if(thumbs.has(key))done(thumbs.get(key)!)
+  }catch(e){recordError(e,'vignette '+id)}
+  setTimeout(nextThumb,0)
+}
 const ArtThumb=React.memo(function ArtThumb({id,size=56}:any){
-  const pic=useMemo(()=>{
-    const a=(ART as any)[id],r=K.PictureRecorder(),c=r.beginRecording(K.XYWHRect(0,0,size,size)),g=painter(K,c,faces)
-    const box=size-8,w=a.ratio>=1?box:box*a.ratio,h=a.ratio>=1?box/a.ratio:box
-    g.translate((size-w)/2,(size-h)/2);a.draw(g,w,h,a.colors);if(a.top)a.draw(g,w,h,a.colors,'top');g.dispose()
-    return r.finishRecordingAsPicture()
+  const [uri,setUri]=useState(thumbs.get(id+size)||'')
+  useEffect(()=>{
+    const ready=thumbs.get(id+size);if(ready){setUri(ready);return}
+    const job:[string,number,(uri:string)=>void]=[id,size,setUri]
+    waiting.push(job);if(!drawing){drawing=true;setTimeout(nextThumb,0)}
+    return()=>{const i=waiting.indexOf(job);if(i>=0)waiting.splice(i,1)}
   },[id,size])
-  return <Canvas style={{width:size,height:size}}><Picture picture={pic}/></Canvas>
+  return uri?<Image source={{uri}} style={{width:size,height:size}}/>:<View style={{width:size,height:size,borderRadius:10,backgroundColor:'#ffffff0a'}}/>
 })
 const previewDesign:any={kind:'design',w:1080,h:720,unit:'px',media:[],pages:[]}
 const StyleThumb=React.memo(function StyleThumb({style,dark}:any){
@@ -475,6 +497,7 @@ function Sheet({name,opts,ctx}:any){
   const {d,pg,l,change,tweak,add,images}=ctx
   const [text,setText]=useState('')
   const [cat,setCat]=useState('')
+  const [shown,setShown]=useState(PAGE_SIZE)
   const body=(children:any)=><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:12,gap:10,paddingBottom:40}}>{children}</ScrollView>
   const scrub=(title:string,value:number,min:number,max:number,on:(v:number)=>void,unit='')=><ScrubValue key={title} title={title} value={Math.round(value)} min={min} max={max} unit={unit} onChange={on}/>
   const dark=P.isDark(pg.bg)
@@ -512,25 +535,34 @@ function Sheet({name,opts,ctx}:any){
           change((dd:any,p:any)=>layers.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel(layers.map((x:any)=>x.id))
         }} style={{gap:3}}><StyleThumb style={t} dark={dark}/><Text style={st.small}>{t.name}</Text></Pressable>)}</View></>)
     }
-    case 'elements':return body(<>
-      <Text style={st.h3}>Formes</Text>
-      <View style={st.wrap}>{Object.keys(M.SHAPES).map(s=><Pressable accessibilityRole="button" key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:['line','dashed','arrowLine'].includes(s)?null:brand().colors[0]||'#7c5cff'}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={['line','dashed','arrowLine'].includes(s)?10:40}/></Pressable>)}</View>
-      <Text style={st.h3}>Illustrations, 3D et maquettes</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{ART_CATS.map((c:string)=><Chip key={c} label={c} on={(cat||ART_CATS[0])===c} run={()=>setCat(c)}/>)}</ScrollView>
-      <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.cat===(ART_CATS.includes(cat)?cat:ART_CATS[0])).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} accessibilityLabel={a.name} onPress={()=>{
+    case 'elements':{
+      const tab=ELEMENT_TABS.includes(cat)?cat:'Formes',q=text.trim(),all=!!q
+      const shapes=(ids:string[],kind:string)=>all?ids.filter(s=>matches(q,(M.SHAPES as any)[s],kind)):ids
+      const art=all?searchArt(q):artOf(tab)
+      const show=(name:string)=>!all&&tab===name
+      const forms=all||show('Formes')?shapes(SHAPE_IDS,'forme'):[],lines=all||show('Lignes')?shapes(LINE_IDS,'ligne trait'):[]
+      const masks=all?Object.keys(MASKS).filter(m=>matches(q,(MASKS as any)[m],'cadre photo')):show('Formes photo')?Object.keys(MASKS):[]
+      const head=(label:string,n:number)=><Text accessibilityRole="header" style={st.h3}>{label}<Text style={st.muted}>{'  '+n}</Text></Text>
+      const pick=(id:string)=>{
         if(!isDevice(id))return add(artLayer(d,id))
         const parts=deviceLayers(d,id,null,null,M.imageLayer)
         change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])
-      }} style={[st.cell,{width:70,height:70,backgroundColor:'#f2f1f7'}]}><ArtThumb id={id} size={62}/></Pressable>)}</View>
-      <Text style={st.h3}>Cadres photo</Text>
-      <View style={st.wrap}>{Object.keys(MASKS).map(m=><Pressable accessibilityRole="button" key={m} onPress={()=>{const s=Math.round(Math.min(d.w,d.h)*0.45);add(M.imageLayer(d,null,{w:s,h:s,x:(d.w-s)/2,y:(d.h-s)/2,mask:m,radius:m==='rounded'?0.15:0}))}} style={st.cell}>
-        <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40"><path d="${m==='none'?'M0 0H40V40H0Z':svgPath(maskPath(m,40,40,0.2)!)}" fill="#9b98a8"/></svg>`} width={40} height={40}/></Pressable>)}</View>
-      <Text style={st.h3}>Grilles photo</Text>
-      <View style={st.wrap}>{P.GRIDS.map((g:any,i:number)=><Pressable accessibilityRole="button" key={i} onPress={()=>{const fr=P.gridFrames(d,i);change((dd:any,p:any)=>fr.forEach((f:any)=>M.addLayer(p,f)));ctx.setSel(fr.map((f:any)=>f.id))}} style={st.cell}>
-        <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40">${g.map(([x,y,w,h]:any)=>`<rect x="${x*40+1}" y="${y*40+1}" width="${w*40-2}" height="${h*40-2}" rx="2" fill="#9b98a8"/>`).join('')}</svg>`} width={40} height={40}/></Pressable>)}</View>
-      <Text style={st.h3}>Autocollants</Text>
-      <View style={st.wrap}>{P.EMOJIS.map((e:string)=><Pressable accessibilityRole="button" key={e} onPress={()=>{const m=Math.min(d.w,d.h),x=M.textLayer(d,'title',{text:e,font:'Emoji',size:Math.round(m*0.18),w:Math.round(m*0.25),x:d.w*0.375,y:d.h*0.4,name:'Autocollant'});fitText(x);add(x)}} style={st.cell}><Text style={{fontSize:28}}>{e}</Text></Pressable>)}</View>
-      <Text style={st.h3}>Pratique</Text>
+      }
+      return body(<>
+      <TextInput value={text} onChangeText={v=>{setText(v);setShown(PAGE_SIZE)}} placeholder="Rechercher : cœur, téléphone, promo…" placeholderTextColor="#8d8a9c" accessibilityLabel="Rechercher un élément" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" style={st.input}/>
+      {!all&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>{ELEMENT_TABS.map(c=><Chip key={c} label={c} on={tab===c} run={()=>{setCat(c);setShown(PAGE_SIZE)}}/>)}</ScrollView>}
+      {!!forms.length&&<>{head('Formes',forms.length)}<View style={st.wrap}>{forms.map(s=><Pressable accessibilityRole="button" accessibilityLabel={(M.SHAPES as any)[s]} key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:brand().colors[0]||'#7c5cff'}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={40}/></Pressable>)}</View></>}
+      {!!lines.length&&<>{head('Lignes et flèches',lines.length)}<View style={st.wrap}>{lines.map(s=><Pressable accessibilityRole="button" accessibilityLabel={(M.SHAPES as any)[s]} key={s} onPress={()=>add(M.shapeLayer(d,s,{fill:null}))} style={st.cell}><SvgXml xml={shapeSvg(s)} width={40} height={40}/></Pressable>)}</View></>}
+      {!!art.length&&<>{head(all?'Illustrations, objets et maquettes':tab,art.length)}
+        {!all&&/^(Maquettes|Cadres)/.test(tab)&&<Text style={st.muted}>Choisis-en un, puis touche l’emplacement pour y mettre ta photo.</Text>}
+        <View style={st.wrap}>{art.slice(0,shown).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} accessibilityLabel={a.name} onPress={()=>pick(id)} style={[st.cell,{width:76,height:76}]}><ArtThumb id={id} size={68}/></Pressable>)}</View>
+        {art.length>shown&&<Row icon="plus" title="Afficher plus" hint={`${art.length-shown} autres`} run={()=>setShown(shown+PAGE_SIZE)}/>}</>}
+      {!!masks.length&&<>{head('Formes photo',masks.length)}<View style={st.wrap}>{masks.map(m=><Pressable accessibilityRole="button" accessibilityLabel={`Cadre ${(MASKS as any)[m]}`} key={m} onPress={()=>add(frameLayer(d,m))} style={st.cell}><SvgXml xml={maskSvg(m)} width={40} height={40}/></Pressable>)}</View></>}
+      {all&&!forms.length&&!lines.length&&!art.length&&!masks.length&&<Text style={st.muted}>Aucun élément ne correspond. Essaie un mot plus court.</Text>}
+      {show('Grilles')&&<View style={st.wrap}>{P.GRIDS.map((g:any,i:number)=><Pressable accessibilityRole="button" accessibilityLabel={`Grille de ${g.length} photos`} key={i} onPress={()=>{const fr=P.gridFrames(d,i);change((dd:any,p:any)=>fr.forEach((f:any)=>M.addLayer(p,f)));ctx.setSel(fr.map((f:any)=>f.id))}} style={st.cell}>
+        <SvgXml xml={`<svg viewBox="0 0 40 40" width="40" height="40">${g.map(([x,y,w,h]:any)=>`<rect x="${x*40+1}" y="${y*40+1}" width="${w*40-2}" height="${h*40-2}" rx="2" fill="#9b98a8"/>`).join('')}</svg>`} width={40} height={40}/></Pressable>)}</View>}
+      {show('Émojis')&&<View style={st.wrap}>{P.EMOJIS.map((e:string)=><Pressable accessibilityRole="button" key={e} onPress={()=>{const m=Math.min(d.w,d.h),x=M.textLayer(d,'title',{text:e,font:'Emoji',size:Math.round(m*0.18),w:Math.round(m*0.25),x:d.w*0.375,y:d.h*0.4,name:'Émoji'});fitText(x);add(x)}} style={st.cell}><Text style={{fontSize:28}}>{e}</Text></Pressable>)}</View>}
+      {show('Pratique')&&<>
       <Row svg="table" title="Tableau" hint="3 × 3 cases, en-tête en couleur" run={()=>add(tableGroup(d,3,3,brand().colors[0]||'#7c5cff'))}/>
       <Row svg="note" title="Note autocollante" hint="Un papier coloré où écrire" run={()=>add(stickyNote(d,NOTE_COLORS[Math.floor(Math.random()*NOTE_COLORS.length)]))}/>
       <Row svg="hash" title="Numéro de page" hint="Se met à jour tout seul" run={()=>add({...pageNumberLayer(d),color:dark?'#ffffff':'#1b1a22'})}/>
@@ -539,7 +571,8 @@ function Sheet({name,opts,ctx}:any){
         const rows=P.parseChart(raw);if(!rows.length)return
         const ls=P.chartLayers(d,rows,brand().colors.length?brand().colors:undefined);ls.forEach(fitText)
         change((dd:any,p:any)=>ls.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel(ls.map((x:any)=>x.id))
-      },'plain-text','Jan 12, Fév 18, Mar 9, Avr 22')}/></>)
+      },'plain-text','Jan 12, Fév 18, Mar 9, Avr 22')}/></>}</>)
+    }
     case 'photos':return body(<>
       <Pressable accessibilityRole="button" onPress={()=>ctx.pickPhotos()} style={st.primary}><Icon id="upload" color="#17161d"/><Text style={st.primaryText}>Importer des photos</Text></Pressable>
       <View style={st.wrap}>{d.media.map((m:any)=>{const pic=images.get(m.id);return <Pressable accessibilityRole="button" key={m.id} onPress={()=>{
@@ -628,11 +661,7 @@ function Sheet({name,opts,ctx}:any){
     }
     case 'mask':{
       if(l?.type!=='image')return body(<Text style={st.muted}>Sélectionne une photo ou un cadre.</Text>)
-      return body(<><View style={st.wrap}>{Object.entries(MASKS).map(([m,n])=><Chip key={m} label={n as string} on={(l.mask||'none')===m} run={()=>change(()=>{
-        l.mask=m
-        if(!['none','rounded'].includes(m)&&Math.abs(l.w-l.h)>1){const s=Math.min(l.w,l.h),cx=l.x+l.w/2,cy=l.y+l.h/2;l.w=s;l.h=s;l.x=cx-s/2;l.y=cy-s/2
-          const md=d.media.find((x:any)=>x.id===l.media);if(md){const r=md.w/md.h;l.crop=r>1?{x:(1-1/r)/2,y:0,w:1/r,h:1}:{x:0,y:(1-r)/2,w:1,h:r}}}
-      })}/>)}</View>{['none','rounded'].includes(l.mask||'none')&&scrub('Coins arrondis',(l.radius||0)*100,0,50,v=>tweak(()=>{l.radius=v/100}))}</>)
+      return body(<><View style={st.wrap}>{Object.entries(MASKS).map(([m,n])=>{const on=(l.mask||'none')===m;return <Pressable key={m} accessibilityRole="button" accessibilityLabel={n as string} accessibilityState={{selected:on}} onPress={()=>change(()=>reshape(l,m,d.media.find((x:any)=>x.id===l.media)))} style={[st.cell,on&&{borderColor:gold,borderWidth:2}]}><SvgXml xml={maskSvg(m)} width={40} height={40}/></Pressable>})}</View>{['none','rounded'].includes(l.mask||'none')&&scrub('Coins arrondis',(l.radius||0)*100,0,50,v=>tweak(()=>{l.radius=v/100}))}</>)
     }
     case 'qr':{
       if(l?.type!=='qr')return body(<Text style={st.muted}>Sélectionne un QR code.</Text>)
@@ -780,7 +809,7 @@ function ToolsSheet({ctx,opts,body,scrub}:any){
     setMode('')
   }}/>
   if(mode==='mockups')return body(<><Text style={st.muted}>{photo?'La photo sélectionnée sera placée dans l’écran.':'L’écran est un cadre : dépose ensuite une capture ou une photo dessus.'}</Text>
-    <View style={st.wrap}>{Object.entries(ART).filter(([,a]:any)=>a.screen).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} onPress={()=>{
+    <View style={st.wrap}>{MOCKUP_IDS.map((id:string)=>[id,(ART as any)[id]]).map(([id,a]:any)=><Pressable accessibilityRole="button" key={id} onPress={()=>{
       const media=photo?d.media.find((x:any)=>x.id===photo.media):null
       const parts=deviceLayers(d,id,media,null,M.imageLayer)
       change((dd:any,p:any)=>parts.forEach((x:any)=>M.addLayer(p,x)));ctx.setSel([parts[1].id])

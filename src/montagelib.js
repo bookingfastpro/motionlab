@@ -26,7 +26,7 @@ function blobs(base, cols) {
     const S = Math.min(W, H);
     cols.forEach(([col, x, y, r]) => {
       const gr = g.createRadialGradient(W * x, H * y, 0, W * x, H * y, S * r);
-      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      gr.addColorStop(0, col); gr.addColorStop(1, col.length === 7 ? col + '00' : 'rgba(0,0,0,0)');
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     });
   };
@@ -206,6 +206,8 @@ function polaroid(L, slot, { cx = 0, cy = 0, size = 0.62, rot = 0, t0 = 0, t1, i
       style: { size: 60 * size / 0.62, color: capColor, shadow: false, textAnim: 'none' } });
   }
 }
+
+export { solid, lin, rad, blobs, grain, dots, gridLines, stripes, all, shade, bars, cells, grid, box, seq };
 
 // ---------- catégories ----------
 const DUO = 'Duo', TRIO = 'Trio', GRID = 'Grilles', SEQ = 'Enchaînements', TITLE = 'Intros et titres', SOC = 'Réseaux sociaux', MOOD = 'Ambiances';

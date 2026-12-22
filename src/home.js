@@ -28,7 +28,7 @@ function ago(t) {
 
 // Raccourcis : chacun crée un projet, puis ouvre directement l'outil utile.
 const STARTERS = [
-  { id: 'montages', icon: 'tpl', label: 'Modèles animés', hint: '60 mises en page prêtes pour tes vidéos', tool: 'montages' },
+  { id: 'montages', icon: 'tpl', label: 'Modèles animés', hint: '91 mises en page prêtes pour tes vidéos', tool: 'montages' },
   { id: 'captions', icon: 'captions', label: 'Sous-titres auto', hint: 'Une vidéo, et le texte s\'écrit tout seul', pick: 'video/*', tool: 'captions' },
   { id: 'slides', icon: 'media', label: 'Diaporama photo', hint: 'Tes photos à la suite, en musique', pick: 'image/*', tool: 'audio' },
   { id: 'voice', icon: 'mic', label: 'Voix off', hint: 'Enregistre ou génère une voix', tool: 'audio' },

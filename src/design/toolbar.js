@@ -1,4 +1,5 @@
 // Barre contextuelle du mode Image : elle change selon la sélection (texte, forme, photo, dessin, QR code, groupe).
+import { isLine } from './shapes.js';
 import { ICONS } from './icons.js';
 import { textHeight, fontOf } from './render.js';
 import { removeLayers, duplicateLayers, group, ungroup } from './model.js';
@@ -44,7 +45,7 @@ export function buildToolbar(box, E) {
       ${btn('list', ICONS.list, l.list === 'number' ? 'Liste numérotée' : l.list === 'bullet' ? 'Liste à puces' : 'Liste', { on: l.list !== 'none' })}
       ${btn('spacing', ICONS.spacing, 'Espacement')}${btn('effects', ICONS.effects, 'Effets', { text: true })}`;
   } else if (l.type === 'shape') {
-    const line = ['line', 'dashed', 'arrowLine'].includes(l.shape);
+    const line = isLine(l.shape);
     html = `${line ? '' : swatch('fill', l.gradient || l.fill || 'transparent', 'Couleur de remplissage')}
       ${swatch('stroke', l.stroke || 'transparent', 'Couleur du contour')}
       <label class="st-num">Contour <input type="range" min="0" max="${Math.max(40, Math.round(Math.min(l.w, l.h) / 4))}" value="${l.strokeWidth || 0}" data-tb-in="stroke-width"></label>

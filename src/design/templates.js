@@ -1,6 +1,7 @@
 // Modèles du mode Image. Chaque modèle est décrit en proportions de la page (x, y, largeur, hauteur en fractions,
 // tailles de texte en fraction du petit côté) : il s'adapte à tous les formats (carré, story, A4, bannière…).
 // Les cadres photo restent vides : on y dépose ses propres photos.
+import { isLine } from './shapes.js';
 import { newPage, uid, imageLayer } from './model.js';
 import { ART, artLayer, deviceLayers } from './art.js';
 import { textHeight } from './render.js';
@@ -171,7 +172,7 @@ export function templatePage(t, d) {
       return [l];
     }
     if (it.t === 'shape') {
-      const line = ['line', 'dashed', 'arrowLine'].includes(it.shape);
+      const line = isLine(it.shape);
       return [{
         ...common, type: 'shape', name: 'Forme', shape: it.shape, h: it.h * d.h, fill: it.fill === undefined ? (line ? null : '#7c5cff') : it.fill,
         gradient: it.gradient || null, stroke: it.stroke || null, strokeWidth: (it.strokeWidth || 0) * m, dash: it.dash || 'solid', radius: it.radius || 0,

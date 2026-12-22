@@ -1,5 +1,6 @@
 // Dessins vectoriels communs à Canvas et Skia. Les identifiants restent stables
 // même si on réorganise le catalogue. Le temps est celui du média, en secondes.
+import {motionKit,drawKit} from './motionKit.js'
 const groups=[
  ['Identités','Space Grotesk','97f9cc','344cff','111a26','ffffff',[
   ['prism','Prisme de studio','Studio Azur','DIRECTION ARTISTIQUE'],
@@ -62,16 +63,17 @@ const groups=[
   ['replay','Retour instantané','REPLAY','Sous un autre angle'],
   ['endcard','Générique à volets','À bientôt','Merci d’avoir regardé']]]
 ]
-export const motionArt=groups.flatMap(([cat,font,a,b,bg,fg,rows],family)=>rows.map(([key,name,text,detail,value],variant)=>{
+export const motionArt=[...motionKit,...groups.flatMap(([cat,font,a,b,bg,fg,rows],family)=>rows.map(([key,name,text,detail,value],variant)=>{
   const id='design-'+key
   return {id,key,widget:true,design:true,cat,name,text,family:12+family,variant,
     clip:{out:4,animOut:{type:'fade',dur:.32}},
     style:{element:id,font,detail,value,color:'#'+a,secondary:'#'+b,ink:'#'+fg,panel:'#'+bg,animSpeed:1}}
-}))
+}))]
 const tau=Math.PI*2,{sin,cos}=Math
 const clamp=x=>Math.min(1,Math.max(0,x))
 const ease=x=>1-(1-clamp(x))**3
 export function drawDesign(g,c,local,W,H,item){
+  if(item.kit)return drawKit(g,c,local,W,H,item)
   const s=c.style,A=s.color,B=s.secondary,F=s.ink,P=s.panel
   const t=clamp((local-c.in)*s.animSpeed/1.48)
   const p=ease(t*2.35),q=ease((t-.13)*1.75),v=ease((t-.25)/.75)

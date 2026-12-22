@@ -4,6 +4,8 @@
 // Un design = { kind:'design', w, h, unit, dpi, media:[{id,name,w,h,file?}], pages:[{ id, bg, layers }] }.
 // Chaque calque a une boîte (x, y, w, h en pixels du design), une rotation en degrés autour de son centre,
 // une opacité, et des drapeaux locked / hidden. Les groupes portent leurs enfants en coordonnées relatives.
+import { isLine } from './shapes.js';
+import { MORE_SHAPES } from './moreShapes.js';
 
 let serial = 0;
 const SESSION = Math.random().toString(36).slice(2, 6);
@@ -81,16 +83,20 @@ export const SHAPES = {
   pentagon: 'Pentagone', hexagon: 'Hexagone', star: 'Étoile', star4: 'Étoile 4 branches', heart: 'Cœur',
   arrow: 'Flèche', arrowLeft: 'Flèche gauche', chevron: 'Chevron', bubble: 'Bulle', cloud: 'Nuage',
   cross: 'Croix', line: 'Ligne', dashed: 'Ligne pointillée', arrowLine: 'Ligne fléchée', burst: 'Éclat',
+  ...Object.fromEntries(Object.entries(MORE_SHAPES).map(([id, s]) => [id, s.name])),
 };
 export function shapeLayer(d, shape = 'rect', over = {}) {
-  const line = shape === 'line' || shape === 'dashed' || shape === 'arrowLine';
+  const line = isLine(shape), more = MORE_SHAPES[shape];
   const s = Math.round(Math.min(d.w, d.h) * 0.3);
-  const w = line ? Math.round(d.w * 0.5) : s, h = line ? Math.max(8, Math.round(s * 0.04)) : s;
+  let w = line ? Math.round(d.w * 0.5) : s, h = line ? Math.max(8, Math.round(s * 0.04)) : s;
+  const thick = h;
+  if (more && line) { w = Math.round(d.w * (more.w || 0.5)); h = Math.max(8, Math.round(w * more.h)); if (h > d.h * 0.8) { w = Math.max(8, Math.round(w * d.h * 0.8 / h)); h = Math.round(d.h * 0.8); } }
+  else if (more) { if (more.ratio > 1) w = Math.round(s * Math.min(1.7, more.ratio)); h = Math.round(w / more.ratio); }
   return {
     ...BASE, id: uid(), type: 'shape', shape, name: SHAPES[shape] || 'Forme',
     x: Math.round((d.w - w) / 2), y: Math.round((d.h - h) / 2), w, h,
     fill: line ? null : '#7c5cff', gradient: null, stroke: line ? '#1b1a22' : null,
-    strokeWidth: line ? h : 0, dash: shape === 'dashed' ? 'dash' : 'solid', radius: shape === 'rounded' ? 0.2 : 0,
+    strokeWidth: line ? thick : 0, dash: shape === 'dashed' ? 'dash' : more?.dash || 'solid', radius: shape === 'rounded' ? 0.2 : 0,
     shadow: null, ...over,
   };
 }

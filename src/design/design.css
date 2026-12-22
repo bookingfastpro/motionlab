@@ -445,3 +445,7 @@ button.sp-fmt small { font-size: 12px; }
 .st-size { margin-left: 4px; }
 .st-hint { white-space: normal; line-height: 1.35; min-width: 0; }
 @media (max-width: 760px) { .st-hint { font-size: 12px; } }
+
+.sp-grid[hidden], .sp-list[hidden], .sp-el[hidden], .sp-row[hidden], .sp-cats[hidden], .sp-recent[hidden] { display: none; }
+.sp-n { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.sp-search { flex: none; }

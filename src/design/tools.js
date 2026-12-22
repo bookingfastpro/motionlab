@@ -6,6 +6,7 @@ import { qrLayer, addLayer, group, layerById } from './model.js';
 import { removeColor, inpaint, growMask, warpCorners } from './pixels.js';
 import { MOCKUPS, mockupLayers } from './presets.js';
 import { ART, deviceLayers } from './art.js';
+import { MOCKUP_IDS, lazyArt } from './library.js';
 import { imageLayer } from './model.js';
 export { inpaint, warpCorners };
 import { qrMatrix, wifiText } from './qr.js';
@@ -240,14 +241,10 @@ function warpPanel(body, E, l) {
 // ---------- maquettes ----------
 function mockupPanel(body, E) {
   const photo = E.selected[0]?.type === 'image' && E.selected[0].media ? E.selected[0] : null;
-  const devices = Object.entries(ART).filter(([, a]) => a.screen);
+  const devices = MOCKUP_IDS.map((id) => [id, ART[id]]);
   body.innerHTML = `<h3>Maquettes</h3><p class="sp-hint">${photo ? 'La photo sélectionnée sera placée dans l’écran.' : 'L’écran est un cadre : dépose ensuite une capture ou une photo dessus.'}</p>
     <div class="sp-grid art">${devices.map(([id, a]) => `<button class="sp-el art" data-art="${id}" title="${a.name}"><canvas width="88" height="88"></canvas></button>`).join('')}</div>`;
-  body.querySelectorAll('[data-art]').forEach((b) => {
-    const a = ART[b.dataset.art], g = b.querySelector('canvas').getContext('2d');
-    const box = 76, w = a.ratio >= 1 ? box : box * a.ratio, h = a.ratio >= 1 ? box / a.ratio : box;
-    g.save(); g.translate((88 - w) / 2, (88 - h) / 2); a.draw(g, w, h, a.colors); if (a.top) a.draw(g, w, h, a.colors, 'top'); g.restore();
-  });
+  lazyArt(body);
   body.onclick = (e) => {
     const id = e.target.closest('[data-art]')?.dataset.art;
     if (!id) return;

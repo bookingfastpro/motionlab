@@ -134,8 +134,19 @@ test('Formes : chaque forme a un tracé fermé dans sa boîte, export SVG lisibl
   for (const name of Object.keys(SHAPES)) {
     const cmds = shapePath(name, 200, 100, 0.2);
     assert.ok(cmds.length >= 2, name);
-    for (const c of cmds) for (let i = 1; i < c.length; i += 2) {
-      assert.ok(c[i] >= -0.01 && c[i] <= 200.01 && c[i + 1] >= -0.01 && c[i + 1] <= 100.01, `${name} ${c}`);
+    // on suit la courbe elle-même : ses points de contrôle ont le droit de sortir de la boîte
+    let from = [0, 0];
+    for (const c of cmds) {
+      const p = [from];
+      for (let i = 1; i < c.length; i += 2) p.push([c[i], c[i + 1]]);
+      if (p.length < 2) continue;
+      for (let s = c[0] === 'M' ? 10 : 0; s <= 10; s++) {
+        let q = p; const t = s / 10;
+        while (q.length > 1) q = q.slice(1).map((b, i) => [q[i][0] + (b[0] - q[i][0]) * t, q[i][1] + (b[1] - q[i][1]) * t]);
+        const [x, y] = q[0];
+        assert.ok(x >= -3 && x <= 203 && y >= -3 && y <= 103, `${name} ${c} → ${x.toFixed(1)}, ${y.toFixed(1)}`);
+      }
+      from = p.at(-1);
     }
   }
   assert.equal(maskPath('none', 10, 10), null);

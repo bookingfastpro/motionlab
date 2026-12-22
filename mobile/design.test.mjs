@@ -115,12 +115,12 @@ test('PDF en octets (iPhone) et plan vidéo du design', ()=>{
   assert.equal(plan.aspect,'4:5')
 })
 
-test('Bibliothèque : 82 illustrations, 100 styles de texte et 100 modèles se dessinent avec Skia', async ()=>{
+test('Bibliothèque : plus de 400 illustrations, 100 styles de texte et 100 modèles se dessinent avec Skia', async ()=>{
   const {ART,deviceLayers}=await import('../src/design/art.js')
   const {TEXT_STYLES_100}=await import('../src/design/textStyles.js')
   const {TEMPLATES:ALL}=await import('../src/design/templates.js')
   const ink=(px)=>{let n=0;for(let i=3;i<px.length;i+=4*13)if(px[i]>20)n++;return n}
-  assert.equal(Object.keys(ART).length,82)
+  assert.equal(Object.keys(ART).length,408)
   for(const [id,a] of Object.entries(ART)){
     const s=surface(96,96),g=painter(K,s.getCanvas(),faces)
     a.draw(g,80,80/a.ratio>96?96:80/a.ratio,a.colors);g.dispose();s.flush()

@@ -241,7 +241,7 @@ function insertPreset(model){
   const decos=layers.map((l,i)=>l.kind==='deco'?media('deco'+model.id+i,'image'):null)
   insertModel(model,layers,inputs,decos)
 }
-test('Les 60 modèles successifs restent sur V1 sous un titre et des sous-titres plus longs',()=>{
+test('Les 91 modèles successifs restent sur V1 sous un titre et des sous-titres plus longs',()=>{
   state.clips.push({track:'V2',id:'intro',text:'intro',start:0,in:0,out:800,speed:1},
     {track:createTrack('video').id,id:'captions',caption:true,text:'parole',start:0,in:0,out:800,speed:1})
   let start=10
@@ -253,7 +253,7 @@ test('Les 60 modèles successifs restent sur V1 sous un titre et des sous-titres
   const {rows}=trackLayout(state)
   const row=rows.find(r=>r.track.id==='V1')
   assert.equal(row.height,videoHeight)
-  assert.equal(row.clips.filter(c=>c.linkId).length,60)
+  assert.equal(row.clips.filter(c=>c.linkId).length,91)
   assert.equal(rows.length,4)
   assert.ok(state.tracks.length<20)
   for(const layer of state.clips.filter(c=>c.linkId)){
@@ -337,7 +337,7 @@ test('Les sous-titres importés conservent leurs temps relatifs',()=>{
   assert.deepEqual([a.start,a.words[1].start,b.start],[1.2,.5000000000000001,3])
   assert.throws(()=>parseCaptions('fichier vide'))
 })
-test('Les 60 montages produisent des poses finies pour le compositeur iOS',()=>{
+test('Les 91 montages produisent des poses finies pour le compositeur iOS',()=>{
   for(const model of MONTAGES){
     const layers=layersOf(model)
     const clips=layers.map((l,i)=>({...clipOf(l,0),track:'v'+i,mediaId:'a',frame:l.frame,...(l.kind==='text'?{text:l.text,style:l.style}:{})}))

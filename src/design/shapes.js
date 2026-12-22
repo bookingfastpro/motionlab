@@ -1,6 +1,8 @@
 // Contours des formes du mode Image, en commandes de tracé indépendantes de la plateforme :
 // ['M',x,y] ['L',x,y] ['C',x1,y1,x2,y2,x,y] ['Z']. Canvas 2D (web) et Skia (iPhone) les rejouent à l'identique.
 
+import { MORE_SHAPES, morePath } from './moreShapes.js';
+
 const K = 0.5522847498; // approximation du cercle par 4 courbes de Bézier
 
 function poly(points) {
@@ -88,11 +90,11 @@ export function shapePath(shape, w, h, radius = 0) {
       const head = Math.min(w * 0.25, h * 3);
       return [['M', 0, h / 2], ['L', w - head * 0.6, h / 2], ['M', w - head, h / 2 - head * 0.6], ['L', w, h / 2], ['L', w - head, h / 2 + head * 0.6]];
     }
-    default: return radius ? roundRect(0, 0, w, h, Math.min(w, h) * radius) : poly([[0, 0], [w, 0], [w, h], [0, h]]);
+    default: return morePath(shape, w, h) || (radius ? roundRect(0, 0, w, h, Math.min(w, h) * radius) : poly([[0, 0], [w, 0], [w, h], [0, h]]));
   }
 }
 /** Formes tracées en trait seulement (pas de remplissage). */
-export const isLine = (shape) => shape === 'line' || shape === 'dashed' || shape === 'arrowLine';
+export const isLine = (shape) => shape === 'line' || shape === 'dashed' || shape === 'arrowLine' || !!MORE_SHAPES[shape]?.line;
 
 /** Rejoue un tracé sur un contexte Canvas 2D (ou tout objet qui a les mêmes méthodes). */
 export function tracePath(ctx, cmds) {
@@ -109,7 +111,19 @@ export function svgPath(cmds) {
   return cmds.map((c) => c[0] + (c.length > 1 ? c.slice(1).map(r).join(' ') : '')).join(' ');
 }
 /** Masques disponibles pour les photos et les cadres. */
-export const MASKS = { none: 'Aucun', rounded: 'Arrondi', ellipse: 'Cercle', heart: 'Cœur', star: 'Étoile', hexagon: 'Hexagone', diamond: 'Losange', triangle: 'Triangle', blob: 'Galet' };
+export const MASKS = { none: 'Aucun', rounded: 'Arrondi', ellipse: 'Cercle', heart: 'Cœur', star: 'Étoile', hexagon: 'Hexagone', diamond: 'Losange', triangle: 'Triangle', blob: 'Galet',
+  ...Object.fromEntries(Object.entries(MORE_SHAPES).filter(([, s]) => s.mask).map(([id, s]) => [id, s.name])), cloud: 'Nuage', bubble: 'Bulle', burst: 'Éclat' };
+/** Proportions naturelles d'un cadre photo (largeur / hauteur). */
+export const maskRatio = (mask) => MORE_SHAPES[mask]?.ratio || 1;
+/** Vignette SVG d'une forme ou d'un trait, dans un carré de `size`. */
+export function shapeThumb(shape, size, color) {
+  const s = MORE_SHAPES[shape], line = isLine(shape), old = line && !s;
+  let w = size, h = old ? size * 0.25 : size;
+  if (s) { const r = line ? (s.w ? s.w / (s.h * s.w) : 1 / Math.max(s.h, 0.16)) : s.ratio; if (r > 1) h = w / r; else w = h * r; }
+  const pad = line ? 2 : 0, path = svgPath(shapePath(shape, w - pad * 2, h - pad * 2, 0.2));
+  const dash = shape === 'dashed' ? ' stroke-dasharray="6 4"' : s?.dash ? ' stroke-dasharray="0.1 6"' : '';
+  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><g transform="translate(${(size - w) / 2 + pad} ${(size - h) / 2 + pad})"><path d="${path}" ${line ? `fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"${dash}` : `fill="${color}"`}/></g></svg>`;
+}
 export function maskPath(mask, w, h, radius = 0) {
   if (mask === 'blob') return [
     ['M', w * 0.5, 0],

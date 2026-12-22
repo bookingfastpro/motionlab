@@ -3,6 +3,11 @@
 // Il n'utilise que les primitives Canvas 2D reprises par l'adaptateur Skia de l'iPhone (paint.js).
 
 import { uid } from './model.js';
+import { THREE_D } from './art3d.js';
+import { ILLUSTRATIONS } from './artIllu.js';
+import { STICKERS } from './artStickers.js';
+import { DECOR_MORE } from './artDecor.js';
+import { MOCKUPS, FRAMES } from './artMockups.js';
 
 // ---------- outils de dessin ----------
 const K = 0.5523;
@@ -375,9 +380,15 @@ const DECOR = {
 const group = (list, cat, ratio = 1) => Object.fromEntries(Object.entries(list).map(([id, a]) => [id, { ratio, ...a, cat }]));
 export const ART = {
   ...group(DEVICES, 'Maquettes d’appareils'),
+  ...group(MOCKUPS, 'Maquettes d’objets et de scènes'),
+  ...group(FRAMES, 'Cadres décorés'),
   ...group(THREE, 'Objets 3D'),
+  ...group(THREE_D, 'Objets 3D'),
   ...group(ILLU, 'Illustrations'),
+  ...group(ILLUSTRATIONS, 'Illustrations'),
   ...group(DECOR, 'Décors et badges'),
+  ...group(DECOR_MORE, 'Décors et badges'),
+  ...group(STICKERS, 'Autocollants'),
 };
 // proportions des décors qui ne sont pas carrés
 Object.assign(ART.squiggle, { ratio: 3.5 }); Object.assign(ART.underline, { ratio: 3 }); Object.assign(ART.circled, { ratio: 1.6 });
@@ -392,7 +403,7 @@ Object.assign(ART.cloudFlat, { ratio: 1.6 }); Object.assign(ART.cloud3d, { ratio
 /** Calque illustration, centré, à la taille voulue (fraction du petit côté du design). */
 export function artLayer(d, id, over = {}) {
   const a = ART[id];
-  const s = Math.min(d.w, d.h) * (a.cat.startsWith('Maquettes') ? 0.62 : 0.32);
+  const s = Math.min(d.w, d.h) * (a.screen ? 0.62 : 0.32);
   const w = a.ratio >= 1 ? s : s * a.ratio, h = a.ratio >= 1 ? s / a.ratio : s;
   return { rot: 0, opacity: 1, locked: false, hidden: false, id: uid('a'), type: 'art', art: id, name: a.name,
     x: (d.w - w) / 2, y: (d.h - h) / 2, w, h, colors: [...a.colors], shadow: null, ...over };
@@ -404,14 +415,21 @@ export function artLayer(d, id, over = {}) {
 export function deviceLayers(d, id, media = null, box = null, imageLayer) {
   const a = ART[id];
   const body = artLayer(d, id, box || {});
-  const [sx, sy, sw, sh, r] = a.screen;
-  const screen = imageLayer(d, media, { x: body.x + sx * body.w, y: body.y + sy * body.h, w: sw * body.w, h: sh * body.h, radius: r ? Math.min(0.5, r * body.w / Math.min(sw * body.w, sh * body.h)) : 0, name: `Écran ${a.name}` });
-  if (media?.w) {
-    const k = (media.w / media.h) / (screen.w / screen.h);
-    screen.crop = k > 1 ? { x: (1 - 1 / k) / 2, y: 0, w: 1 / k, h: 1 } : { x: 0, y: (1 - k) / 2, w: 1, h: k };
-  }
-  if (!a.top) return [body, screen];
+  // plusieurs emplacements possibles ; seul le premier reçoit la photo choisie
+  const places = (a.screens || [a]).map((p, i) => {
+    const [sx, sy, sw, sh, r] = p.screen, photo = i ? null : media;
+    const l = imageLayer(d, photo, { x: body.x + sx * body.w, y: body.y + sy * body.h, w: sw * body.w, h: sh * body.h,
+      radius: r ? Math.min(0.5, r * body.w / Math.min(sw * body.w, sh * body.h)) : 0, name: `Photo · ${a.name}`,
+      ...(p.warp ? { warp: p.warp.map((q) => [...q]) } : {}), ...(p.mask ? { mask: p.mask } : {}), ...(p.rot ? { rot: p.rot } : {}) });
+    if (photo?.w) {
+      // support vu de biais : on recadre selon ses vraies proportions, pas selon la boîte qui l'entoure
+      const k = (photo.w / photo.h) / (p.face || l.w / l.h);
+      l.crop = k > 1 ? { x: (1 - 1 / k) / 2, y: 0, w: 1 / k, h: 1 } : { x: 0, y: (1 - k) / 2, w: 1, h: k };
+    }
+    return l;
+  });
+  if (!a.top) return [body, ...places];
   const top = { ...artLayer(d, id, { x: body.x, y: body.y, w: body.w, h: body.h }), part: 'top', name: `${a.name} (dessus)` };
-  return [body, screen, top];
+  return [body, ...places, top];
 }
 export const isDevice = (id) => !!ART[id]?.screen;
