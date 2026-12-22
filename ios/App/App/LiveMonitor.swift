@@ -65,6 +65,9 @@ private struct Visual {
     let designStart: Int
     let designFrames: [[[NSNumber]]]
     let style: JSObject
+    // Même rush, décalé d'une demi-image source, le temps du raccord (export seulement).
+    var ghost = kCMPersistentTrackID_Invalid
+    var ghostEnd = 0.0
 
     init(_ c: JSObject, _ track: CMPersistentTrackID, _ transform: CGAffineTransform, _ fps: Int32,
          photo: URL? = nil, texture: URL? = nil, cube: Data? = nil) throws {
@@ -290,7 +293,15 @@ private final class Slice: NSObject, AVVideoCompositionInstructionProtocol, @unc
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let patch: URL?
     let exportRate: Int32
-    var requiredSourceTrackIDs: [NSValue]? { layers.filter { $0.id != kCMPersistentTrackID_Invalid }.map { NSNumber(value:$0.id) } }
+    var requiredSourceTrackIDs: [NSValue]? {
+        let mid = timeRange.start.seconds + timeRange.duration.seconds/2
+        var ids = [NSValue]()
+        for layer in layers where layer.id != kCMPersistentTrackID_Invalid {
+            ids.append(NSNumber(value:layer.id))
+            if layer.ghost != kCMPersistentTrackID_Invalid && mid < layer.ghostEnd { ids.append(NSNumber(value:layer.ghost)) }
+        }
+        return ids
+    }
     init(_ range: CMTimeRange, _ layers: [Visual], _ background: CIColor, patch: URL? = nil, rate: Int32 = 0) {
         self.patch = patch
         self.exportRate = rate
@@ -419,7 +430,18 @@ private final class PreviewRenderer: NSObject, AVVideoCompositing, @unchecked Se
                     } else if let file = l.photo {
                         guard let picture = decoded(file,l.photoSide) else { request.finish(with:badPreview); return }
                         source = picture
-                    } else { source = l.image ?? request.sourceFrame(byTrackID:l.id).map { CIImage(cvPixelBuffer:$0) } }
+                    } else if let still = l.image {
+                        source = still
+                    } else if let buffer = request.sourceFrame(byTrackID:l.id) {
+                        let current = CIImage(cvPixelBuffer:buffer)
+                        // Le plan entrant avance à demi-vitesse. Le fondu avec l'image décalée
+                        // rend au raccord autant d'images différentes que le rush.
+                        if l.ghost != kCMPersistentTrackID_Invalid, t < l.ghostEnd,
+                           let next = request.sourceFrame(byTrackID:l.ghost) {
+                            source = current.applyingFilter("CIDissolveTransition",parameters:[
+                                "inputTargetImage":CIImage(cvPixelBuffer:next),"inputTime":0.5]).cropped(to:current.extent)
+                        } else { source = current }
+                    } else { source = nil }
                     guard let source = source else { continue }
                     let rendered: CIImage?
                     do { rendered = try l.draw(source,t,bounds.size) }
@@ -612,6 +634,26 @@ struct LiveComposition {
             }
             return (track,orientation)
         }
+        // Deuxième lecture du même rush pour le raccord, avancée d'une demi-image source.
+        // Facultative : sans elle, le raccord garde son rendu précédent.
+        func smooth(_ c: JSObject) -> (CMPersistentTrackID,Double)? {
+            let start = num(c,"start"), overlap = num(c,"overlap"), speed = num(c,"speed")
+            guard exportFPS != nil, overlap > 0, speed > 0, let file = c["file"] as? String,
+                  let src = sources[file]?.tracks(withMediaType:.video).first, src.nominalFrameRate > 0 else { return nil }
+            let rate = Double(src.nominalFrameRate)
+            // Un rush à 120 i/s fournit déjà assez d'images à demi-vitesse.
+            guard rate*speed/2 < Double(fps)-1 else { return nil }
+            let intro = min(overlap,num(c,"end")-start)
+            let from = max(num(c,"from"),src.timeRange.start.seconds) + 0.5/rate
+            let to = from + intro*speed
+            guard intro > 0, to <= CMTimeRangeGetEnd(src.timeRange).seconds else { return nil }
+            var part = c
+            part["from"] = from
+            part["to"] = to
+            part["end"] = start+intro
+            guard let (track,_) = try? insert(part,.video) else { return nil }
+            return (track.trackID,start+intro)
+        }
 
         for c in visuals.sorted(by:{ num($0,"start")-num($0,"overlap") < num($1,"start")-num($1,"overlap") }) {
             var id = kCMPersistentTrackID_Invalid
@@ -641,7 +683,12 @@ struct LiveComposition {
                 }
                 cube = grades[file]
             }
-            let layer = try Visual(c,id,transform,fps,photo:photo,texture:texture,cube:cube)
+            var layer = try Visual(c,id,transform,fps,photo:photo,texture:texture,cube:cube)
+            if id != kCMPersistentTrackID_Invalid, let (ghost,end) = smooth(c) {
+                layer.ghost = ghost
+                layer.ghostEnd = end
+                points.insert(stamp(end).value)
+            }
             if layer.cutDuration > 0 { points.insert(stamp(layer.cutAt).value) }
             points.insert(stamp(layer.start-layer.overlap).value)
             points.insert(stamp(layer.end).value)

@@ -753,6 +753,7 @@ function sync(explicitSeek = false) {
         if (precise && exporting && DESKTOP && !c.removeBg && !e.useElement && e.kind==='video' &&
             e.srcUrl.startsWith('blob:') && typeof VideoDecoder!=='undefined') {
           e.decodeAt=pictureTime(c,t,d);
+          e.smooth=d>0&&t<c.start+d;
         } else if (precise || exporting) { if (Math.abs(el.currentTime - target) > 0.002) el.currentTime = target; }
         else scrubTo(e, target);
       }
@@ -1982,7 +1983,7 @@ export async function renderAt(t, signal) {
     if(e.decodeAt!=null&&!e.useElement){
       try{
         e.frames??=await openFrames(e.srcUrl,c.in,c.out,signal);
-        e.decoded=await e.frames.at(e.decodeAt);
+        e.decoded=await e.frames.at(e.decodeAt,e.smooth);
         e.frameTime=e.decoded.timestamp/1e6;
         continue;
       }catch{
