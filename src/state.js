@@ -402,7 +402,8 @@ export function fitToBeats(music, every = 2) {
   let cursor = beats[0];
   for (const c of clips) {
     if (bi >= beats.length - 1) { c.start = cursor; cursor = clipEnd(c); continue; } // plus de temps forts : à la suite
-    const start = beats[bi];
+    // Le premier plan démarre avec la musique, sans écran noir avant le premier temps fort.
+    const start = !bi && beats[0] - music.start < 1.5 ? music.start : beats[bi];
     const maxDur = (sourceDuration(c) - c.in) / c.speed;
     let nb = Math.min(bi + every, beats.length - 1);
     while (nb > bi + 1 && beats[nb] - start > maxDur) nb--; // clip trop court : moins de temps
@@ -468,11 +469,15 @@ export function replaceMedia(c, mediaId) {
   if (!m) return;
   checkpoint();
   const len = (c.out - c.in) / c.speed;
+  const from = c.in, was = c.speed;
   c.mediaId = mediaId;
   c.in = 0;
+  c.stab = null; // la stabilisation était calculée pour l'ancienne vidéo
   if (c.linkId) c.speed = m.type === 'video' && m.duration < len ? m.duration / len : 1;
   c.out = Math.min(m.type === 'image' ? Infinity : m.duration, len * c.speed);
-  if (m.type === 'image') c.out = len;
+  if (m.type === 'image') { c.speed = 1; c.out = len; }
+  // les images clés sont en temps du média : elles gardent leur place dans le plan
+  if (c.keys) c.keys = c.keys.map((k) => ({ ...k, t: ((k.t - from) / was) * c.speed }));
   emit();
 }
 

@@ -652,6 +652,17 @@ struct LiveComposition {
             let input = params[track.trackID] ?? AVMutableAudioMixInputParameters(track:track)
             let volume = Float(num(c,"volume"))
             let fade = num(c,"fadeIn"), out = num(c,"fadeOut"), start = stamp(num(c,"start"))
+            // Baisse automatique sous la voix : la courbe contient déjà le volume et les fondus.
+            if let levels = c["levels"] as? [[NSNumber]], levels.count > 1, levels.allSatisfy({ $0.count == 2 }) {
+                for i in 1..<levels.count {
+                    let from = stamp(levels[i-1][0].doubleValue), to = stamp(levels[i][0].doubleValue)
+                    if CMTimeCompare(to,from) <= 0 { continue }
+                    input.setVolumeRamp(fromStartVolume:levels[i-1][1].floatValue,toEndVolume:levels[i][1].floatValue,
+                                        timeRange:CMTimeRange(start:from,end:to))
+                }
+                params[track.trackID] = input
+                continue
+            }
             if fade > 0 {
                 input.setVolumeRamp(fromStartVolume:0,toEndVolume:volume,timeRange:CMTimeRange(start:start,duration:stamp(fade)))
             } else { input.setVolume(volume,at:start) }

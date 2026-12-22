@@ -218,6 +218,8 @@ const SOUND = [
   rng('Volume', { get: c => c.volume ?? 1, set: setClipVolume }, 0, 2, 0.01, { k: 100, unit: '%', reset: 1 }),
   rng('Fondu en entrée', prop('fadeIn', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
   rng('Fondu en sortie', prop('fadeOut', 0), 0, 5, 0.1, { unit: 's', dec: 1, reset: 0 }),
+  sw('Baisser sous la voix', { get: (c) => c.duck > 0, set: (c, v) => { c.duck = v ? 0.75 : 0; } }, { when: (t) => t === 'audio', hint: 'La musique baisse toute seule quand une voix ou le son d’une vidéo joue.' }),
+  rng('Force de la baisse', prop('duck', 0), 0, 1, 0.05, { k: 100, unit: '%', reset: 0.75, when: (t, c) => t === 'audio' && c?.duck > 0 }),
   card('Voix et bruit'),
   rng('Réduction du bruit', prop('denoise', 0), 0, 1, 0.01, { k: 100, unit: '%', reset: 0 }),
   sw('Isoler la voix', prop('isolate', false), { hint: 'Garde la voix et baisse fortement la musique, le vent et le brouhaha autour.' }),
@@ -1107,7 +1109,7 @@ export function renderProps() {
       case 'ai': c.removeBg = false; break;
       case 'quality': c.quality = null; c.stab = null; break;
       case 'fx': Object.assign(c, { fit: 'contain', bgFill: null, flip: false, blend: 'source-over', mask: 'none', chroma: null }); break;
-      case 'sound': Object.assign(c, { volume: c.frame && !c.audioOnly ? 0 : 1, fadeIn: 0, fadeOut: 0, enhance: false, denoise: 0, isolate: false }); if (type === 'audio') c.speed = 1; break;
+      case 'sound': Object.assign(c, { volume: c.frame && !c.audioOnly ? 0 : 1, fadeIn: 0, fadeOut: 0, duck: 0, enhance: false, denoise: 0, isolate: false }); if (type === 'audio') c.speed = 1; break;
     }
     emit();
     toast(`Onglet « ${tab.label} » réinitialisé`);

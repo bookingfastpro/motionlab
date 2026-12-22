@@ -1,7 +1,7 @@
 // Outils de montage inspirés des éditeurs mobiles : courbes de vitesse, image figée, marqueurs et
 // sous-titres importés (SRT, WebVTT). Partagé par le web, Windows et l'iPhone : ces outils ne
 // fabriquent que des clips ordinaires (vitesse constante, photo), que tous les moteurs savent lire.
-import { state, checkpoint, emit, newId, clipType, clipEnd, trackOf } from './state.js';
+import { state, checkpoint, emit, newId, clipType, clipEnd, trackOf, clipGroup, syncedSound } from './state.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,11 +25,22 @@ export function curveSamples(id, n = 24) {
   return Array.from({ length: n }, (_, i) => clamp((f(i / (n - 1)) - 0.25) / 3.75, 0, 1));
 }
 
-/** Décale les clips de la piste `track` qui commencent après `from` (montage « aimanté »). */
-function ripple(track, from, delta, skip = new Set()) {
+/**
+ * Décale les clips de la piste `track` qui commencent après `from` (montage « aimanté »).
+ * Un modèle lié avance d'un bloc, et le son séparé d'une vidéo reste calé sur elle.
+ */
+export function ripple(track, from, delta, skip = new Set()) {
   if (Math.abs(delta) < 1e-6) return;
-  for (const c of state.clips) {
-    if (c.track === track && !skip.has(c) && c.start >= from - 1e-6) c.start = Math.max(0, c.start + delta);
+  const done = new Set(skip);
+  // les sons calés sont cherchés avant tout déplacement : ensuite leurs positions ne correspondent plus
+  const blocks = state.clips.filter((c) => c.track === track && !skip.has(c) && c.start >= from - 1e-6)
+    .map((c) => ({ group: clipGroup(c), sounds: clipGroup(c).parts.map(syncedSound).filter(Boolean) }));
+  for (const { group, sounds } of blocks) {
+    if (done.has(group.parts[0])) continue;
+    group.parts.forEach((p) => done.add(p));
+    const start = Math.max(0, group.start + delta), by = start - group.start;
+    group.moveTo(start);
+    for (const s of sounds) if (!done.has(s)) { done.add(s); s.start += by; }
   }
 }
 const groupOf = (c) => (c?.curve ? state.clips.filter((x) => x.curve?.group === c.curve.group).sort((a, b) => a.curve.i - b.curve.i) : c ? [c] : []);

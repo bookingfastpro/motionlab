@@ -42,6 +42,9 @@ import {listDesigns,deleteDesign,newDesignId} from './designStore'
 import {createDesign} from '../src/design/model.js'
 import {SPEED_CURVES,curveSamples,applySpeedCurve,removeSpeedCurve,speedCurveOf,insertFreeze,sourceTimeAt,toggleMarker,nextMarker} from '../src/capcut.js'
 import {SvgXml} from 'react-native-svg'
+import {copyLook,pasteLook,canPasteLook,lookTargets,canSetDuration,setDurations} from '../src/clipLook.js'
+import {ToolMenu,DurationPanel,BeatPanel,type Section,type Tool} from './toolMenu'
+import {songBeats} from './speech'
 
 const NativeMonitor=requireNativeViewManager<any>('MotionEngine')
 // Les ordres de lecture passent directement au lecteur, sans redessiner l'éditeur.
@@ -572,19 +575,57 @@ function Studio(){
       edit.closeFirstTrim(c,before)
     },true)
   }
-  function move(direction:number){
-    const blocks=s.clips.filter((x:any)=>x.track===c.track).map((x:any)=>({id:x.id,start:x.start,end:edit.clipEnd(x)})).sort((a:any,b:any)=>a.start-b.start)
-    const next=blocks[blocks.findIndex((x:any)=>x.id===c.id)+direction]
-    if(!next||s.clips.some((x:any)=>x.linkId))return
-    const swap=insertionPlan(blocks,c.id,direction>0?next.end:next.start,next.start,0)
+  function move(direction:number,block=c){
+    const blocks=s.clips.filter((x:any)=>x.track===block.track).map((x:any)=>({id:x.id,start:x.start,end:edit.clipEnd(x)})).sort((a:any,b:any)=>a.start-b.start)
+    const next=blocks[blocks.findIndex((x:any)=>x.id===block.id)+direction]
+    if(!next||s.clips.some((x:any)=>x.linkId)){AccessibilityInfo.announceForAccessibility(next?'Déplacement impossible : le montage contient un modèle.':'Ce bloc est déjà au bout de sa piste.');return}
+    const swap=insertionPlan(blocks,block.id,direction>0?next.end:next.start,next.start,0)
     if(swap)commit(()=>{
       for(const x of s.clips)if(swap.positions.has(x.id))x.start=swap.positions.get(x.id)
-      s.time=c.start
+      s.time=block.start
     },true)
   }
   function zoom(x:number){
     const value=Math.max(14,Math.min(240,Math.round(x)))
     if(value!==s.pps){s.pps=value;mark(n=>n+1)}
+  }
+  // réglages copiés d'un plan, à coller sur un autre
+  const [look,keepLook]=useState<any>(null)
+  function copySettings(){
+    keepLook(copyLook(c))
+    AccessibilityInfo.announceForAccessibility('Réglages copiés')
+    Alert.alert('Réglages copiés','Choisis un autre bloc du même type, puis Organiser › Coller style.')
+  }
+  function styleAll(){
+    const source=copyLook(c),targets=source?lookTargets(source,c):[]
+    if(!targets.length)return Alert.alert('Même style partout','Aucun autre bloc du même type dans ce montage.')
+    Alert.alert('Même style partout','Appliquer '+(kind==='audio'?'le volume et les réglages de voix':kind==='text'?'le style et les animations':'les couleurs, effets et animations')+' de ce bloc à '+targets.length+(targets.length>1?' autres blocs ?':' autre bloc ?'),[
+      {text:'Annuler',style:'cancel'},{text:'Appliquer',onPress:()=>commit(()=>pasteLook(targets,source,true))}])
+  }
+  // changer la vidéo ou la photo d'un plan en gardant ses réglages, sa place et sa durée
+  function replaceClip(){
+    const clip=c
+    run('Choisis la nouvelle vidéo ou photo',async()=>{
+      const result=await picker(()=>Pick.launchImageLibraryAsync({mediaTypes:['images','videos'],quality:1,videoExportPreset:Pick.VideoExportPreset.Passthrough}))
+      if(!result||result.canceled)return
+      const a=result.assets[0]
+      setBusy('Import…')
+      const m=await importAsset(a,a.type==='video'?'video':'image')
+      if(a.uri.startsWith(Paths.cache.uri))try{new File(a.uri).delete()}catch{ /* déjà retirée */ }
+      const before=edit.clipDuration(clip)
+      commit(()=>{s.media.push(m as any);edit.replaceMedia(clip,m.id);s.time=clip.start})
+      if(edit.clipDuration(clip)<before-.05)Alert.alert('Plan raccourci','La nouvelle vidéo est plus courte que l’ancienne : le plan dure maintenant '+edit.clipDuration(clip).toFixed(1).replace('.',',')+' s.')
+    })
+  }
+  const beatPlans=()=>s.clips.filter((x:any)=>x.track===edit.mainVideoTrackId()&&x.text==null)
+  function followMusic(every:number){
+    const music=c
+    run('Écoute de la musique…',async()=>{
+      if(beatPlans().some((x:any)=>x.linkId))throw Error('Un modèle est présent sur la piste principale : ses plans ne peuvent pas être recalés.')
+      const found=await songBeats(music)
+      if(!found||found.beats.length<2)throw Error('Aucun rythme régulier trouvé dans ce son.')
+      commit(()=>{Object.assign(music,found);edit.fitToBeats(music,every);s.time=music.start})
+    })
   }
   // image figée : l'image du plan au curseur, tenue 3 s (le plan est coupé, la suite décalée)
   function freeze(){
@@ -633,6 +674,56 @@ function Studio(){
     return <VisualEditor createScene={createTitle} openOverlays={()=>{transport(time);panelTo('Superpositions')}} key={panel} panel={panel} clip={targetClip} position={time} ready={!!plan?.raw} preview={trial} apply={applyVisual}/>
   },[panel,serial,targetClip,plan?.raw,mode])
   const canCut=c&&(playing||time>c.start+.05&&time<edit.clipEnd(c)-.05)
+  // ---------- outils du bloc sélectionné ----------
+  // Une seule liste sert à la barre défilante et à l'écran « Tous les outils ».
+  // Chaque outil : [icône, nom, action, désactivé, nom court dans la barre]
+  const clipTools=useMemo(()=>{
+    if(!c||c.linkId||s.soundSel)return {groups:{} as any,top:[] as any[]}
+    const visual=['image','video'].includes(kind),linked=s.clips.some((x:any)=>x.linkId)
+    const keys=()=>{transport(edit.isActive(c,s.time)?s.time:c.start);showKeys(keyClip===c.id?null:c.id)}
+    const list=(...items:any[])=>items.filter(Boolean)
+    const groups:any={
+      cut:{icon:'cut',label:'Couper',items:list(['cut','Couper au curseur',()=>commit(edit.splitSelected),!canCut,'Couper'],['trimStart','Garder la fin',()=>trim(true),!canCut],['trimEnd','Garder le début',()=>trim(false),!canCut],
+        kind==='video'&&!!engine.frame&&['freeze','Figer',freeze])},
+      speed:{icon:'speed',label:'Vitesse',items:list(['speed','Vitesse normale',()=>show('Vitesse'),false,'Normale'],kind==='video'&&['speed','Courbe',()=>show('Courbe de vitesse')],ios&&kind==='video'&&['speed','Ralenti',()=>show('Ralenti')])},
+      look:{icon:'palette',label:'Couleur',items:list(ios&&['sliders','Ajuster',()=>show('Ajuster')],['palette','Couleur',()=>show('Couleur')],['filter','Filtres',()=>show('Filtres')],ios&&['palette','LUT',()=>show('LUT')],
+        ios&&visual&&['hd','Qualité',()=>show('Qualité')])},
+      sound:{icon:'vol-mid',label:'Audio',items:list(['vol-mid','Volume',()=>show('Volume')],ios&&['mic','Voix',()=>show('Voix et bruit')],kind==='video'&&['unlink','Séparer le son',()=>commit(()=>edit.extractAudio(c))],
+        ios&&['captions','Transcrire',()=>show('Sous-titres')],ios&&['cut','Dérush',()=>show('Dérush')],ios&&kind==='audio'&&['audio','Rythme',()=>show('Rythme')])},
+      layer:{icon:'move',label:'Position',items:list(['move','Position',()=>kind==='text'?editElement('Position'):show('Position')],ios&&visual&&['diamond','Images clés',keys],
+        ios&&visual&&['mask','Masque',()=>show('Masque')],ios&&visual&&['blend','Fusion',()=>show('Fusion')],ios&&visual&&['drop','Fond vert',()=>show('Fond vert')])},
+      order:{icon:'linked',label:'Organiser',items:list(visual&&['media','Remplacer',replaceClip,!!c.curve],canSetDuration(c)&&['speed','Durée',()=>show('Durée')],
+        ['copy','Copier les réglages',copySettings,false,'Copier style'],canPasteLook(c,look)&&['check','Coller les réglages',()=>commit(()=>pasteLook([c],look)),false,'Coller style'],
+        ['palette','Même style partout',styleAll],!linked&&['earlier','Déplacer avant',()=>move(-1)],!linked&&['later','Déplacer après',()=>move(1)])},
+    }
+    const top=list(kind==='text'&&['edit','Modifier',()=>editElement('Contenu')],kind==='text'&&[item?'palette':'type','Style',()=>editElement('Style')],
+      'cut',['video','audio'].includes(kind)&&'speed',kind!=='audio'&&['anim','Animer',()=>kind==='text'?editElement('Animation'):show('Animer')],
+      visual&&['fx','Effets +',()=>show('Effets +')],visual&&'look',['audio','video'].includes(kind)&&'sound',
+      ios&&kind==='text'&&['voice','Voix off',()=>show('Voix off')],kind!=='audio'&&adjacentBlock(s,c)&&['trans','Transition',()=>show('Transition')],
+      ios&&visual&&['spark','IA',()=>show('IA')],kind!=='audio'&&'layer','order',['copy','Dupliquer',()=>commit(()=>edit.pasteClip(c,edit.clipEnd(c)))])
+    return {groups,top}
+  },[c,kind,canCut,look,revision,selection,keyClip,item,panel,time])
+  const toolSections=():Section[]=>{
+    const add={title:c?'Ajouter au montage':'Ajouter',items:tools.map(([icon,label]:any)=>({icon,label,run:()=>show(label)}))}
+    if(!c||c.linkId||s.soundSel)return [add]
+    const tool=(x:any):Tool=>({icon:x[0],label:x[1],run:x[2],disabled:!!x[3]})
+    const direct=clipTools.top.filter((x:any)=>typeof x!=='string').map(tool)
+    return [{title:'Pour ce bloc',items:[...direct,{icon:'trash',label:'Supprimer',run:()=>commit(edit.deleteSelected)}]},
+      ...clipTools.top.filter((x:any)=>typeof x==='string').map((id:string)=>({title:clipTools.groups[id].label,items:clipTools.groups[id].items.map(tool)})),add]
+  }
+  // Actions VoiceOver sur un bloc de la timeline, sans avoir à le glisser.
+  const blockAction=useCallback((id:string,name:string)=>{
+    const block:any=s.clips.find((x:any)=>x.id===id)
+    if(!block)return
+    // la barre d'outils suit toujours le bloc visé, même quand l'action ne change rien
+    select(id)
+    if(name==='delete')commit(edit.deleteSelected)
+    else if(name==='copy'){
+      if(block.linkId)AccessibilityInfo.announceForAccessibility('Un modèle ne se duplique pas depuis la timeline.')
+      else commit(()=>edit.pasteClip(block,edit.clipEnd(block)))
+    }
+    else if(name==='before'||name==='after')move(name==='before'?-1:1,block)
+  },[project,select])
   const choices=(items:string[],fn:(v:string,i:number)=>void,current?:string)=>items.map((v,i)=>
     <Button symbol={panel==='Format'?'scale':'vol-mid'} key={v} label={v} active={current===v} run={()=>fn(v,i)}/>)
   return <View style={{flex:1,gap:9}} onLayout={e=>measureBody(e.nativeEvent.layout.height)}>
@@ -645,7 +736,7 @@ function Studio(){
         <Tap id="logo" access="Projets" run={()=>run('Enregistrement',async()=>{await save(project);setProject(null)})}/>
         <Icon id="folder" size={17}/>
         <Text onPress={()=>show('Nom du projet',project.name)} numberOfLines={1} style={[css.name,{flex:1}]}>{project.name}</Text>
-        <Tap id="gear" access="Réglages" run={()=>show('Format')}/>
+        <Tap id="gear" access="Réglages du projet" run={()=>show('Réglages')}/>
         <Tap id="undo" access="Annuler" disabled={!edit.canUndo()} run={()=>commit(edit.undo)}/>
         <Tap id="redo" access="Rétablir" disabled={!edit.canRedo()} run={()=>commit(edit.redo)}/>
         <Tap primary id="export" access="Exporter" run={()=>show('Exporter')}/>
@@ -707,48 +798,25 @@ function Studio(){
       </View>
       </Animated.View>
       <Animated.View style={{gap:9,opacity:anim.opacity}} pointerEvents={panel?'none':'auto'} accessibilityElementsHidden={!!panel} onLayout={e=>measureTray(e.nativeEvent.layout.height)}>
-      <Timeline commit={commit} join={join} zoom={zoom} length={len} playing={playing} version={revision+':'+selection} select={select} seek={scrub} add={()=>show('Médias')}/>
+      <Timeline commit={commit} join={join} zoom={zoom} act={blockAction} length={len} playing={playing} version={revision+':'+selection} select={select} seek={scrub} add={()=>show('Médias')}/>
       <View><ScrollView key={c?[c.id,s.soundSel?'sound':c.linkId?'model':kind].join(':'):'tools'} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={css.row}>
-        {!c?<>{tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>)}
+        {!c?<><Tap id="dots" label="Tous" access="Tous les outils" run={()=>show('Tous les outils')}/>{tools.map(([id,label])=><Tap key={id} id={id} label={label} run={()=>show(label)}/>)}
           <Tap id="marker" label={(s.markers||[]).some((m:any)=>Math.abs(m.t-s.time)<=.05)?'Retirer':'Marqueur'} run={()=>commit(()=>toggleMarker(s.time))}/>
           {(s.markers||[]).length>0&&<Tap id="later" label="Repère" access="Aller au marqueur suivant" run={()=>{const m=nextMarker(s.time,1)||s.markers[0];transport(m.t)}}/>}</>:<>
           <Tap id="back" access="Outils" run={()=>select(null)}/>
           {s.soundSel===c.id?<><Tap id="audio" label="Volume" run={()=>show('Volume')}/><Tap id="unlink" label="Séparer le son" run={()=>commit(()=>{s.soundSel=null;edit.extractAudio(c)})}/><Tap id="vol-off" label={c.volume?'Muet':'Rétablir'} run={()=>commit(()=>edit.setClipVolume(c,c.volume?0:1),true)}/></>:c.linkId?<>{parts.some((p:any)=>p.frame)&&<Tap id="tpl" label="Modifier" run={()=>show('Modèle')}/>}{modelTitles.length>0&&<Tap id="type" label="Textes" run={()=>show('Textes du modèle')}/>}{adjacentBlock(s,c)&&<Tap id="trans" label="Transition" run={()=>show('Transition')}/>}<Tap id="unlink" label="Délier" run={()=>commit(edit.unlinkSelected)}/></>:<>
             {(()=>{
-              const visual=['image','video'].includes(kind),linked=s.clips.some((x:any)=>x.linkId)
-              const keys=()=>{transport(edit.isActive(c,s.time)?s.time:c.start);showKeys(keyClip===c.id?null:c.id)}
-              const groups:any={
-                cut:{icon:'cut',label:'Couper',items:[['cut','Couper',()=>commit(edit.splitSelected),!canCut],['trimStart','Garder la fin',()=>trim(true),!canCut],['trimEnd','Garder le début',()=>trim(false),!canCut],
-                  kind==='video'&&!!engine.frame&&['freeze','Figer',freeze]]},
-                speed:{icon:'speed',label:'Vitesse',items:[['speed','Normale',()=>show('Vitesse')],kind==='video'&&['speed','Courbe',()=>show('Courbe de vitesse')],ios&&kind==='video'&&['speed','Ralenti',()=>show('Ralenti')]]},
-                look:{icon:'palette',label:'Couleur',items:[ios&&['sliders','Ajuster',()=>show('Ajuster')],['palette','Couleur',()=>show('Couleur')],['filter','Filtres',()=>show('Filtres')],ios&&['palette','LUT',()=>show('LUT')]]},
-                sound:{icon:'vol-mid',label:'Audio',items:[['vol-mid','Volume',()=>show('Volume')],ios&&['mic','Voix',()=>show('Voix et bruit')],kind==='video'&&['unlink','Séparer le son',()=>commit(()=>edit.extractAudio(c))],
-                  ios&&['captions','Transcrire',()=>show('Sous-titres')],ios&&['cut','Dérush',()=>show('Dérush')]]},
-                layer:{icon:'move',label:'Calque',items:[['move','Position',()=>kind==='text'?editElement('Position'):show('Position')],ios&&visual&&['diamond','Images clés',keys],
-                  ios&&visual&&['mask','Masque',()=>show('Masque')],ios&&visual&&['blend','Fusion',()=>show('Fusion')],ios&&visual&&['drop','Fond vert',()=>show('Fond vert')],ios&&visual&&['hd','Qualité',()=>show('Qualité')],
-                  !linked&&['earlier','Avancer',()=>move(-1)],!linked&&['later','Reculer',()=>move(1)]]},
-              }
-              const T=(x:any)=>x&&<Tap key={x[0]+x[1]} id={x[0]} label={x[1]} disabled={!!x[3]} run={x[2]}/>
-              const G=(id:string)=>{const g=groups[id],list=g.items.filter(Boolean)
+              const T=(x:any)=>x&&<Tap key={x[0]+x[1]} id={x[0]} label={x[4]||x[1]} access={x[1]} disabled={!!x[3]} run={x[2]}/>
+              const {groups,top}=clipTools
+              const G=(id:string)=>{const g=groups[id],list=g.items
                 return list.length===1?T(list[0]):<Tap key={id} id={g.icon} label={g.label+' ›'} access={g.label+' : '+list.map((x:any)=>x[1]).join(', ')} run={()=>setBar(id)}/>}
               if(bar&&groups[bar])return <>
                 <Tap id="back" access="Retour à la barre du clip" run={()=>setBar('')}/>
-                <Text style={{color:gold,fontWeight:'700',fontSize:13,alignSelf:'center',paddingHorizontal:4}}>{groups[bar].label}</Text>
-                {groups[bar].items.filter(Boolean).map(T)}</>
+                <Text accessibilityRole="header" style={{color:gold,fontWeight:'700',fontSize:13,alignSelf:'center',paddingHorizontal:4}}>{groups[bar].label}</Text>
+                {groups[bar].items.map(T)}</>
               return <>
-                {kind==='text'&&T(['edit','Modifier',()=>editElement('Contenu')])}
-                {kind==='text'&&T([item?'palette':'type','Style',()=>editElement('Style')])}
-                {G('cut')}
-                {['video','audio'].includes(kind)&&G('speed')}
-                {kind!=='audio'&&T(['anim','Animer',()=>kind==='text'?editElement('Animation'):show('Animer')])}
-                {visual&&T(['fx','Effets +',()=>show('Effets +')])}
-                {visual&&G('look')}
-                {['audio','video'].includes(kind)&&G('sound')}
-                {ios&&kind==='text'&&T(['voice','Voix off',()=>show('Voix off')])}
-                {kind!=='audio'&&adjacentBlock(s,c)&&T(['trans','Transition',()=>show('Transition')])}
-                {ios&&visual&&T(['spark','IA',()=>show('IA')])}
-                {kind!=='audio'&&G('layer')}
-                {T(['copy','Dupliquer',()=>commit(()=>edit.pasteClip(c,edit.clipEnd(c)))])}
+                <Tap id="dots" label="Tous" access="Tous les outils de ce bloc" run={()=>show('Tous les outils')}/>
+                {top.map((x:any)=>typeof x==='string'?G(x):T(x))}
               </>
             })()}
           </>}
@@ -785,6 +853,10 @@ function Studio(){
           panel==='Textes du modèle'?<ModelTitles clips={modelTitles} choose={(source:any)=>editElement('Contenu',source)}/>:
           editing?titlePanel:
           mode?targetClip?visualPanel:<Text style={css.muted}>Ajoute une vidéo ou une photo pour essayer cet effet.</Text>:
+          panel==='Tous les outils'?<ToolMenu sections={toolSections()} close={()=>panelTo('')} note={c?undefined:s.clips.length?'Touche un bloc de la timeline pour voir les outils qui le modifient.':'Commence par ajouter des médias.'}/>:
+          panel==='Durée'&&c?<ScrollView><DurationPanel value={edit.clipDuration(c)} count={kind==='image'?s.clips.filter((x:any)=>canSetDuration(x)&&edit.clipType(x)==='image').length:0}
+            apply={(seconds,all)=>commit(()=>setDurations(all?s.clips.filter((x:any)=>edit.clipType(x)==='image'):[c],seconds))}/></ScrollView>:
+          panel==='Rythme'&&c?<ScrollView><BeatPanel count={beatPlans().length} apply={followMusic}/></ScrollView>:
           panel==='Courbe de vitesse'&&c?<SpeedCurves current={speedCurveOf(c)||'none'} pick={(id:string)=>commit(()=>id==='none'?removeSpeedCurve(c):applySpeedCurve(c,id))}/>:
           adjusting?<Adjust key={panel+c.id} panel={panel} clip={c} ready={!!plan?.raw} apply={applyAdjust} preview={(raw:string)=>{if(session.current===serial)preview(raw)}}/>:
           library[panel]?<Gallery ratio={ratio} key={panel} title={panel} choose={choose}>
@@ -810,9 +882,10 @@ function Studio(){
                 ])
               })}/>)}
             </>}
-            {panel==='Volume'&&(ios?<SoundLevels clip={c} length={edit.clipEnd(c)-c.start} apply={(volume:number,fadeIn:number,fadeOut:number)=>commit(()=>{
+            {panel==='Volume'&&(ios?<SoundLevels clip={c} length={edit.clipEnd(c)-c.start} apply={(volume:number,fadeIn:number,fadeOut:number,duck:number)=>commit(()=>{
               edit.setClipVolume(c,volume)
               c.fadeIn=fadeIn;c.fadeOut=fadeOut
+              if(kind==='audio')c.duck=duck
             },true)}/>:choices(['0 %','25 %','50 %','75 %','100 %'],(_,i)=>commit(()=>edit.setClipVolume(c,i/4),true),c.volume*100+' %'))}
             {panel==='Exporter'&&project&&<>
               <Button symbol="folder" label="Projet .motionlab" run={()=>run('Création de la copie',async()=>shareAsync(await archive(project)))}/>

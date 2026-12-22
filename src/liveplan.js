@@ -43,7 +43,7 @@ export function livePlan(state, width, height) {
     if (!image && (!m.native || !file)) return null;
     const part = { file, start:c.start, from:c.in, to:c.out, speed:c.speed, end:end(c) };
     if (!image && c.volume > 0 && m.hasAudio !== false) {
-      if (c.denoise || c.enhance || c.isolate || c.volume > 1 || (c.fadeIn || 0)+(c.fadeOut || 0)>duration(c)) return null;
+      if (c.denoise || c.enhance || c.isolate || c.duck > 0 || c.volume > 1 || (c.fadeIn || 0)+(c.fadeOut || 0)>duration(c)) return null;
       audio.push({ ...part, volume:c.volume, fadeIn:c.fadeIn || 0, fadeOut:c.fadeOut || 0 });
     }
     if (sound) continue;

@@ -23,7 +23,7 @@ export function exportPlan({ clips, media, background }) {
     }
     if (c.volume > 0 && m.hasAudio !== false) {
       if (!m.native || !m.file || c.speed !== 1 || c.enhance || c.denoise || c.isolate ||
-          c.fadeIn || c.fadeOut || c.volume > 1) mix = true;
+          c.fadeIn || c.fadeOut || c.duck > 0 || c.volume > 1) mix = true;
       audio.push({ ...part, track: c.track, volume: c.volume });
     }
   }

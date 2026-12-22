@@ -43,6 +43,16 @@ export function readRGBA(img:any,k=1){
   if(!px)throw Error('Lecture de la photo impossible')
   return {data:new Uint8ClampedArray(px as Uint8Array),width:W,height:H}
 }
+/** Vignette carrée d'une photo déjà chargée, pour essayer les filtres sans la décoder une seconde fois. */
+export function squarePixels(pic:Picture,n=132){
+  const s=surface(n,n),side=Math.min(pic.width,pic.height)
+  drawSmooth(K,s.getCanvas(),pic.img,K.XYWHRect((pic.width-side)/2,(pic.height-side)/2,side,side),K.XYWHRect(0,0,n,n),K.Paint())
+  s.flush()
+  const snap=s.makeImageSnapshot()
+  const px=snap.readPixels(0,0,{width:n,height:n,colorType:ColorType.RGBA_8888,alphaType:AlphaType.Unpremul})
+  snap.dispose?.();s.dispose?.()
+  return px as Uint8Array|null
+}
 export function imageFromRGBA(data:Uint8ClampedArray,W:number,H:number):Picture{
   const bytes=new Uint8Array(data.buffer,data.byteOffset,data.byteLength)
   const img=K.Image.MakeImage({width:W,height:H,colorType:ColorType.RGBA_8888,alphaType:AlphaType.Unpremul},K.Data.fromBytes(bytes),W*4)

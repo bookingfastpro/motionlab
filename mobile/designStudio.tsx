@@ -2,15 +2,17 @@
 // (src/design/*), avec des gestes tactiles : toucher pour choisir, glisser pour déplacer (aimantation),
 // pincer pour agrandir et tourner, double-toucher un texte pour l'écrire.
 import React,{useEffect,useMemo,useRef,useState} from 'react'
-import {View,Text,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,useWindowDimensions,Keyboard,KeyboardAvoidingView,PixelRatio} from 'react-native'
-import {Canvas,Picture,Skia} from '@shopify/react-native-skia'
+import {View,Text,Pressable,ScrollView,TextInput,StyleSheet,ActivityIndicator,Alert,Animated,AccessibilityInfo,useWindowDimensions,Keyboard,KeyboardAvoidingView,PixelRatio} from 'react-native'
+import {Canvas,Group,Picture,Skia} from '@shopify/react-native-skia'
 import {SvgXml} from 'react-native-svg'
 import * as Pick from 'expo-image-picker'
 import {shareAsync} from 'expo-sharing'
 import {requireNativeModule} from 'expo-modules-core'
 import {File} from 'expo-file-system'
 import {root} from './projects'
-import {Icon} from './ui'
+import {Icon,FilterSample} from './ui'
+import {HOME,MAX_ZOOM,settle as settleView,pinch,visiblePart,stillDrawn} from './zoomView.mjs'
+import {enhanceAdjust,copyLayerStyle,pasteLayerStyle,canCopyStyle,styleFits} from '../src/design/style.js'
 import {gold} from './timeline'
 import {ScrubValue} from './preview'
 import {painter} from './paint.js'
@@ -32,7 +34,7 @@ import {LUTS} from '../src/luts.js'
 import {wifiText,qrMatrix} from '../src/design/qr.js'
 import {removeColor,inpaint,growMask,warpCorners} from '../src/design/pixels.js'
 import {brand,saveBrand} from '../src/design/brand.js'
-import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,imageFromRGBA,setLiveEditing,isLiveEditing,type Picture as Pic} from './designPlatform'
+import {initDesignPlatform,loadDesignFonts,loadPictures,pagePicture,exportFiles,readRGBA,squarePixels,imageFromRGBA,setLiveEditing,isLiveEditing,type Picture as Pic} from './designPlatform'
 import {saveDesign,loadDesign,importPhoto,storeBytes,designToVideo,loadBrand,type DesignRec} from './designStore'
 
 const engine:any=requireNativeModule('MotionEngine')
@@ -52,7 +54,7 @@ function fitText(l:any){
 }
 
 type Target={id:string}|{rec:DesignRec,design:any}
-export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:any)=>void}){
+export function DesignStudio({target:opened,onClose}:{target:Target,onClose:(reason?:any)=>void}){
   const dims=useWindowDimensions()
   const D=useRef<any>(null), rec=useRef<DesignRec>({id:'',name:''}), hist=useRef(new M.History())
   const images=useRef(new Map<string,Pic>())
@@ -68,7 +70,15 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   const cache=useRef<any>(null)
   cache.current??=makePageCache(K,faces,(e:any,l:any)=>{recordError(e,'dessin du calque '+(l?.type||''))})
   const frame=()=>{const v=live.current;if(!v.frame)v.frame=requestAnimationFrame(()=>{v.frame=0;v.redraw?.()})}
-  const origin=useRef({x:0,y:0}), pageView=useRef<any>(null)
+  const origin=useRef({x:0,y:0}), stageView=useRef<any>(null)
+  // zoom sur la page : suivi en direct par une transformation, redessiné net quand les doigts se lèvent
+  const [view,setView]=useState(HOME)
+  const [motion]=useState(()=>({x:new Animated.Value(0),y:new Animated.Value(0),s:new Animated.Value(1)}))
+  const target=useRef(HOME)
+  React.useLayoutEffect(()=>{motion.x.setValue(0);motion.y.setValue(0);motion.s.setValue(1);target.current=view},[view])
+  // sélection de plusieurs éléments : chaque toucher ajoute ou retire
+  const [multi,setMulti]=useState(false)
+  const styleClip=useRef<any>(null)
   const saveTimer=useRef<any>(null)
 
   // ---------- ouverture ----------
@@ -77,7 +87,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     ;(async()=>{
       initDesignPlatform()
       await loadBrand()
-      const t:any=target
+      const t:any=opened
       const {rec:r,design}='id' in t?await loadDesign(t.id):t
       rec.current=r;D.current=design
       await Promise.all([loadDesignFonts(design),loadPictures(design,images.current)])
@@ -87,7 +97,9 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   },[])
   const d=D.current
   const pg=d?.pages[Math.min(page,d.pages.length-1)]
-  const k=d&&stage.w?Math.min((stage.w-24)/d.w,(stage.h-24)/d.h):0
+  const fitK=d&&stage.w?Math.min((stage.w-24)/d.w,(stage.h-24)/d.h):0
+  const k=fitK*view.z
+  useEffect(()=>setView(HOME),[page,d?.w,d?.h])
   const layers=pg?sel.map(id=>M.layerById(pg,id)).filter(Boolean):[]
   const l:any=layers[0]
 
@@ -144,30 +156,71 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       change((dd,p)=>ls.forEach(x=>M.addLayer(p,x)));setSel(ls.map(x=>x.id))
     }finally{setBusy('')}
   }
+  // lumière, contraste, couleurs et balance des blancs à partir de la photo elle-même
+  function improve(x:any){
+    const pic=images.current.get(x.media)
+    if(!pic)return
+    try{const px=readRGBA(pic.img,Math.min(1,200/Math.max(pic.width,pic.height)));change(()=>{x.adjust=enhanceAdjust(px.data,x.adjust||{})})}
+    catch(e:any){Alert.alert('Amélioration impossible',e.message)}
+  }
   const cover=(m:any,f:any)=>{const r=(m.w/m.h)/(f.w/f.h);return r>1?{x:(1-1/r)/2,y:0,w:1/r,h:1}:{x:0,y:(1-r)/2,w:1,h:r}}
 
   // ---------- gestes ----------
   const G=useRef<any>({})
   const lastTap=useRef({t:0,id:''})
-  const pt=(t:any)=>[(t.pageX-origin.current.x)/k,(t.pageY-origin.current.y)/k]
-  function measure(){pageView.current?.measureInWindow((x:number,y:number)=>{origin.current={x,y}})}
+  // la page est placée par rapport au centre de la zone : pas besoin de la mesurer à chaque zoom
+  const left=(stage.w-(d?.w||0)*k)/2+view.x,top=(stage.h-(d?.h||0)*k)/2+view.y
+  const pt=(t:any)=>[(t.pageX-origin.current.x-left)/k,(t.pageY-origin.current.y-top)/k]
+  const fromCentre=(a:any,b=a)=>({x:(a.pageX+b.pageX)/2-origin.current.x-stage.w/2,y:(a.pageY+b.pageY)/2-origin.current.y-stage.h/2})
+  function measure(){stageView.current?.measureInWindow((x:number,y:number)=>{origin.current={x,y}})}
+  function follow(next:any){
+    target.current=next
+    // loin de la partie déjà dessinée : la page est redessinée ici, sinon on verrait du blanc jusqu'au lever du doigt
+    if(!stillDrawn(next,view,pageSize,stage)){setView(next);return}
+    motion.s.setValue(next.z/view.z);motion.x.setValue(next.x-view.x);motion.y.setValue(next.y-view.y)
+  }
+  const pageSize={w:(d?.w||0)*fitK,h:(d?.h||0)*fitK}
+  const zoomTo=(z:number)=>setView(v=>settleView({z,x:v.x*z/v.z,y:v.y*z/v.z},pageSize,stage))
   function grant(e:any){
+    // une poignée est tenue, ou un import est en cours : la page ne bouge pas
+    if(busy||['size','width','rot'].includes(G.current.mode))return
     const touches=e.nativeEvent.touches
     const [px,py]=pt(touches[0]||e.nativeEvent)
     if(tool?.kind==='draw'){G.current={mode:'draw',points:[[px,py]]};live.current.ink=G.current.points;frame();return}
     const hit=M.hitLayer(pg,px,py)
-    if(!hit){G.current={mode:'none'};setSel([]);return}
+    const pan=(tap='')=>{G.current={mode:'pan',at:fromCentre(touches[0]||e.nativeEvent),view,moved:false,tap}}
+    if(!hit)return pan()
     const now=Date.now()
-    if(hit.type==='text'&&lastTap.current.id===hit.id&&now-lastTap.current.t<320&&!hit.locked){lastTap.current={t:0,id:''};hist.current.push(D.current);openSheet({name:'edit'});setSel([hit.id]);G.current={mode:'none'};return}
+    if(!multi&&hit.type==='text'&&lastTap.current.id===hit.id&&now-lastTap.current.t<320&&!hit.locked){lastTap.current={t:0,id:''};hist.current.push(D.current);openSheet({name:'edit'});setSel([hit.id]);G.current={mode:'none'};return}
     lastTap.current={t:now,id:hit.id}
-    const ids=sel.includes(hit.id)?sel:[hit.id]
-    if(!sel.includes(hit.id))setSel([hit.id])
+    // page agrandie ou calque verrouillé : le doigt déplace la vue, un simple toucher sélectionne
+    if(hit.locked||view.z>1&&!sel.includes(hit.id))return pan(hit.id)
+    const known=sel.includes(hit.id),ids=known?sel:multi?[...sel,hit.id]:[hit.id]
+    if(!known)setSel(ids)
     const moving=ids.map(id=>M.layerById(pg,id)).filter((x:any)=>x&&!x.locked)
-    G.current={mode:'move',px,py,moving,start:moving.map((x:any)=>[x.x,x.y]),box:M.unionBounds(moving),pushed:false}
+    G.current={mode:'move',px,py,moving,start:moving.map((x:any)=>[x.x,x.y]),box:M.unionBounds(moving),pushed:false,before:sel,tap:known?hit.id:'',remove:multi&&known?hit.id:''}
   }
   function move(e:any){
     const g=G.current,touches=e.nativeEvent.touches
     if(g.mode==='draw'){g.points.push(pt(touches[0]));frame();return}
+    if(touches.length>=2&&(g.mode==='pan'||g.mode==='zoom'||multi)&&!g.pushed){
+      const [a,b]=touches,dist=Math.max(1,Math.hypot(a.pageX-b.pageX,a.pageY-b.pageY)),at=fromCentre(a,b)
+      if(g.mode!=='zoom'){
+        // le premier doigt venait d'ajouter un élément à la sélection : on zoome, on ne sélectionne pas
+        if(g.before)setSel(g.before)
+        G.current={mode:'zoom',dist,at,view:target.current};return
+      }
+      follow(pinch(g.view,g.at,at,dist/g.dist))
+      return
+    }
+    if(g.mode==='zoom')return
+    if(g.mode==='pan'){
+      const at=fromCentre(touches[0]),dx=at.x-g.at.x,dy=at.y-g.at.y
+      if(!g.moved&&Math.hypot(dx,dy)<6)return
+      g.moved=true
+      if(view.z>1)follow(settleView({...g.view,x:g.view.x+dx,y:g.view.y+dy},pageSize,stage))
+      return
+    }
     if(touches.length>=2&&sel.length===1&&l&&!l.locked){
       const [a,b]=[pt(touches[0]),pt(touches[1])]
       const dist=Math.hypot(a[0]-b[0],a[1]-b[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI
@@ -192,6 +245,18 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
   function release(){
     const g=G.current
     live.current.ink=null;live.current.guides=[]
+    if(g.mode==='zoom'||g.mode==='pan'&&g.moved){
+      setView(settleView({...target.current},pageSize,stage))
+      G.current={};return
+    }
+    if(g.mode==='pan'){
+      if(g.tap)setSel(ids=>!multi?[g.tap]:ids.includes(g.tap)?ids.filter(id=>id!==g.tap):[...ids,g.tap])
+      else if(!multi){setSel([]);if(sheet?.name==='edit'){Keyboard.dismiss();openSheet(null)}}
+      G.current={};return
+    }
+    // toucher de nouveau la photo choisie rend la main au déplacement de la page agrandie
+    if(g.mode==='move'&&!g.pushed&&g.tap&&!multi&&view.z>1)setSel([])
+    if(g.mode==='move'&&!g.pushed&&g.remove)setSel(ids=>ids.filter(id=>id!==g.remove))
     if(g.mode==='draw'){
       if(g.points.length>1)change((dd,p)=>M.addLayer(p,M.drawLayer(g.points,{color:tool.color,width:tool.width,pen:tool.pen})))
       else frame()
@@ -205,7 +270,9 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       onStartShouldSetResponder:()=>true,onResponderTerminationRequest:()=>false,
       onResponderGrant:(e:any)=>{hist.current.push(D.current);G.current={mode:kind,l0:{...l},t0:pt(e.nativeEvent)}},
       onResponderMove:(e:any)=>{
-        const g=G.current,o=g.l0,[x,y]=pt(e.nativeEvent),cx=o.x+o.w/2,cy=o.y+o.h/2
+        const g=G.current,o=g.l0
+        if(!o||g.mode!==kind)return
+        const [x,y]=pt(e.nativeEvent),cx=o.x+o.w/2,cy=o.y+o.h/2
         if(kind==='rot'){l.rot=M.snapAngle((Math.atan2(y-cy,x-cx)*180/Math.PI-90+720)%360)}
         else if(kind==='size'){
           const s=Math.max(0.05,Math.hypot(x-cx,y-cy)/Math.max(1,Math.hypot(g.t0[0]-cx,g.t0[1]-cy)))
@@ -221,7 +288,8 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
         }
         frame()
       },
-      onResponderRelease:()=>{save();bump(n=>n+1);G.current={}},
+      onResponderRelease:()=>{G.current={};save();bump(n=>n+1)},
+      onResponderTerminate:()=>{G.current={};save();bump(n=>n+1)},
     }
   }
 
@@ -231,16 +299,21 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
 
   // ---------- barre contextuelle ----------
   const tb=(id:string,label:string,run:()=>void,icon?:string,svg?:string,on=false)=>
-    <Pressable key={id} onPress={run} accessibilityRole="button" accessibilityLabel={label} style={[st.tb,on&&st.tbOn]}>
+    <Pressable key={id} onPress={run} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:on}} style={[st.tb,on&&st.tbOn]}>
       {svg?svgIcon(svg,20):icon?<Icon id={icon} size={20}/>:null}<Text style={st.tbText} numberOfLines={1}>{label}</Text></Pressable>
   const ctx:any[]=[]
+  const several=()=>tb('multi',multi?'Terminer':'Plusieurs',()=>{if(multi&&sel.length>1)setSel(sel);setMulti(!multi)},multi?'check':undefined,multi?undefined:'group',multi)
+  const paste=()=>layers.some((x:any)=>styleFits(x,styleClip.current))?[tb('ps','Coller style',()=>change(()=>pasteLayerStyle(layers,styleClip.current).forEach(fitText)),undefined,'paste')]:[]
+  const remove=()=>tb('del','Supprimer',()=>{change((dd,p)=>M.removeLayers(p,sel));setSel([])},'trash')
+  const twice=()=>tb('dup','Dupliquer',()=>{const c=change((dd,p)=>M.duplicateLayers(p,sel));setSel(c.map((x:any)=>x.id))},'copy')
   if(tool?.kind==='draw'){
     ctx.push(tb('done','Terminer',()=>setTool(null),'check'),tb('pc','Couleur',()=>openSheet({name:'color',opts:{title:'Couleur du crayon',get:()=>tool.color,set:(c:string)=>setTool({...tool,color:c})}}),'palette'),
       ...['pen','marker','neon'].map(p=>tb(p,p==='pen'?'Stylo':p==='marker'?'Surligneur':'Néon',()=>setTool({...tool,pen:p}),undefined,'pen',tool.pen===p)),
       tb('w-','Plus fin',()=>setTool({...tool,width:Math.max(2,tool.width/1.4)}),'zoom-out'),tb('w+','Plus épais',()=>setTool({...tool,width:Math.min(120,tool.width*1.4)}),'zoom-in'))
   }else if(l&&layers.length>1){
-    ctx.push(tb('group','Grouper',()=>{const g=change((dd,p)=>M.group(p,sel));if(g)setSel([g.id])},undefined,'group'),
-      tb('pos','Aligner',()=>openSheet({name:'position'}),undefined,'position'))
+    ctx.push(several(),tb('group','Grouper',()=>{const g=change((dd,p)=>M.group(p,sel));if(g)setSel([g.id])},undefined,'group'),
+      tb('pos','Aligner',()=>openSheet({name:'position'}),undefined,'position'),...paste(),
+      tb('op','Transparence',()=>openSheet({name:'opacity'}),undefined,'opacity'),twice(),remove())
   }else if(l){
     if(l.type==='text')ctx.push(tb('edit','Modifier',()=>{hist.current.push(D.current);openSheet({name:'edit'})},'edit'),
       tb('font','Police',()=>openSheet({name:'font'}),'type'),
@@ -255,7 +328,7 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       tb('str','Contour',()=>openSheet({name:'color',opts:{title:'Contour',get:()=>l.stroke,set:(c:string)=>change(()=>{l.stroke=c;if(!l.strokeWidth)l.strokeWidth=Math.max(4,Math.round(Math.min(l.w,l.h)/30))})}}),undefined,'border'),
       tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'))
     if(l.type==='image')ctx.push(tb('rep',l.media?'Remplacer':'Ajouter une photo',()=>pickPhotos(l),'upload'),
-      ...(l.media?[tb('crop','Recadrer',()=>openSheet({name:'crop'}),undefined,'crop'),tb('flt','Filtres',()=>openSheet({name:'filters'}),'filter'),
+      ...(l.media?[tb('auto','Auto',()=>improve(l),undefined,'magic'),tb('crop','Recadrer',()=>openSheet({name:'crop'}),undefined,'crop'),tb('flt','Filtres',()=>openSheet({name:'filters'}),'filter'),
         tb('adj','Réglages',()=>openSheet({name:'adjust'}),'sliders'),tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'),
         tb('cut','Détourer',()=>openSheet({name:'tools',opts:{only:'photo'}}),undefined,'cutout'),
         tb('fx2','Retourner',()=>change(()=>{l.flipX=!l.flipX}),'mirror')]:[]),
@@ -266,11 +339,12 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     if(l.type==='art')ctx.push(...(l.colors||[]).map((c:string,i:number)=>tb('ac'+i,'Couleur '+(i+1),()=>openSheet({name:'color',opts:{title:'Couleur '+(i+1),get:()=>l.colors[i],set:(v:string)=>change(()=>{l.colors=l.colors.map((x:string,j:number)=>j===i?v:x)})}}),'palette')),
       tb('fx','Effets',()=>openSheet({name:'effects'}),undefined,'effects'))
     if(l.type==='group')ctx.push(tb('ug','Dégrouper',()=>{const kids=change((dd,p)=>M.ungroup(p,l.id));setSel(kids.map((x:any)=>x.id))},undefined,'ungroup'))
-    ctx.push(tb('op','Transparence',()=>openSheet({name:'opacity'}),undefined,'opacity'),tb('pos','Position',()=>openSheet({name:'position'}),undefined,'position'),
+    if(canCopyStyle(l))ctx.push(tb('cs','Copier style',()=>{styleClip.current=copyLayerStyle(l);bump(n=>n+1);AccessibilityInfo.announceForAccessibility('Style copié')},undefined,'effects'),...paste())
+    ctx.push(several(),tb('op','Transparence',()=>openSheet({name:'opacity'}),undefined,'opacity'),tb('pos','Position',()=>openSheet({name:'position'}),undefined,'position'),
       tb('lock',l.locked?'Déverrouiller':'Verrouiller',()=>change(()=>{l.locked=!l.locked}),undefined,l.locked?'lock':'unlock',l.locked),
-      tb('dup','Dupliquer',()=>{const c=change((dd,p)=>M.duplicateLayers(p,sel));setSel(c.map((x:any)=>x.id))},'copy'),
-      tb('del','Supprimer',()=>{change((dd,p)=>M.removeLayers(p,sel));setSel([])},'trash'))
-  }
+      twice(),remove())
+  }else if(multi)ctx.push(several(),<Text key="help" style={[st.muted,{paddingHorizontal:8}]}>Touche les éléments à choisir ensemble</Text>)
+  else if(pg.layers.length>1)ctx.push(several())
   const tabs:[string,string,string][]=[['templates','Modèles','tpl'],['text','Texte','text'],['elements','Éléments','shapes'],['photos','Photos','bg'],['background','Fond','bg'],['tools','Outils','magic'],['layers','Calques','layers'],['pages','Pages','pages'],['brand','Marque','brand']]
 
   // ---------- rendu ----------
@@ -283,11 +357,20 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
       <Pressable accessibilityRole="button" accessibilityLabel="Animer en vidéo" onPress={()=>openSheet({name:'video'})} style={st.icon}><Icon id="play" color={gold}/></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Télécharger" onPress={()=>openSheet({name:'export'})} style={st.dl}><Icon id="export" color="#17161d" size={20}/></Pressable>
     </View>
-    <View style={[st.fill,st.center,{backgroundColor:'#2b2a33'}]} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setStage({w:width,h:height});setTimeout(measure,50)}}>
-      {k>0&&<View ref={pageView} onLayout={()=>setTimeout(measure,30)} style={{width:pageW,height:pageH,backgroundColor:'#fff'}}
-        onStartShouldSetResponder={()=>true} onMoveShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
-        onResponderGrant={e=>{measure();grant(e)}} onResponderMove={move} onResponderRelease={release} onResponderTerminate={release}>
-        <Stage d={d} pg={pg} k={k} images={images.current} cache={cache.current} sel={sel} tool={tool} handle={handle} live={live.current} ver={ver}/>
+    <View style={[st.fill,{backgroundColor:'#2b2a33',overflow:'hidden'}]}>
+    <View ref={stageView} style={StyleSheet.absoluteFill}
+      onStartShouldSetResponder={()=>true} onResponderTerminationRequest={()=>false}
+      onResponderGrant={e=>{measure();grant(e)}} onResponderMove={move} onResponderRelease={release} onResponderTerminate={release}
+      onLayout={e=>{const {width,height}=e.nativeEvent.layout;setStage({w:width,h:height});setTimeout(measure,50)}}>
+      {k>0&&<Animated.View accessible={false} style={{position:'absolute',left,top,width:pageW,height:pageH,backgroundColor:'#fff',transform:[{translateX:motion.x},{translateY:motion.y},{scale:motion.s}]}}>
+        <Stage d={d} pg={pg} k={k} detail={Math.min(k,fitK*2)} part={visiblePart(left,top,pageW,pageH,stage)} images={images.current} cache={cache.current} sel={sel} tool={tool} handle={handle} live={live.current} ver={ver}/>
+      </Animated.View>}
+    </View>
+      {/* hors de la zone de gestes : sinon le moindre glissement du doigt annule le bouton */}
+      {k>0&&<View style={st.zoom}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dézoomer" disabled={view.z<=1} onPress={()=>zoomTo(view.z/1.5)} style={[st.zoomKey,view.z<=1&&{opacity:.35}]}><Icon id="zoom-out" size={19}/></Pressable>
+        {view.z>1&&<Pressable accessibilityRole="button" accessibilityLabel={'Zoom '+Math.round(view.z*100)+' %. Revenir à la page entière'} onPress={()=>setView(HOME)} style={st.zoomKey}><Text maxFontSizeMultiplier={1.2} style={{color:gold,fontSize:12,fontWeight:'700'}}>{Math.round(view.z*100)} %</Text></Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Zoomer" disabled={view.z>=MAX_ZOOM} onPress={()=>zoomTo(view.z*1.5)} style={[st.zoomKey,view.z>=MAX_ZOOM&&{opacity:.35}]}><Icon id="zoom-in" size={19}/></Pressable>
       </View>}
       {!!busy&&<View style={[StyleSheet.absoluteFill,st.center,{backgroundColor:'#000a',gap:10}]}><ActivityIndicator color={gold}/><Text style={st.white}>{busy}</Text></View>}
     </View>
@@ -298,21 +381,21 @@ export function DesignStudio({target,onClose}:{target:Target,onClose:(reason?:an
     {sheet&&<KeyboardAvoidingView behavior="padding" style={[st.sheet,{height:sheet.name==='edit'?undefined:sheetH}]}>
       <View style={st.sheetHead}><Text style={st.h}>{TITLES[sheet.name]||sheet.opts?.title||''}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Fermer" onPress={()=>{Keyboard.dismiss();openSheet(null)}} style={st.icon}><Icon id="close"/></Pressable></View>
-      <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText,save}}/>
+      <Sheet name={sheet.name} opts={sheet.opts||{}} ctx={{d,pg,page,setPage,l,layers,sel,setSel,change,tweak,add,images:images.current,pickPhotos,setTool,setBusy,bump,close,openSheet,rec:rec.current,fitText,save,improve,multi}}/>
     </KeyboardAvoidingView>}
   </View>
 }
 /** La page et ce qui la recouvre : redessinée seule pendant les gestes (live.redraw). */
-function Stage({d,pg,k,images,cache,sel,tool,handle,live}:any){
+function Stage({d,pg,k,detail,part,images,cache,sel,tool,handle,live}:any){
   const [,tick]=useState(0)
   useEffect(()=>{live.redraw=()=>tick(n=>n+1);return ()=>{live.redraw=null;cancelAnimationFrame(live.frame);live.frame=0}},[live])
-  const pageW=d.w*k,pageH=d.h*k
   // définition réelle de l'écran : les photos sont traitées à la taille où on les voit, ni plus ni moins
-  const picture=cache.picture(d,pg,images,k,{dpr:PixelRatio.get(),detail:isLiveEditing()?'live':''})
+  const picture=cache.picture(d,pg,images,k,{pixelScale:detail*PixelRatio.get(),dpr:PixelRatio.get(),detail:isLiveEditing()?'live':''})
   const layers=sel.map((id:string)=>M.layerById(pg,id)).filter(Boolean)
   return <>
-    <Canvas style={{width:pageW,height:pageH}} pointerEvents="none"><Picture picture={picture}/></Canvas>
-    {live.ink&&tool&&<Canvas style={StyleSheet.absoluteFill} pointerEvents="none"><Picture picture={inkPicture(live.ink,tool,k)}/></Canvas>}
+    <Canvas style={{position:'absolute',left:part.x,top:part.y,width:part.w,height:part.h}} pointerEvents="none">
+      <Group transform={[{translateX:-part.x},{translateY:-part.y}]}><Picture picture={picture}/>
+        {live.ink&&tool&&<Picture picture={inkPicture(live.ink,tool,k)}/>}</Group></Canvas>
     {live.guides.map((g:any,i:number)=><View key={i} pointerEvents="none" style={g.axis==='x'?{position:'absolute',left:g.pos*k,top:0,bottom:0,width:1,backgroundColor:'#ff3df0'}:{position:'absolute',top:g.pos*k,left:0,right:0,height:1,backgroundColor:'#ff3df0'}}/>)}
     {layers.map((x:any)=><View key={x.id} pointerEvents="box-none" style={{position:'absolute',left:x.x*k,top:x.y*k,width:x.w*k,height:x.h*k,transform:[{rotate:`${x.rot||0}deg`}],borderWidth:2,borderColor:x.locked?'#ff6b7a':ink}}>
       {layers.length===1&&!x.locked&&<>
@@ -324,7 +407,7 @@ function Stage({d,pg,k,images,cache,sel,tool,handle,live}:any){
   </>
 }
 function inkPicture(points:number[][],tool:any,k:number){
-  const rec=K.PictureRecorder(),c=rec.beginRecording(K.XYWHRect(0,0,4000,4000)),p=K.Paint()
+  const rec=K.PictureRecorder(),c=rec.beginRecording(K.XYWHRect(0,0,20000,20000)),p=K.Paint()
   p.setStyle(1);p.setStrokeWidth(tool.width*k);p.setColor(K.Color(tool.color));p.setStrokeCap(1);p.setStrokeJoin(1);p.setAntiAlias(true)
   if(tool.pen==='marker')p.setAlphaf(0.4)
   const b=K.PathBuilder.Make()
@@ -339,7 +422,7 @@ const TITLES:Record<string,string>={templates:'Modèles',text:'Texte',elements:'
   adjust:'Réglages',mask:'Forme de la photo',opacity:'Transparence',qr:'QR code',export:'Télécharger',video:'Animer en vidéo',eraser:'Gomme magique',warp:'Déformer',mockups:'Maquettes'}
 
 // ---------- feuilles ----------
-function Chip({label,on,run}:any){return <Pressable accessibilityRole="button" onPress={run} style={[st.chip,on&&st.chipOn]}><Text style={{color:on?gold:'#d7d6e3',fontWeight:'600',fontSize:13}}>{label}</Text></Pressable>}
+function Chip({label,on,run}:any){return <Pressable accessibilityRole="button" accessibilityState={{selected:!!on}} onPress={run} style={[st.chip,on&&st.chipOn]}><Text style={{color:on?gold:'#d7d6e3',fontWeight:'600',fontSize:13}}>{label}</Text></Pressable>}
 function Row({icon,svg,title,hint,run,disabled}:any){
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={[st.row,disabled&&{opacity:.4}]}>{svg?svgIcon(svg):icon?<Icon id={icon}/>:null}
     <View style={{flex:1}}><Text style={st.white}>{title}</Text>{!!hint&&<Text style={st.muted}>{hint}</Text>}</View></Pressable>
@@ -380,7 +463,7 @@ const FxThumb=React.memo(function FxThumb({fx,font,weight,color}:any){
   return <Canvas style={{width:96,height:67,borderRadius:8}}><Picture picture={pic}/></Canvas>
 })
 function Swatches({colors,current,pick}:any){
-  return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable accessibilityRole="button" key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
+  return <View style={st.swatches}>{colors.map((c:any,i:number)=><Pressable accessibilityRole="button" accessibilityLabel={typeof c==='string'?'Couleur '+c:'Dégradé '+(i+1)} accessibilityState={{selected:current===c}} hitSlop={4} key={i} onPress={()=>pick(c)} style={[st.swatch,{backgroundColor:typeof c==='string'?c:c.stops[0].color},current===c&&{borderColor:gold,borderWidth:3}]}>
     {typeof c!=='string'&&<View style={{position:'absolute',right:0,top:0,bottom:0,width:'50%',backgroundColor:c.stops[1].color}}/>}</Pressable>)}</View>
 }
 function Thumb({d,page,images,size=96}:any){
@@ -480,7 +563,7 @@ function Sheet({name,opts,ctx}:any){
       <Swatches colors={[...M.documentColors(d),...brand().colors,...P.PALETTE,...(opts.gradient?P.GRADIENTS:[])]} current={opts.get?.()} pick={(c:any)=>{opts.set(typeof c==='string'?c:clone(c));ctx.bump((n:number)=>n+1)}}/>
       <TextInput placeholder="#1b1a22" placeholderTextColor="#777" autoCapitalize="none" style={st.input} onSubmitEditing={e=>{const v=e.nativeEvent.text.trim();if(/^#[0-9a-f]{6}$/i.test(v))opts.set(v.toLowerCase())}}/></>)
     case 'edit':return <View style={{padding:12,gap:8}}>
-      <TextInput autoFocus multiline value={l?.text} onChangeText={t=>{l.text=t;fitText(l);ctx.bump((n:number)=>n+1)}} style={[st.input,{minHeight:80,textAlignVertical:'top'}]}/>
+      <TextInput autoFocus multiline value={l?.text} onChangeText={t=>{if(l?.type!=='text')return;l.text=t;fitText(l);ctx.bump((n:number)=>n+1)}} style={[st.input,{minHeight:80,textAlignVertical:'top'}]}/>
       <Pressable accessibilityRole="button" onPress={()=>{Keyboard.dismiss();ctx.openSheet(null)}} style={st.primary}><Text style={st.primaryText}>Terminé</Text></Pressable></View>
     case 'font':return <View style={{flex:1,padding:12}}><FontBrowser clip={{text:l?.text||'Écrire en beauté',style:{font:l?.font}}} onPick={async(f:string)=>{
       await loadDesignFonts({pages:[{layers:[{...l,font:f}]}]});change(()=>{l.font=f;fitText(l)})}}/></View>
@@ -533,16 +616,15 @@ function Sheet({name,opts,ctx}:any){
       if(l?.type!=='image'||!l.media)return body(<Text style={st.muted}>Sélectionne une photo.</Text>)
       return body(<>
         {l.filter&&scrub('Intensité',l.filter.amount??100,0,100,v=>tweak(()=>{l.filter={...l.filter,amount:v}}),'%')}
-        <View style={st.wrap}><Chip label="Aucun filtre" on={!l.filter} run={()=>change(()=>{l.filter=null})}/>
-          {FILTERS.map((f:any)=><Chip key={f.id} label={f.name} on={l.filter?.id===f.id} run={()=>change(()=>{l.filter={id:f.id,amount:l.filter?.amount??100}})}/>)}</View>
-        <Text style={st.h3}>LUT cinéma</Text>
-        <View style={st.wrap}><Chip label="Aucune" on={!l.lut} run={()=>change(()=>{l.lut=null})}/>{LUTS.map((f:any)=><Chip key={f.id} label={f.name} on={l.lut?.id===f.id} run={()=>change(()=>{l.lut={id:f.id,amount:100}})}/>)}</View></>)
+        <PhotoStyles pic={images.get(l.media)} layer={l} change={change}/>
+        <EveryPhoto ctx={ctx}/></>)
     }
     case 'adjust':{
       if(l?.type!=='image'||!l.media)return body(<Text style={st.muted}>Sélectionne une photo.</Text>)
       const a=l.adjust||{}
       const rows:[string,string,number][]=[['brightness','Luminosité',-100],['contrast','Contraste',-100],['saturation','Saturation',-100],['temperature','Température',-100],['tint','Teinte',-100],['hue','Couleurs',-100],['sharpen','Netteté',0],['vignette','Vignette',0],['fade','Délavé',0],['grain','Grain',0],['sepia','Sépia',0],['blur','Flou',0]]
-      return body(<>{rows.map(([key,n,min])=>scrub(n,a[key]||0,min,100,v=>tweak(()=>{l.adjust={...l.adjust,[key]:v}})))}<Chip label="Réinitialiser" run={()=>change(()=>{l.adjust={}})}/></>)
+      return body(<><Pressable accessibilityRole="button" onPress={()=>ctx.improve(l)} style={st.primary}>{svgIcon('magic',20,'#17161d')}<Text style={st.primaryText}>Amélioration auto</Text></Pressable>
+        {rows.map(([key,n,min])=>scrub(n,a[key]||0,min,100,v=>tweak(()=>{l.adjust={...l.adjust,[key]:v}})))}<Chip label="Réinitialiser" run={()=>change(()=>{l.adjust={}})}/><EveryPhoto ctx={ctx}/></>)
     }
     case 'mask':{
       if(l?.type!=='image')return body(<Text style={st.muted}>Sélectionne une photo ou un cadre.</Text>)
@@ -565,13 +647,14 @@ function Sheet({name,opts,ctx}:any){
         }} style={st.primary}><Text style={st.primaryText}>Mettre à jour</Text></Pressable>
         <Text style={st.muted}>Teste toujours le QR code avec un téléphone avant d’imprimer.</Text></>)
     }
-    case 'layers':return body(pg.layers.length?[...pg.layers].reverse().map((x:any)=><Pressable accessibilityRole="button" key={x.id} onPress={()=>ctx.setSel([x.id])} style={[st.row,ctx.sel.includes(x.id)&&{borderColor:ink}]}>
-      <Text numberOfLines={1} style={[st.white,{flex:1,opacity:x.hidden?.4:1}]}>{x.type==='text'?x.text.slice(0,40)||'Texte':x.name}</Text>
-      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'forward'))} style={st.mini}><Icon id="later" size={16}/></Pressable>
-      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'backward'))} style={st.mini}><Icon id="earlier" size={16}/></Pressable>
-      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change(()=>{x.hidden=!x.hidden})} style={st.mini}>{svgIcon(x.hidden?'eyeOff':'eye',16)}</Pressable>
-      <Pressable accessibilityRole="button" hitSlop={6} onPress={()=>change(()=>{x.locked=!x.locked})} style={st.mini}>{svgIcon(x.locked?'lock':'unlock',16)}</Pressable>
-      </Pressable>):<Text style={st.muted}>Cette page est vide.</Text>)
+    case 'layers':return body(pg.layers.length?[...pg.layers].reverse().map((x:any)=><View key={x.id} style={[st.row,ctx.sel.includes(x.id)&&{borderColor:ink}]}>
+      <Pressable accessibilityRole="button" accessibilityState={{selected:ctx.sel.includes(x.id)}} style={{flex:1,minHeight:44,justifyContent:'center'}} onPress={()=>ctx.setSel(!ctx.multi?[x.id]:ctx.sel.includes(x.id)?ctx.sel.filter((id:string)=>id!==x.id):[...ctx.sel,x.id])}>
+        <Text numberOfLines={1} style={[st.white,{opacity:x.hidden?.4:1}]}>{x.type==='text'?x.text.slice(0,40)||'Texte':x.name}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Passer devant" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'forward'))} style={st.mini}>{svgIcon('up',18)}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Passer derrière" hitSlop={6} onPress={()=>change((dd:any,p:any)=>M.reorder(p,[x.id],'backward'))} style={st.mini}>{svgIcon('down',18)}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={x.hidden?'Afficher':'Masquer'} hitSlop={6} onPress={()=>change(()=>{x.hidden=!x.hidden})} style={st.mini}>{svgIcon(x.hidden?'eyeOff':'eye',16)}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={x.locked?'Déverrouiller':'Verrouiller'} hitSlop={6} onPress={()=>change(()=>{x.locked=!x.locked})} style={st.mini}>{svgIcon(x.locked?'lock':'unlock',16)}</Pressable>
+      </View>):<Text style={st.muted}>Cette page est vide.</Text>)
     case 'pages':return body(<>
       <ScrollView horizontal contentContainerStyle={{gap:10}}>{d.pages.map((p:any,i:number)=><Pressable accessibilityRole="button" key={p.id} onPress={()=>{ctx.setPage(i);ctx.setSel([])}} style={[{padding:3,borderRadius:8,borderWidth:2,borderColor:i===ctx.page?gold:'transparent'}]}><Thumb d={d} page={p} images={images} size={80}/><Text style={st.small}>{i+1}</Text></Pressable>)}</ScrollView>
       <View style={st.wrap}>
@@ -609,6 +692,29 @@ function Sheet({name,opts,ctx}:any){
   }
 }
 
+/** Filtres et LUT essayés sur la photo elle-même. */
+function PhotoStyles({pic,layer:l,change}:any){
+  // deux mémoires de résultats : « Sépia » ou « Automne » existent à la fois en filtre et en LUT
+  const [plain,cube]=useMemo(()=>{try{const pixels=pic&&squarePixels(pic);return pixels?[{pixels,results:new Map()},{pixels,results:new Map()}]:[]}catch{return []}},[pic])
+  const tile=(key:string,name:string,on:boolean,run:()=>void,lut=false,source=lut?cube:plain)=><Pressable key={key||'none'} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{selected:on}} onPress={run} style={[st.look,on&&{borderColor:gold}]}>
+    <View style={{width:74,height:74,borderRadius:9,overflow:'hidden',backgroundColor:'#2b2a35',alignItems:'center',justifyContent:'center'}}>{source?<FilterSample source={source} id={key} lut={lut} queue/>:<Icon id="filter"/>}</View>
+    <Text numberOfLines={1} style={[st.small,{maxWidth:74},on&&{color:gold}]}>{name}</Text></Pressable>
+  return <>
+    <View style={st.wrap}>{tile('','Aucun',!l.filter,()=>change(()=>{l.filter=null}))}
+      {FILTERS.map((f:any)=>tile(f.id,f.name,l.filter?.id===f.id,()=>change(()=>{l.filter={id:f.id,amount:l.filter?.amount??100}})))}</View>
+    <Text accessibilityRole="header" style={st.h3}>LUT cinéma</Text>
+    <View style={st.wrap}>{tile('','Aucune',!l.lut,()=>change(()=>{l.lut=null}))}
+      {LUTS.map((f:any)=>tile(f.id,f.name,l.lut?.id===f.id,()=>change(()=>{l.lut={id:f.id,amount:100}}),true))}</View></>
+}
+/** Même filtre et mêmes réglages sur toutes les photos du design. */
+function EveryPhoto({ctx}:any){
+  const {d,l,change}=ctx
+  const others=d.pages.flatMap((p:any)=>p.layers).filter((x:any)=>x.type==='image'&&x.media&&!x.locked&&x.id!==l.id)
+  if(!others.length)return null
+  return <Chip label={'Appliquer aux '+(others.length+1)+' photos'} run={()=>change((dd:any)=>{
+    for(const x of dd.pages.flatMap((p:any)=>p.layers))if(others.some((o:any)=>o.id===x.id)){x.filter=clone(l.filter??null);x.lut=clone(l.lut??null);x.adjust=clone(l.adjust||{})}
+  })}/>
+}
 function ExportSheet({ctx,body}:any){
   const {d,images}=ctx
   const [type,setType]=useState('png'),[scale,setScale]=useState(1),[all,setAll]=useState(true)
@@ -771,9 +877,9 @@ const st=StyleSheet.create({
   name:{flex:1,color:'#ecebf2',fontSize:15,fontWeight:'600',paddingHorizontal:8,height:44},
   ctxBar:{flexGrow:0,height:62,backgroundColor:'#1c1b23',borderTopWidth:1,borderColor:'#2f2e38'},
   tb:{minWidth:62,height:52,alignItems:'center',justifyContent:'center',gap:3,paddingHorizontal:6,borderRadius:10},
-  tbOn:{backgroundColor:'#37363f'},tbText:{color:'#d2d2df',fontSize:11},
+  tbOn:{backgroundColor:'#37363f'},tbText:{color:'#d2d2df',fontSize:12},
   tabs:{flexGrow:0,backgroundColor:'#1c1b23',borderTopWidth:1,borderColor:'#2f2e38'},
-  tab:{width:70,height:58,alignItems:'center',justifyContent:'center',gap:3},tabOn:{backgroundColor:'#2b2a35'},tabText:{color:'#cfcfdc',fontSize:11},
+  tab:{width:70,height:58,alignItems:'center',justifyContent:'center',gap:3},tabOn:{backgroundColor:'#2b2a35'},tabText:{color:'#cfcfdc',fontSize:12},
   sheet:{position:'absolute',left:0,right:0,bottom:0,backgroundColor:'#212029',borderTopLeftRadius:18,borderTopRightRadius:18,paddingBottom:24,shadowColor:'#000',shadowOpacity:.5,shadowRadius:20},
   sheetHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:16,paddingTop:8},
   h:{color:'#ecebf2',fontSize:17,fontWeight:'800'},h3:{color:'#ecebf2',fontSize:14,fontWeight:'700',marginTop:6},
@@ -791,6 +897,9 @@ const st=StyleSheet.create({
   handle:{position:'absolute',width:28,height:28,borderRadius:14,backgroundColor:'#fff',borderWidth:2,borderColor:ink},
   side:{width:18,borderRadius:9},
   rot:{position:'absolute',width:30,height:30,borderRadius:15,backgroundColor:'#fff',borderWidth:2,borderColor:ink,alignItems:'center',justifyContent:'center'},
+  zoom:{position:'absolute',right:8,bottom:8,flexDirection:'row',borderRadius:14,backgroundColor:'#1c1b23e6'},
+  zoomKey:{minWidth:44,height:44,alignItems:'center',justifyContent:'center',paddingHorizontal:4},
+  look:{padding:3,gap:3,alignItems:'center',borderRadius:12,borderWidth:2,borderColor:'transparent'},
   mini:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:10},
   fx:{alignItems:'center',gap:3,padding:3,borderRadius:10,borderWidth:2,borderColor:'#3a3946'},
   fxOn:{borderColor:gold},

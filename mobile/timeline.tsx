@@ -30,7 +30,7 @@ function placement(c:any,gesture:any){
   }
 }
 
-const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begin,join}:any){
+const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begin,join,act}:any){
   const px=s.pps
   const step=Math.max(1,Math.ceil(66/px),Math.ceil(length/600))
   return <View style={{width:length*px+width,paddingHorizontal:width/2}}>
@@ -55,7 +55,11 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
         return <React.Fragment key={c.id}>
         {trimSide&&<View pointerEvents="none" style={{position:'absolute',left:trimGrip+c.start*px,width:Math.max(3,(clipEnd(c)-c.start)*px),
           top:(height-blockHeight)/2,height:blockHeight,borderRadius:9,borderWidth:2,borderStyle:'dashed',borderColor:gold,backgroundColor:'#ffd54a1a'}}/>}
-        <Pressable accessibilityRole="button" hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
+        <Pressable accessibilityRole="button" accessibilityState={{selected}}
+          accessibilityLabel={(({video:'Vidéo',image:'Photo',audio:'Son',text:'Texte'} as any)[kind]||'Bloc')+' '+(c.modelName||clipLabel(c))+', '+duration.toFixed(1).replace('.',',')+' secondes, commence à '+clock(start)}
+          accessibilityHint="Touche deux fois pour choisir ce bloc et voir ses outils"
+          accessibilityActions={[{name:'before',label:'Déplacer avant'},{name:'after',label:'Déplacer après'},{name:'copy',label:'Dupliquer'},{name:'delete',label:'Supprimer'}]}
+          onAccessibilityAction={e=>act?.(c.id,e.nativeEvent.actionName)} hitSlop={compact?{top:2,bottom:2}:undefined} delayLongPress={300} onLongPress={e=>begin(c.id,'move',e)} onPress={e=>{e.stopPropagation();select(c)}} style={[css.block,{
           height:blockHeight,top:(shift||0)+(height-blockHeight)/2,
           left,width:blockWidth,paddingHorizontal:grip+6,zIndex:selected?2:0,opacity:gesture?.id===c.id&&!trimSide?.78:1,borderColor:trimSide?gold:selected?'white':'transparent',
           backgroundColor:c.linkId?'#664170':kind==='audio'?'#21574e':kind==='text'?'#734968':'#394665'}]}>
@@ -84,7 +88,7 @@ const Tracks=memo(function Tracks({rows,width,length,version,select,gesture,begi
     </React.Fragment>)}
   </View>
 })
-export function Timeline({length,version,select,seek,playing,add,join,commit,zoom}:any){
+export function Timeline({length,version,select,seek,playing,add,join,commit,zoom,act}:any){
   const time=usePlayhead()
   const {height}=useWindowDimensions()
   const {rows,addTop,viewport}=useMemo(()=>trackLayout(s),[version])
@@ -177,7 +181,7 @@ export function Timeline({length,version,select,seek,playing,add,join,commit,zoo
         onScrollBeginDrag={()=>{if(active.current)return;follow.current=scrubLane(rows,s);drag.current=true;seek(time)}} onScroll={move} decelerationRate="fast"
         onScrollEndDrag={e=>{move(e);drag.current=false}} onMomentumScrollBegin={()=>{drag.current=true}}
         onMomentumScrollEnd={e=>{move(e);drag.current=false;follow.current=null}}>
-        <Tracks rows={rows} width={width} length={length} version={version} select={tap} begin={begin} gesture={gesture} join={join}/>
+        <Tracks rows={rows} width={width} length={length} version={version} select={tap} begin={begin} gesture={gesture} join={join} act={act}/>
       </ScrollView>
       <Pressable accessibilityLabel="Ajouter un média" accessibilityRole="button" onPress={add} style={{position:'absolute',right:6,top:addTop,alignItems:'center',justifyContent:'center',width:41,height:44,borderRadius:12,backgroundColor:'#313141'}}>
         <Icon id="plus" color={gold} size={22}/>

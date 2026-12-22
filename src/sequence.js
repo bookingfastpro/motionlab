@@ -42,7 +42,7 @@ export function previewPlans(state, width, height) {
       video.push({ ...part, tile: slots.indexOf(c) });
     }
     if (c.volume > 0 && m.hasAudio !== false) {
-      if (c.fadeIn || c.fadeOut || c.enhance || c.denoise || c.isolate || c.volume > 1) return [first, null];
+      if (c.fadeIn || c.fadeOut || c.enhance || c.denoise || c.isolate || c.duck > 0 || c.volume > 1) return [first, null];
       audio.push({ ...part, volume: c.volume });
     }
   }

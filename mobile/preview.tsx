@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ActivityIndicator,Animated,View,Text,Image,Pressable,StyleSheet,Platform} from 'react-native'
+import {ActivityIndicator,Animated,View,Text,Image,Pressable,StyleSheet,Platform,Switch} from 'react-native'
 import Svg,{Rect} from 'react-native-svg'
 import {placeInScene,propsAt} from '../src/effects.js'
-import {mediaOf,isActive} from '../src/state.js'
+import {mediaOf,isActive,clipType} from '../src/state.js'
 import {modelPose} from '../src/modelpreview.js'
 import {useStill} from './still'
 import {exportStep} from './controls.mjs'
@@ -183,8 +183,8 @@ export function ScrubValue({title,value:outer,min,max,unit,onChange,icon,compact
       <Text style={[styles.label,{flex:1}]}>{title}</Text>
       <Text style={{color:gold,fontSize:14,fontWeight:'600',fontVariant:['tabular-nums']}}>{value} {unit}</Text>
     </View>}
-    <View accessible accessibilityLabel={title} accessibilityRole="adjustable" accessibilityValue={{min,max,now:value}}
-      accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>change(value+(e.nativeEvent.actionName==='increment'?1:-1))}
+    <View accessible accessibilityLabel={title} accessibilityRole="adjustable" accessibilityValue={{min,max,now:value,text:value+' '+(unit||'')}}
+      accessibilityActions={[{name:'increment'},{name:'decrement'}]} onAccessibilityAction={e=>change(value+(e.nativeEvent.actionName==='increment'?1:-1)*Math.max(1,Math.round((max-min)/20)))}
       style={{height:44,justifyContent:'center',marginHorizontal:11}} onLayout={e=>{size.current=e.nativeEvent.layout.width}}
       onStartShouldSetResponder={()=>true} onResponderGrant={e=>{dragging.current=true;seek(e)}} onResponderMove={seek}
       onResponderRelease={()=>{dragging.current=false}} onResponderTerminate={()=>{dragging.current=false}} onResponderTerminationRequest={()=>false}>
@@ -201,12 +201,22 @@ export function SoundLevels({clip,length,apply}:any){
   const [volume,set]=useState(Math.round(clip.volume*100))
   const [start,fadeIn]=useState(Math.round((clip.fadeIn||0)*1000))
   const [end,fadeOut]=useState(Math.round((clip.fadeOut||0)*1000))
+  const [duck,lower]=useState(Math.round((clip.duck||0)*100))
+  const music=clipType(clip)==='audio'
   const max=Math.min(5000,Math.floor(length*1000))
   return <View style={{width:'100%',gap:8}}>
     <ScrubValue title="Volume" value={volume} min={0} max={100} unit="%" onChange={set}/>
     <ScrubValue title="Fondu d’entrée" value={start} min={0} max={max} unit="ms" onChange={(v:number)=>{fadeIn(v);fadeOut(Math.min(end,Math.floor(length*1000)-v))}}/>
     <ScrubValue title="Fondu de sortie" value={end} min={0} max={max} unit="ms" onChange={(v:number)=>{fadeOut(v);fadeIn(Math.min(start,Math.floor(length*1000)-v))}}/>
-    <Button label="Appliquer" primary run={()=>apply(volume/100,start/1000,end/1000)}/>
+    {music&&<View style={{gap:6,padding:12,borderRadius:16,backgroundColor:'#25252f'}}>
+      <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+        <View style={{flex:1}}><Text style={styles.label}>Baisser sous la voix</Text>
+          <Text style={{color:'#b7b5c5',fontSize:13}}>La musique s’efface quand une voix ou le son d’une vidéo joue.</Text></View>
+        <Switch accessibilityLabel="Baisser la musique sous la voix" value={duck>0} trackColor={{true:'#bc932c'}} onValueChange={on=>lower(on?75:0)}/>
+      </View>
+      {duck>0&&<ScrubValue title="Force de la baisse" value={duck} min={5} max={100} unit="%" onChange={lower}/>}
+    </View>}
+    <Button label="Appliquer" primary run={()=>apply(volume/100,start/1000,end/1000,duck/100)}/>
   </View>
 }
 

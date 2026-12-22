@@ -5,6 +5,7 @@ import {groupWords} from '../src/text.js'
 import {mediaOf} from '../src/state.js'
 import {hop,planCuts,keptRanges,presets} from '../src/derushPlan.js'
 import {processVoice} from '../src/voiceclean.js'
+import {beatGrid} from '../src/beats.js'
 import {voiceBlocks} from './voiceBlocks.mjs'
 
 async function weights(vad:boolean){
@@ -23,6 +24,15 @@ async function pcm(c:any,rate=16000){
   if(!m||m.hasAudio===false)throw Error('Ce clip ne contient pas de piste son.')
   const temp=new File(await engine.pcm(new File(root,m.file).uri,c.in,c.out,rate))
   try{return await temp.arrayBuffer()}finally{temp.delete()}
+}
+/** Temps forts d'une musique (dix premières minutes utilisées), en secondes dans le fichier. */
+export async function songBeats(c:any){
+  const from=c.in,data=new Int16Array(await pcm({...c,out:Math.min(c.out,from+600)}))
+  // Un échantillon sur deux : 8 kHz suffisent pour le rythme, deux fois plus vite.
+  const mono=new Float32Array(data.length>>1)
+  for(let i=0;i<mono.length;i++)mono[i]=(data[2*i]+data[2*i+1])/65536
+  const found=await beatGrid(mono,8000,()=>new Promise<void>(resolve=>setTimeout(resolve,0)))
+  return found&&{bpm:found.bpm,beats:found.beats.map((t:number)=>from+t)}
 }
 export async function speechRanges(c:any,preset:keyof typeof presets){
   const cfg=presets[preset]

@@ -82,7 +82,7 @@ export function compositionPlan({ clips, tracks, media, background }, width, hei
     const timing = { start: c.start, end, from: c.in, to: c.out, speed: c.speed };
     if (!text && m.type !== 'image' && c.volume > 0 && m.hasAudio !== false) {
       if (!m.native || !m.file || (!extended && c.speed !== 1) || c.denoise || c.enhance || c.isolate ||
-          c.volume > 1 || (c.fadeIn || 0) + (c.fadeOut || 0) > duration) mix = true;
+          c.duck > 0 || c.volume > 1 || (c.fadeIn || 0) + (c.fadeOut || 0) > duration) mix = true;
       audio.push({ ...timing, file: m.file, volume: c.volume, fadeIn: c.fadeIn || 0, fadeOut: c.fadeOut || 0,
         ...(extended && m.type==='video' && m.hasAudio == null && !c.audioOnly ? {optional:true} : {}) });
     }

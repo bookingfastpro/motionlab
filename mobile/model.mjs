@@ -1,3 +1,4 @@
+import {duckLevels} from '../src/ducking.js'
 import {modelPose} from '../src/modelpreview.js'
 import {stabAt} from '../src/stabilization.js'
 import {layerFrames} from '../src/frameTiming.js'
@@ -112,7 +113,9 @@ function composePlan(s,platform,short,settings,limited=0){
     const part={clipId:c.id,file:m?.file,sourceDuration:Math.max(c.out,m?.duration||0),start:c.start,end:c.start+duration,from:c.in,to:c.out,speed:c.speed,track:c.track}
     length=Math.max(part.end,length)
     if(!title&&m.type!=='image'&&c.volume>0&&m.hasAudio!==false){
-      audio.push({...part,volume:c.volume,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0})
+      const levels=platform==='ios'?duckLevels(c,s.clips,x=>sources.get(x.mediaId)):null
+      audio.push({...part,volume:c.volume,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,...(levels?{levels}:{})})
+      if(platform==='android'&&c.duck>0)warnings.add('baisse automatique de la musique')
       if(platform!=='ios'&&(c.enhance||c.denoise||c.isolate))warnings.add('traitement de voix')
       if(platform==='android'&&(c.fadeIn||c.fadeOut))warnings.add('fondus audio')
     }

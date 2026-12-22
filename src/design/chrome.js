@@ -1,6 +1,8 @@
 // Habillage de l'éditeur d'image : menus (Fichier, « … », clic droit), notes de page, vue des pages
 // en grille et présentation plein écran. Agit sur le design par l'objet `E` de editor.js.
 import { ICONS } from './icons.js';
+import { fitText } from './toolbar.js';
+import { copyLayerStyle, pasteLayerStyle, canCopyStyle, styleFits } from './style.js';
 import { removeLayers, duplicateLayers, reorder, align, group, ungroup, addPage, duplicatePage, removePage, movePage } from './model.js';
 import { renderPage } from './render.js';
 
@@ -55,6 +57,7 @@ export function showMenu(host, x, y, items) {
   menuEl = m;
 }
 
+let styleClip = null; // style copié d'un élément
 /** Actions sur la sélection (menu « … » et clic droit). Sans sélection : actions de la page. */
 export function selectionItems(E) {
   const sel = E.selected, l = sel[0];
@@ -67,6 +70,9 @@ export function selectionItems(E) {
     { label: 'Coller', icon: ICONS.paste, key: 'Ctrl+V', run: () => E.paste(), disabled: !E.canPaste },
     { label: 'Dupliquer', icon: ICONS.copy, key: 'Ctrl+D', run: () => { const c = E.change((d, p) => duplicateLayers(p, E.sel)); E.select(c.map((x) => x.id)); } },
     { label: 'Supprimer', icon: ICONS.trash, key: 'Suppr', run: () => E.change((d, p) => removeLayers(p, E.sel)) },
+    { sep: true },
+    sel.length === 1 && canCopyStyle(l) ? { label: 'Copier le style', icon: ICONS.palette, run: () => { styleClip = copyLayerStyle(l); E.toast('Style copié'); } } : null,
+    sel.some((x) => styleFits(x, styleClip)) ? { label: 'Coller le style', icon: ICONS.palette, run: () => E.change(() => pasteLayerStyle(sel, styleClip).forEach(fitText)) } : null,
     { sep: true },
     { label: sel.length > 1 ? 'Aligner entre eux' : 'Aligner sur la page', row: aligns.map(([m, n, icon]) => ({ label: n, icon, run: () => E.change((d, p) => align(p, E.sel, m, E.d)) })) },
     { label: 'Premier plan', icon: ICONS.front, key: 'Ctrl+Maj+]', run: order('front') },

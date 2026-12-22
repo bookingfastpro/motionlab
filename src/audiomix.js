@@ -2,6 +2,7 @@
 // vitesse (sans changer la hauteur de la voix) et amélioration de la voix.
 import { waitPreview, audioUrlOf } from './state.js';
 import { state, mediaOf, clipType, clipEnd } from './state.js';
+import { duckLevels } from './ducking.js';
 import { cleanParams, processVoice } from './voiceclean.js';
 import { audioBufferToWav } from './native.js';
 
@@ -178,9 +179,11 @@ export async function mixProject(duration, onProgress) {
     const gain = ctx.createGain();
     const start = c.start, end = clipEnd(c), vol = c.volume;
     const g = gain.gain;
-    if (c.fadeIn > 0) { g.setValueAtTime(0, start); g.linearRampToValueAtTime(vol, Math.min(end, start + c.fadeIn)); }
+    const levels = duckLevels(c, state.clips, mediaOf);
+    if (levels) levels.forEach(([t, v], k) => (k ? g.linearRampToValueAtTime(v, t) : g.setValueAtTime(v, start)));
+    else if (c.fadeIn > 0) { g.setValueAtTime(0, start); g.linearRampToValueAtTime(vol, Math.min(end, start + c.fadeIn)); }
     else g.setValueAtTime(vol, start);
-    if (c.fadeOut > 0) { g.setValueAtTime(vol, Math.max(start, end - c.fadeOut)); g.linearRampToValueAtTime(0, end); }
+    if (!levels && c.fadeOut > 0) { g.setValueAtTime(vol, Math.max(start, end - c.fadeOut)); g.linearRampToValueAtTime(0, end); }
     const head = c.enhance ? enhanceChain(ctx, src) : src;
     head.connect(gain).connect(ctx.destination);
     src.start(start, 0, end - start);

@@ -3,6 +3,7 @@ import {
   splitSelected, deleteSelected, addTrack, selectedClip, projectDuration, clipEnd, addText, pasteClip,
   clipSoundsMuted, toggleClipSounds,
 } from './state.js';
+import { copyLook, pasteLook, canPasteLook, lookTargets } from './clipLook.js';
 import * as player from './player.js';
 import * as timeline from './timeline.js';
 import { openExport } from './export.js';
@@ -455,6 +456,7 @@ selBar.addEventListener('click', (e) => {
   const c = selectedClip();
   if (b && c) { haptic('light'); selDo[b.dataset.sa](c, b); }
 });
+let lookClipboard = null; // réglages copiés d'un plan
 // menu « … » : les mêmes actions que CapCut, plus nos raccourcis
 function openSelMenu(c, anchor) {
   document.querySelector('.stage-menu')?.remove();
@@ -463,6 +465,14 @@ function openSelMenu(c, anchor) {
     ['copy', 'Copier', 'Ctrl+C', () => { clipboard = JSON.parse(JSON.stringify(c)); toast('Clip copié'); }],
     ['plus', 'Coller au curseur', 'Ctrl+V', () => clipboard && pasteClip(clipboard, state.time), !clipboard],
     ['copy', 'Dupliquer', 'Ctrl+D', () => $('dupBtn').click()],
+    null,
+    ['palette', 'Copier les réglages', '', () => { lookClipboard = copyLook(c); toast('Réglages copiés : choisis un autre plan, puis « Coller les réglages »'); }],
+    ['palette', 'Coller les réglages', '', () => { if (pasteLook([c], lookClipboard)) toast('Réglages appliqués'); }, !canPasteLook(c, lookClipboard)],
+    ['palette', 'Même style pour tous les plans', '', () => {
+      const n = pasteLook(lookTargets(copyLook(c), c), copyLook(c), true);
+      toast(n ? `Réglages appliqués à ${n} autre${n > 1 ? 's' : ''} plan${n > 1 ? 's' : ''}. Ctrl+Z pour annuler.` : 'Aucun autre plan du même type');
+    }],
+    null,
     ['cut', 'Couper au curseur', 'S', () => $('splitBtn').click(), $('splitBtn').disabled],
     ['trash', 'Supprimer', 'Suppr', () => $('deleteBtn').click()],
     null,

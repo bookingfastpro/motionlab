@@ -36,9 +36,9 @@ export function Icon({id,size=23,color='#dddde8'}:any){
 }
 export function Tap({id,run,label,primary=false,disabled=false,access}:any){
   return <Pressable disabled={disabled} hitSlop={4} accessibilityLabel={access||label||id} accessibilityRole="button" accessibilityState={{disabled}} onPress={run}
-    style={({pressed})=>[u.tap,primary&&{backgroundColor:gold},label&&{minWidth:61,gap:5}, {opacity:disabled?.28:pressed?.52:1}]}>
+    style={({pressed})=>[u.tap,primary&&{backgroundColor:gold},label&&{minWidth:64,minHeight:52,gap:5}, {opacity:disabled?.28:pressed?.52:1}]}>
     <Icon id={id} size={label?24:21} color={primary?'#17161d':id==='trash'?'#ff8490':'#dedeea'}/>
-    {label&&<Text numberOfLines={1} style={{fontSize:11,color:id==='trash'?'#ff8490':'#d2d2df'}}>{label}</Text>}
+    {label&&<Text numberOfLines={1} maxFontSizeMultiplier={1.35} style={{fontSize:12,color:id==='trash'?'#ff8490':'#d2d2df'}}>{label}</Text>}
   </Pressable>
 }
 export function Home({list,start,resume,load,menu,archive,format,setFormat,designs=[],newImage,openDesign,designMenu}:any){
@@ -132,7 +132,7 @@ function nextLut(){
   if(job){pendingLuts.delete(job);job()}
   lutFrame=pendingLuts.size?requestAnimationFrame(nextLut):0
 }
-export function FilterSample({source,id,color,lut=false}:any){
+export function FilterSample({source,id,color,lut=false,queue=lut}:any){
   const [uri,set]=useState('')
   useEffect(()=>{
     if(!source)return
@@ -144,7 +144,7 @@ export function FilterSample({source,id,color,lut=false}:any){
         set(source.results.get(id))
       }catch{set('')}
     }
-    if(lut&&!source.results.has(id)){
+    if(queue&&!source.results.has(id)){
       pendingLuts.add(paint)
       if(!lutFrame)lutFrame=requestAnimationFrame(nextLut)
       return ()=>{live=false;pendingLuts.delete(paint)}

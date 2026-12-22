@@ -1,4 +1,5 @@
 import { incomingTime } from './frameTiming.js';
+import { duckAt, voiceSpans } from './ducking.js';
 import { lutPreview } from './lutPreview.js';
 import {openFrames} from './exportFrames.js';
 // Aperçu : dessine l'image du projet sur un canvas et synchronise les médias (vidéo, image, audio).
@@ -362,6 +363,7 @@ function clipGain(c, t) {
   let f = 1;
   if (c.fadeIn > 0) f = Math.min(f, (t - c.start) / c.fadeIn);
   if (c.fadeOut > 0) f = Math.min(f, (clipEnd(c) - t) / c.fadeOut);
+  if (c.duck > 0) f = Math.max(0, Math.min(1, f)) * duckAt(c, voiceSpans(c, state.clips, mediaOf), t);
   return c.volume * Math.max(0, Math.min(1, f));
 }
 export const audioStream = () => (ensureAudio(), exportDest.stream);

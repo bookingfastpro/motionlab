@@ -1,6 +1,7 @@
 // Panneaux de gauche du mode Image : modèles, éléments, texte, importer, arrière-plan, marque, outils, calques,
 // et réglages ouverts depuis la barre contextuelle (couleur, effets, position, recadrage, filtres, masque…).
 import { ICONS } from './icons.js';
+import { enhanceAdjust } from './style.js';
 import {
   SHAPES, shapeLayer, textLayer, imageLayer, qrLayer, addLayer, reorder, align, distribute, moveLayerTo, FORMATS,
   formatOf, resizeDesign, customFormat, documentColors, sizeLabel, replaceColor,
@@ -583,7 +584,7 @@ const RENDER = {
     const a = l.adjust || {};
     const rows = [['brightness', 'Luminosité'], ['contrast', 'Contraste'], ['saturation', 'Saturation'], ['temperature', 'Température'], ['tint', 'Teinte (vert ↔ magenta)'],
       ['hue', 'Couleurs'], ['sharpen', 'Netteté'], ['clarity', 'Clarté'], ['vignette', 'Vignette'], ['fade', 'Délavé'], ['grain', 'Grain'], ['sepia', 'Sépia'], ['blur', 'Flou']];
-    body.innerHTML = rows.map(([k, n]) => range(n, k, ['sharpen', 'clarity', 'vignette', 'fade', 'grain', 'sepia', 'blur'].includes(k) ? 0 : -100, 100, a[k] || 0)).join('')
+    body.innerHTML = '<button class="sp-primary" data-auto="1">Amélioration auto</button>' + rows.map(([k, n]) => range(n, k, ['sharpen', 'clarity', 'vignette', 'fade', 'grain', 'sepia', 'blur'].includes(k) ? 0 : -100, 100, a[k] || 0)).join('')
       + '<button class="sp-chip" data-reset="1">Réinitialiser les réglages</button>';
     body.oninput = (e) => {
       const k = e.target.dataset.k;
@@ -591,7 +592,21 @@ const RENDER = {
       e.target.previousElementSibling.querySelector('b').textContent = e.target.value;
       E.live(() => { l.adjust = { ...l.adjust, [k]: +e.target.value }; });
     };
-    body.onclick = (e) => { if (e.target.closest('[data-reset]')) { E.change(() => { l.adjust = {}; }); RENDER.adjust(body, E); } };
+    body.onclick = (e) => {
+      if (e.target.closest('[data-auto]')) {
+        const img = E.images.get(l.media);
+        if (!img) return;
+        const k = 200 / Math.max(img.width, img.height), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, cv.width, cv.height);
+        const { data } = g.getImageData(0, 0, cv.width, cv.height);
+        E.change(() => { l.adjust = enhanceAdjust(data, l.adjust || {}); });
+        RENDER.adjust(body, E);
+        return;
+      }
+      if (e.target.closest('[data-reset]')) { E.change(() => { l.adjust = {}; }); RENDER.adjust(body, E); }
+    };
   },
   mask(body, E) {
     const l = E.selected[0];

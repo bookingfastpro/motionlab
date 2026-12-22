@@ -1,6 +1,7 @@
 // Analyse audio : décodage, formes d'onde, détection du rythme.
 
 import { state, waitPreview, audioUrlOf } from './state.js';
+import { beatGrid } from './beats.js';
 import { isIOS } from './native.js';
 
 const cache = new Map(); // `${mediaId}@${sr}` -> Promise<Float32Array|null>
@@ -38,19 +39,6 @@ export async function speechSamples(media, from, to) {
   cache.delete(`${media.id}@${sr}`);
   if (!mono || mono.length < (to - .1)*sr) return null;
   return mono.slice(Math.floor(from*sr), Math.ceil(to*sr));
-}
-
-/** Niveau RMS par fenêtre de `hop` secondes. */
-function rmsEnvelope(samples, sr, hop) {
-  const n = Math.max(1, Math.round(hop * sr));
-  const out = new Float32Array(Math.ceil(samples.length / n));
-  for (let f = 0; f < out.length; f++) {
-    let s = 0;
-    const a = f * n, b = Math.min(samples.length, a + n);
-    for (let i = a; i < b; i++) s += samples[i] * samples[i];
-    out[f] = Math.sqrt(s / Math.max(1, b - a));
-  }
-  return out;
 }
 
 // ---------- formes d'onde ----------
@@ -143,54 +131,5 @@ export async function detectBeats(media) {
   const sr = 11025;
   const raw = await decodeMono(media, sr);
   if (!raw) return null;
-  // basses (grosse caisse) + médiums, via un filtrage hors ligne
-  const ctx = new OfflineAudioContext(1, raw.length, sr);
-  const buf = ctx.createBuffer(1, raw.length, sr);
-  buf.copyToChannel(raw, 0);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = 180;
-  src.connect(lp).connect(ctx.destination);
-  src.start();
-  const low = (await ctx.startRendering()).getChannelData(0);
-
-  const fps = 100; // enveloppe à 10 ms
-  const envLow = rmsEnvelope(low, sr, 1 / fps);
-  const envAll = rmsEnvelope(raw, sr, 1 / fps);
-  const n = envLow.length;
-  // fonction d'attaque : hausse d'énergie (log), basses favorisées
-  const onset = new Float32Array(n);
-  for (let i = 1; i < n; i++) {
-    const a = Math.log1p(envLow[i] * 100) - Math.log1p(envLow[i - 1] * 100);
-    const b = Math.log1p(envAll[i] * 100) - Math.log1p(envAll[i - 1] * 100);
-    onset[i] = Math.max(0, a) * 1.5 + Math.max(0, b);
-  }
-  // autocorrélation pour le tempo (70–180 BPM), avec une préférence douce autour de 120
-  const minLag = Math.round((60 / 180) * fps), maxLag = Math.round((60 / 70) * fps);
-  let bestLag = minLag, bestScore = -Infinity;
-  const scores = [];
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let s = 0;
-    for (let i = lag; i < n; i++) s += onset[i] * onset[i - lag];
-    const bpm = (60 * fps) / lag;
-    const w = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.9, 2));
-    scores[lag] = s * w;
-    if (scores[lag] > bestScore) { bestScore = scores[lag]; bestLag = lag; }
-  }
-  // précision sous l'échantillon (interpolation parabolique)
-  let lag = bestLag;
-  const l = scores[bestLag - 1], c = scores[bestLag], r = scores[bestLag + 1];
-  if (l != null && r != null && l - 2 * c + r !== 0) lag = bestLag + (0.5 * (l - r)) / (l - 2 * c + r);
-  // phase : décalage qui aligne le mieux la grille sur les attaques
-  let bestPhase = 0, bestSum = -Infinity;
-  for (let ph = 0; ph < Math.ceil(lag); ph++) {
-    let s = 0;
-    for (let t = ph; t < n; t += lag) s += onset[Math.round(t)] || 0;
-    if (s > bestSum) { bestSum = s; bestPhase = ph; }
-  }
-  const beats = [];
-  for (let t = bestPhase; t < n; t += lag) beats.push(t / fps);
-  return { bpm: Math.round((60 * fps) / lag), beats };
+  return beatGrid(raw, sr, () => new Promise((r) => setTimeout(r, 0)));
 }
