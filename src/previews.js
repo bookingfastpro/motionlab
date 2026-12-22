@@ -39,7 +39,7 @@ function withFx(ctx, f, w, h, draw) {
   ctx.globalAlpha *= Math.max(0, Math.min(1, f.alpha ?? 1));
   ctx.translate(w / 2 + (f.dx || 0) * w, h / 2 + (f.dy || 0) * h);
   ctx.rotate(((f.rot || 0) * Math.PI) / 180);
-  ctx.scale(f.scale ?? 1, f.scale ?? 1);
+  ctx.scale((f.scale ?? 1) * (f.sx ?? 1), (f.scale ?? 1) * (f.sy ?? 1));
   ctx.translate(-w / 2, -h / 2);
   if (f.blur) ctx.filter = `blur(${((f.blur * Math.min(w, h)) / 500).toFixed(1)}px)`;
   draw();

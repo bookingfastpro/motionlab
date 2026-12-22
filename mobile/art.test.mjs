@@ -25,9 +25,9 @@ test('Titres suivis • la projection du plan change le rendu Skia des huit styl
     assert.ok(!frame(60).equals(frame(0)),a.id)
   }
 })
-test('Les 50 superpositions restent animées en paysage, après les deux premières secondes',()=>{
+test('Les 100 superpositions restent animées en paysage, après les deux premières secondes',()=>{
   const overlays=collection['Éléments'].filter(a=>a.overlay)
-  assert.equal(overlays.length,50)
+  assert.equal(overlays.length,100)
   for(const a of overlays){
     const c={...elementClip(a),x:0,y:0}
     const frame=t=>Buffer.from(artwork(K,faces,320,180,c,t))

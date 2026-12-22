@@ -188,12 +188,18 @@ export const ANIMS = {
   none: 'Aucune', fade: 'Fondu', zoomIn: 'Zoom avant', zoomOut: 'Zoom arrière', pop: 'Rebond',
   slideLeft: 'Glisser depuis la gauche', slideRight: 'Glisser depuis la droite', slideUp: 'Monter depuis le bas',
   slideDown: 'Descendre depuis le haut', spin: 'Tourbillon', blur: 'Flou',
+  flipX: 'Carte retournée', flipY: 'Bascule verticale', elastic: 'Élastique', stretch: 'Étirement', drop: 'Chute avec rebond',
+  roll: 'Roulade', stamp: 'Coup de tampon', fold: 'Dépliage', whip: 'Coup de fouet', hang: 'Panneau suspendu',
 };
-export const LOOPS = { none: 'Aucune', kenburns: 'Zoom lent (Ken Burns)', pulse: 'Pulsation', shake: 'Secousse', swing: 'Balancement', float: 'Flottement' };
+export const LOOPS = { none: 'Aucune', kenburns: 'Zoom lent (Ken Burns)', pulse: 'Pulsation', shake: 'Secousse', swing: 'Balancement', float: 'Flottement',
+  jelly: 'Gelée', heart: 'Battement de cœur', metronome: 'Métronome', stopmo: 'Image par image', orbit: 'Orbite', turn: 'Tourniquet', hop: 'Petits sauts' };
 
-const neutral = () => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0 });
+const neutral = () => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, sx: 1, sy: 1 });
+// une image vue exactement par la tranche n'aurait plus de matrice inversible
+const axis = (v) => (Math.abs(v) < 0.02 ? (v < 0 ? -0.02 : 0.02) : v);
+const bounceOut = (x) => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
 function merge(a, b) {
-  return { alpha: a.alpha * b.alpha, dx: a.dx + b.dx, dy: a.dy + b.dy, scale: a.scale * b.scale, rot: a.rot + b.rot, blur: a.blur + b.blur };
+  return { alpha: a.alpha * b.alpha, dx: a.dx + b.dx, dy: a.dy + b.dy, scale: a.scale * b.scale, rot: a.rot + b.rot, blur: a.blur + b.blur, sx: a.sx * (b.sx ?? 1), sy: a.sy * (b.sy ?? 1) };
 }
 
 /** Effet d'une animation à l'avancement q (0 = invisible/au départ, 1 = en place). */
@@ -211,6 +217,16 @@ export function animShape(type, q) {
     case 'slideDown': f.dy = -(1 - e); f.alpha = Math.min(1, q * 3); break;
     case 'spin': f.rot = -180 * (1 - e); f.scale = 0.3 + 0.7 * e; f.alpha = Math.min(1, q * 2); break;
     case 'blur': f.blur = 30 * (1 - e); f.alpha = q; break;
+    case 'flipX': f.sx = axis(Math.cos(Math.PI * 1.5 * (1 - e))); f.alpha = Math.min(1, q * 4); break;
+    case 'flipY': f.sy = axis(Math.cos(Math.PI * 1.5 * (1 - e))); f.alpha = Math.min(1, q * 4); break;
+    case 'elastic': { const w = Math.sin(q * Math.PI * 5) * (1 - q) ** 2; f.scale = Math.max(0.02, e); f.sx = 1 + 0.45 * w; f.sy = 1 - 0.45 * w; f.alpha = Math.min(1, q * 5); break; }
+    case 'stretch': { const u = (1 - q) ** 3; f.sx = 1 + 1.8 * u; f.sy = axis(1 - 0.85 * u); f.alpha = Math.min(1, q * 4); break; }
+    case 'drop': f.dy = -(1 - bounceOut(q)); f.alpha = Math.min(1, q * 6); break;
+    case 'roll': f.dx = -(1 - e); f.rot = -270 * (1 - e); f.alpha = Math.min(1, q * 4); break;
+    case 'stamp': { const k = Math.min(1, q * 1.8); f.scale = 1 + 1.6 * (1 - k) ** 2 - (k === 1 ? 0.07 * Math.sin((q - 0.556) * 21) * (1 - q) * 2 : 0); f.rot = -14 * (1 - k); f.alpha = Math.min(1, q * 3); break; }
+    case 'fold': f.sx = axis(ease.out(Math.min(1, q * 1.7))); f.sy = axis(0.06 + 0.94 * ease.out(Math.max(0, q * 1.9 - 0.9))); f.alpha = Math.min(1, q * 6); break;
+    case 'whip': { const u = (1 - q) ** 4; f.dx = 1.3 * u; f.sx = 1 + 0.9 * u; f.alpha = Math.min(1, q * 5); break; }
+    case 'hang': f.rot = -58 * (1 - q) ** 3 + 9 * Math.sin(q * Math.PI * 4) * (1 - q); f.dy = -0.3 * (1 - q) ** 3; f.alpha = Math.min(1, q * 4); break;
   }
   return f;
 }
@@ -236,6 +252,13 @@ export function animFx(c, t) {
     if (loop === 'shake') { g.dx = 0.008 * Math.sin(s * 53) + 0.005 * Math.sin(s * 31); g.dy = 0.008 * Math.cos(s * 47); g.rot = 0.8 * Math.sin(s * 41); }
     if (loop === 'swing') g.rot = 6 * Math.sin(s * Math.PI * 1.6);
     if (loop === 'float') g.dy = 0.015 * Math.sin(s * Math.PI * 1.2);
+    if (loop === 'jelly') { const w = Math.sin(s * Math.PI * 3); g.sx = 1 + 0.045 * w; g.sy = 1 - 0.045 * w; g.rot = 1.2 * Math.sin(s * Math.PI * 1.1); }
+    if (loop === 'heart') { const w = (x) => Math.max(0, Math.cos(s * Math.PI * 1.8 - x)) ** 12; g.scale = 1 + 0.11 * w(0) + 0.07 * w(1.15); }
+    if (loop === 'metronome') g.rot = 7 * Math.tanh(3 * Math.sin(s * Math.PI * 2)) / Math.tanh(3);
+    if (loop === 'stopmo') { const n = Math.floor(s * 8), h = (k) => { const v = Math.sin((n + 1) * k) * 4375.5; return v - Math.floor(v) - 0.5; }; g.rot = 4 * h(78.2); g.dx = 0.012 * h(37.7); g.dy = 0.012 * h(91.3); g.scale = 1 + 0.03 * h(12.9); }
+    if (loop === 'orbit') { g.dx = 0.022 * Math.cos(s * Math.PI * 1.1); g.dy = 0.022 * Math.sin(s * Math.PI * 1.1); }
+    if (loop === 'turn') g.sx = axis(Math.cos(s * Math.PI * 1.1));
+    if (loop === 'hop') { const j = Math.abs(Math.sin(s * Math.PI * 1.5)), k = (1 - j) ** 5; g.dy = 0.02 - 0.06 * j; g.sx = 1 + 0.1 * k; g.sy = 1 - 0.13 * k; }
     f = merge(f, g);
   }
   return f;

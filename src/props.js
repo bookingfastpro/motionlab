@@ -19,6 +19,7 @@ import {
 import { detectBeats } from './audio.js';
 import { SPEED_CURVES, curveSamples, applySpeedCurve, removeSpeedCurve, speedCurveOf } from './capcut.js';
 import { PRESETS, DEFAULT_STYLE, saveCustomPreset, TEXT_TEMPLATES, CAPTION_TEMPLATES, TEXT_ANIMS, DECOS, BG_SHAPES, customPresets } from './text.js';
+import { TILES } from './textMotion.js';
 import {
   propsAt, valueAt, setKeyed, toggleKey, keyAt, keyNav, canSmoothPositions, smoothPositions, ANIMS, LOOPS, COLOR_DEF, MASKS, BLENDS, filterById,
 } from './effects.js';
@@ -316,7 +317,17 @@ const TEXT = [
   colr('Début du dégradé', gradStop(0), { when: (t, c) => c.style.fill === 'gradient' }),
   colr('Fin du dégradé', gradStop(1), { when: (t, c) => c.style.fill === 'gradient' }),
   seg('Sens', st('gradDir'), [['v', 'Vertical'], ['h', 'Horizontal']], { when: (t, c) => c.style.fill === 'gradient' }),
+  sw('Bandes nettes', st('gradHard'), { when: (t, c) => c.style.fill === 'gradient' }),
   sw('Contour seul', st('hollow')),
+  sw('Lettres multicolores', st('multi')),
+  card('Composition'),
+  sel('Mot mis en valeur', st('mixWord'), [['none', 'Aucun'], ['last', 'Dernier mot'], ['first', 'Premier mot'], ['odd', 'Un mot sur deux']]),
+  colr('Couleur de ce mot', st('mixColor'), { when: (t, c) => (c.style.mixWord || 'none') !== 'none' }),
+  sel('Tuiles derrière les lettres', st('tile'), opts(TILES)),
+  colr('Couleur des tuiles', st('tileColor'), { when: (t, c) => (c.style.tile || 'none') !== 'none' && !c.style.multi }),
+  rng('Courbe', st('arc'), -180, 180, 5, { unit: '°', reset: 0 }),
+  rng('Lettres de travers', st('jiggle'), 0, 100, 1, { reset: 0, unit: '%' }),
+  rng('Échos en contour', st('echo'), 0, 3, 1, { reset: 0 }),
   card('Contours et relief'),
   colr('Contour', st('stroke')),
   rng('Épaisseur', st('strokeW'), 0, 30, 1, { reset: 0 }),
@@ -333,11 +344,11 @@ const TEXT = [
   rng('Décalage rouge / bleu', st('rgbSplit'), 0, 100, 1, { reset: 0 }),
   card('Fond et décor'),
   sw('Fond', st('bg')),
-  seg('Forme', st('bgShape'), opts(BG_SHAPES).map(([k, v]) => [k, v.split(' ')[0]]), { when: (t, c) => c.style.bg }),
+  sel('Forme', st('bgShape'), opts(BG_SHAPES), { when: (t, c) => c.style.bg }),
   colr('Couleur du fond', st('bgColor'), { when: (t, c) => c.style.bg }),
   rng('Opacité du fond', st('bgOpacity'), 0, 1, 0.01, { k: 100, unit: '%', when: (t, c) => c.style.bg }),
   sel('Décor', st('deco'), opts(DECOS)),
-  colr('Couleur du décor', st('decoColor'), { when: (t, c) => c.style.deco !== 'none' }),
+  colr('Couleur du décor', st('decoColor'), { when: (t, c) => c.style.deco !== 'none' || c.style.bg }),
   card('Animation du texte'),
   tiles('', st('textAnim'), shortOpts(TEXT_ANIMS), null, { cols: 3, pw: 84, ph: 48 }),
   rng('Vitesse', st('animSpeed'), 0.3, 3, 0.05, { unit: '×', dec: 2, reset: 1, center: false, when: (t, c) => c.style.textAnim !== 'none' }),

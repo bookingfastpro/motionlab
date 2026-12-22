@@ -1,6 +1,8 @@
 // Formes vectorielles communes au canvas et à Skia. Les coordonnées sont
 // exprimées en 400 unités sur le petit côté, les bords suivent le format.
-const families=[
+import {moreFamilies,moreColors,drawMoreOverlay} from './overlaysMotion.js';
+
+const families=[...moreFamilies,
   ['Cadres','ffcf82','fff5e0',[
     ['gallery','Galerie dorée'],['arch','Arche art déco'],['porthole','Hublot marin'],['ribbon','Rubans croisés'],['ticket','Billet perforé']]],
   ['Cinéma','fff4d8','ff8055',[
@@ -24,7 +26,7 @@ const families=[
 ];
 export const overlays=families.flatMap(([cat,a,b,items])=>items.map(([key,name])=>{
   const id='overlay-'+key;
-  const color=({ember:'ff7038',aurora:'57ffc5',petals:'ffb1c6',fireflies:'ecff76',hearts:'ff547c',record:'ffffff',vinyl:'f2cf89'})[key]||a;
+  const color=({ember:'ff7038',aurora:'57ffc5',petals:'ffb1c6',fireflies:'ecff76',hearts:'ff547c',record:'ffffff',vinyl:'f2cf89',...moreColors})[key]||a;
   return {id,key,cat,name,accent:true,overlay:true,
     style:{element:id,color:'#'+color,secondary:'#'+b,animSpeed:1},
     clip:{out:3,animOut:{type:'fade',dur:.28}}};
@@ -411,6 +413,8 @@ export function drawOverlay(g,c,local,W,H,key){
         const q=wrap((j+2*t)/14);
         path(points(7,s=>polar(s*T+q*1.7+f*.25,24+q*q*310)),j%2?a:b,1+5*q,sin(q*PI));
       }break;
+    default:
+      drawMoreOverlay(key,{g,a,b,w,h,u,v,t,p,f,pulse,ink,path,line,shape,rect,ring,dot,glow,star,points,polar,rand,wrap,ease});
   }
   g.restore();
   return {x:x-w*k,y:y-h*k,w:2*w*k,h:2*h*k};

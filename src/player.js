@@ -162,7 +162,7 @@ function placeDirect(c, e, v, f, alpha) {
   let dw = w * fit, dh = h * fit;
   let cx = W / 2 + v.x * W + f.dx * W, cy = H / 2 + v.y * H + f.dy * H;
   const rot = v.rot + f.rot, sc = f.scale;
-  if (!(rot % 360) && Math.abs(sc - 1) < 1e-3) {
+  if (!(rot % 360) && Math.abs(sc - 1) < 1e-3 && f.sx === 1 && f.sy === 1) {
     // bord à moins d'un pixel du cadre (vidéo d'un format à peine différent du projet) : on le colle au cadre,
     // sinon il reste une ligne fine de la couleur du fond
     const E = 1.5;
@@ -180,7 +180,7 @@ function placeDirect(c, e, v, f, alpha) {
   ctx2d.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx2d.translate(cx, cy);
   ctx2d.rotate((rot * Math.PI) / 180);
-  ctx2d.scale(Math.abs(sc), Math.abs(sc));
+  ctx2d.scale(Math.abs(sc * f.sx), Math.abs(sc * f.sy));
   ctx2d.fillRect(-dw / 2, -dh / 2, dw, dh);
   ctx2d.restore();
   const k = (parseFloat(videoLayer.style.width) || canvas.offsetWidth || W) / W; // taille non animée (pas la boîte à l'écran) // px canvas -> px écran
@@ -189,7 +189,7 @@ function placeDirect(c, e, v, f, alpha) {
   const tx = f.dx * W, ty = f.dy * H;
   const shift = tx || ty ? `translate3d(${px(tx)},${px(ty)},0) ` : '';
   const css = `left:${px(cx - dw / 2 - tx)};top:${px(cy - dh / 2 - ty)};width:${px(dw)};height:${px(dh)};opacity:${alpha.toFixed(3)};`
-    + `transform:${shift}rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
+    + `transform:${shift}rotate(${rot.toFixed(2)}deg) scale(${(sc * f.sx * (c.flip ? -1 : 1)).toFixed(4)},${(sc * f.sy).toFixed(4)});`
     + `filter:${cssFilter(colorOf(c), f.blur, Math.min(W, H) * k)};z-index:${++zCounter};`;
   if (e.css !== css) { el.style.cssText = css; e.css = css; }
   e.shown = true;
@@ -212,7 +212,7 @@ function placeDirectFramed(c, e, v, f, alpha, w, h) {
     ctx2d.save();
     ctx2d.translate(fcx, fcy);
     ctx2d.rotate((rot * Math.PI) / 180);
-    ctx2d.scale(Math.abs(sc), Math.abs(sc));
+    ctx2d.scale(Math.abs(sc * f.sx), Math.abs(sc * f.sy));
     ctx2d.translate(-fcx, -fcy);
     fn();
     ctx2d.restore();
@@ -230,7 +230,7 @@ function placeDirectFramed(c, e, v, f, alpha, w, h) {
   const inset = `inset(${px(g.fy - g.y)} ${px(g.x + g.dw - g.fx - g.fw)} ${px(g.y + g.dh - g.fy - g.fh)} ${px(g.fx - g.x)} round ${px(g.R)})`;
   const css = `left:${px(g.x)};top:${px(g.y)};width:${px(g.dw)};height:${px(g.dh)};opacity:${alpha.toFixed(3)};`
     + `clip-path:${inset};-webkit-clip-path:${inset};transform-origin:${px(fcx - g.x)} ${px(fcy - g.y)};`
-    + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * (c.flip ? -1 : 1)).toFixed(4)},${sc.toFixed(4)});`
+    + `transform:rotate(${rot.toFixed(2)}deg) scale(${(sc * f.sx * (c.flip ? -1 : 1)).toFixed(4)},${(sc * f.sy).toFixed(4)});`
     + `filter:${cssFilter(colorOf(c), f.blur, S * k)};z-index:${++zCounter};`;
   if (e.css !== css) { el.style.cssText = css; e.css = css; }
   e.shown = true;
@@ -960,7 +960,7 @@ function drawClip(c, t, extra = null, clipIn = null) {
   // Garder les photos visibles à l’arrêt au début d’une entrée animée.
   if(c.motion && !state.playing && !exporting && !precise && t===c.start && f.alpha<1)
     f=animFx({...c,motion:null},t);
-  if (extra) f = { alpha: f.alpha * extra.alpha, dx: f.dx + extra.dx, dy: f.dy + extra.dy, scale: f.scale * extra.scale, rot: f.rot + extra.rot, blur: f.blur + extra.blur };
+  if (extra) f = { alpha: f.alpha * extra.alpha, dx: f.dx + extra.dx, dy: f.dy + extra.dy, scale: f.scale * extra.scale, rot: f.rot + extra.rot, blur: f.blur + extra.blur, sx: f.sx * (extra.sx ?? 1), sy: f.sy * (extra.sy ?? 1) };
   const alpha = Math.max(0, Math.min(1, v.opacity * f.alpha));
   if (alpha <= 0.001) return null;
   const isText = c.text != null;
@@ -983,7 +983,7 @@ function drawClip(c, t, extra = null, clipIn = null) {
   ctx2d.translate(f.dx * W, f.dy * H);
   ctx2d.translate(cx, cy);
   ctx2d.rotate(((v.rot + f.rot) * Math.PI) / 180);
-  ctx2d.scale(f.scale * (!isText && c.flip ? -1 : 1), f.scale);
+  ctx2d.scale(f.scale * f.sx * (!isText && c.flip ? -1 : 1), f.scale * f.sy);
   ctx2d.translate(-cx, -cy);
   let box;
   if (isText) {

@@ -133,7 +133,7 @@ export function renderGallery(pack=false,current='Tous') {
     <div class="tpl-grid${items[0]?.widget?' widget-grid':pack && (items[0]?.key || [0,4].includes(items[0]?.family))?' wide-elements':''}">${items.map((t) => `
       <div class="text-tile"><button class="tpl-card" data-name="${t.name}" title="Ajouter « ${t.name} »">
         <canvas width="0" height="0"></canvas><span>${t.name}</span>
-      </button>${pack || t.cat === 'Animés' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
+      </button>${pack || t.cat === 'Animés' || (t.style.textAnim || 'none') !== 'none' ? `<button class="text-demo" aria-label="Prévisualiser ${t.name}"><svg><use href="#i-play"/></svg></button>` : ''}</div>`).join('')}</div>`).join('');
 
   if(!sections.length)host.textContent='Aucun élément trouvé. Essaie un autre mot.';
   const still = tpl=>tpl.style.element && tpl.style.button ? .52 : STATIC_T;

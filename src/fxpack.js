@@ -23,7 +23,7 @@ export function initFxPack({player,projectId,edit}){
     const c=selectedClip();
     return c && !c.linkId && state.soundSel!==c.id && ['image','video'].includes(clipType(c)) ? c : null;
   };
-  let mode='motion',category='Caméra',sample,raf,restore,working=false;
+  let mode='motion',category=movements[0].cat,sample,raf,restore,working=false;
   const repaints=[];
   const read=()=>({amount:+strength.value/100,rate:+speed.value/100});
   function sync(){
@@ -92,7 +92,7 @@ export function initFxPack({player,projectId,edit}){
         }else{
           const pose=motionPose({...item,...read()},t,2.4);
           g.save();g.translate(W*(.5+pose.dx),H*(.5+pose.dy));g.rotate(pose.rot*Math.PI/180);
-          g.scale(pose.scale,pose.scale);g.globalAlpha=pose.alpha;g.drawImage(sample,-W/2,-H/2);g.restore();
+          g.scale(pose.scale*pose.sx,pose.scale*pose.sy);g.globalAlpha=pose.alpha;g.drawImage(sample,-W/2,-H/2);g.restore();
         }
       }
       const still=()=>paint(item.accent ? .91 : .45);

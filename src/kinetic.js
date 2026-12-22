@@ -1,3 +1,5 @@
+import {moreMotions,moreUnit,animateMore} from './textMotion.js';
+
 // Les positions sont exprimées en cadratins. Le temps est celui du clip,
 // y compris lors d'une recherche arrière ou d'un export image par image.
 const lines = [
@@ -65,19 +67,20 @@ const finishes = (color) => ({
   pearl:{fill:'gradient',grad:['#ffffff',color,'#8e87cd']},
   light:{glow:32,glowColor:color},rgb:{rgbSplit:23},
 });
-export const motionNames = Object.fromEntries(lines.map(([name,,,,,id])=>['motion-'+id,name]));
+export const motionNames = {...Object.fromEntries(lines.map(([name,,,,,id])=>['motion-'+id,name])),...Object.fromEntries(moreMotions.map(m=>[m.key,m.name]))};
 export const kineticTemplates = lines.map(([name,text,font,color,size,id,finish])=>({
   name,text,cat:'Animés',style:{ font,color,size,strokeW:0,weight:800,textAnim:'motion-'+id,...finishes(color)[finish] },
 }));
 const units = new Map(lines.map((row,i)=>['motion-'+row[5],['letter','mask','word','letter','line'][Math.floor(i/10)]]));
-export const motionUnit = key => units.get(key);
+export const motionUnit = key => units.get(key) || moreUnit(key);
 export const introLength = 1.35;
 const clamp = v=>Math.max(0,Math.min(1,v));
 const sin = Math.sin, pi = Math.PI;
 
 // Appelé dans une paire save/restore du moteur de texte.
-export function animateUnit(ctx,key,t,i,count,x,y,w,h,em) {
+export function animateUnit(ctx,key,t,i,count,x,y,w,h,em,colors) {
   if (t >= introLength) return;
+  if (moreUnit(key)) return animateMore(ctx,key,t,i,count,x,y,w,h,em,colors);
   const id = key.slice(7), dir = i%2 ? -1 : 1;
   const order = count>1 ? i/(count-1) : 0;
   const seed = Math.abs(sin((i+1)*78.233));

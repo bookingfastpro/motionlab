@@ -66,6 +66,7 @@ export function demoClip(key,value){
   if(key==='deco'||key==='bgShape'){
     return {...base,style:{...base.style,[key]:value,bg:key==='bgShape',bgColor:'#9553c8',bgOpacity:1,size:305}}
   }
+  if(key==='tile')return {...base,style:{...base.style,tile:value,tileColor:'#ff6a5c',size:270,letterSpacing:.35}}
   if(key==='entry'){
     const a=editorial.find(item=>!item.agenda)
     return {...base,text:'MOTION',style:{...a.style,entry:value,subtitle:'STUDIO',font:'Montserrat',detailFont:'Montserrat'}}

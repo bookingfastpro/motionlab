@@ -13,7 +13,7 @@ export function modelPose(c, t, W, H, w, h, exportBlur = false) {
   };
   if (f.blur > 0 && !exportBlur) throw Error('Flou dynamique');
   return [v.opacity * f.alpha, cx + f.dx * W, cy + f.dy * H, (v.rot + f.rot) * Math.PI / 180,
-    f.scale * (c.flip ? -1 : 1), f.scale, g.fx-cx, g.fy-cy, g.fw, g.fh, g.R,
+    f.scale * f.sx * (c.flip ? -1 : 1), f.scale * f.sy, g.fx-cx, g.fy-cy, g.fw, g.fh, g.R,
     g.x-cx, g.y-cy, g.dw, g.dh].map(n => Math.round(n * 10000) / 10000);
 }
 

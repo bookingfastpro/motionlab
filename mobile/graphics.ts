@@ -44,6 +44,7 @@ export async function font(name:string,light=false){
 export async function loadStyle(c:any){
   await font('Montserrat')
   await font(c.style?.font)
+  await font(c.style?.mixFont)
   await font(c.style?.detailFont)
   await font(c.style?.sub?.font)
   if(!c.style?.element){

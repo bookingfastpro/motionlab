@@ -175,7 +175,7 @@ export function AnimatedSample({id,uri,kind,children}:any){
     })
     const inputRange=poses.map((_,i)=>i/156)
     const at=(key:string,k=1,unit='')=>progress.interpolate({inputRange,outputRange:poses.map((p:any)=>unit?p[key]*k+unit:p[key]*k)})
-    return {opacity:at('alpha'),transform:[{translateX:at('dx',box.width)},{translateY:at('dy',box.height)},{rotate:at('rot',1,'deg')},{scale:at('scale')}]}
+    return {opacity:at('alpha'),transform:[{translateX:at('dx',box.width)},{translateY:at('dy',box.height)},{rotate:at('rot',1,'deg')},{scale:at('scale')},{scaleX:at('sx')},{scaleY:at('sy')}]}
   },[id,kind,progress,box.width,box.height])
   return <Animated.View onLayout={e=>size(e.nativeEvent.layout)} style={[u.full,animation]}>
     {children||<Image resizeMode="cover" source={{uri}} style={u.full}/>}
@@ -250,7 +250,7 @@ export function Gallery({title,ratio,choose,children,current,audition,filterFram
   const data=library[title]
   const groups=['Tous',...(title==='Éléments'?['Motion design']:[]),...new Set(data.map(a=>a.cat||a.group).filter(Boolean))]
   const model=title==='Modèles',motion=title==='Effets +',filters=title==='Filtres'||title==='LUT'
-  const searchable=motion||title==='Superpositions'||title==='Éléments'
+  const searchable=motion||title==='Superpositions'||title==='Éléments'||title==='Texte'
   const normalize=(s:string)=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   const term=searchable?normalize(query.trim()):''
   const results=React.useMemo(()=>data.filter(a=>(category==='Tous'||(category==='Motion design'?a.design:(a.cat||a.group)===category))&&

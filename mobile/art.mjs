@@ -55,7 +55,7 @@ export function elementPicture(K,faces,w,h,c,time,elapsed){
     const scale=pose.scale*(fx?.scale??1)
     // Même espace de tracé pour la vignette et le moniteur, notamment pour le relief.
     const unit=720/Math.min(w,h)
-    g.scale(scale/unit,scale/unit)
+    g.scale(scale/unit*(fx?.sx??1),scale/unit*(fx?.sy??1))
     g.translate(-w*unit/2,-h*unit/2)
     const local=elapsed==null?stillTime(c,time):c.in+elapsed*c.speed
     if(fx?.blur)g.filter='blur('+(fx.blur*.72)+'px)'

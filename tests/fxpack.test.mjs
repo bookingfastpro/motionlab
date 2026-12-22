@@ -10,7 +10,7 @@ import {exportPlan} from '../src/exportPlan.js';
 import {state,placePhotos,undo,redo} from '../src/state.js';
 
 const clip={id:'a',track:'V1',mediaId:'v',start:0,in:0,out:2,speed:1,scale:1,x:0,y:0,volume:0,opacity:1};
-test('48 trajectoires distinctes, intensité nulle neutre et valeurs bornées',()=>{
+test('96 trajectoires distinctes, intensité nulle neutre et valeurs bornées',()=>{
   const signatures=new Set();
   for(const m of movements){
     const sample=[0,.1,.4,.7,1.3,1.8,2].map(t=>motionPose(m,t,2));
@@ -21,11 +21,11 @@ test('48 trajectoires distinctes, intensité nulle neutre et valeurs bornées',(
         const pose=animFx(c,f/60);
         assert.ok(Object.values(pose).every(Number.isFinite));
         assert.ok(pose.alpha>=0 && pose.alpha<=1 && pose.scale>0,m.id);
-        if(!amount)assert.ok(pose.scale===1&&pose.alpha===1&&!pose.rot&&!pose.dx&&!pose.dy);
+        if(!amount)assert.ok(pose.scale===1&&pose.sx===1&&pose.sy===1&&pose.alpha===1&&!pose.rot&&!pose.dx&&!pose.dy);
       }
     }
   }
-  assert.equal(signatures.size,48);
+  assert.equal(signatures.size,96);
 });
 test('Mêmes poses transmises à la lecture et à la composition iOS',async()=>{
   const media=[{id:'v',native:true,file:'a.mp4',proxyFile:'a.preview.mp4',previewUrl:'test',type:'video',width:1080,height:1920,duration:2,fps:30}];
@@ -40,7 +40,7 @@ test('Mêmes poses transmises à la lecture et à la composition iOS',async()=>{
     assert.deepEqual(live.visual[0].poses,movie.composition.visual[0].poses,m.id);
   }
 });
-test('16 calques classiques et 50 superpositions animées distinctes',()=>{
+test('16 calques classiques et 100 superpositions animées distinctes',()=>{
   const shapes=new Set();
   for(const effect of accents){
     const c={...clip,...effect.clip,text:effect.name,style:effect.style};
@@ -59,7 +59,7 @@ test('16 calques classiques et 50 superpositions animées distinctes',()=>{
     if(effect.overlay)assert.notEqual(sample(1.48),sample(2),effect.name);
     else assert.equal(sample(1.48),sample(2));
   }
-  assert.equal(shapes.size,66);
+  assert.equal(shapes.size,116);
 });
 test('Insertion de plusieurs photos dans l’ordre au-dessus de la vidéo, puis annulation groupée',()=>{
   state.media=[{id:'v',type:'video'},{id:'a',type:'image'},{id:'b',type:'image'}];

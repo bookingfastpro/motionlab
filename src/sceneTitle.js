@@ -38,7 +38,7 @@ function project(c,m,W,H,src,x,y){
   const time=c.start+(src-c.in)/c.speed;
   const v=propsAt(c,time),f=animFx(c,time);
   const k=(c.fit==='cover'?Math.max:Math.min)(W/m.width,H/m.height)*v.scale*f.scale;
-  let X=(x-.5)*m.width*k,Y=(y-.5)*m.height*k;
+  let X=(x-.5)*m.width*k*f.sx,Y=(y-.5)*m.height*k*f.sy;
   if(c.stab?.samples?.length){
     const s=stabAt(c.stab,src),z=c.stab.zoom||1.08;
     [X,Y]=rotate(X,Y,s.da);

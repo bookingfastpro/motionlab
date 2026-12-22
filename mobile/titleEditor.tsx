@@ -1,6 +1,7 @@
 import React,{useState,useEffect} from 'react'
 import {View,Text,ScrollView,TextInput,Keyboard,Pressable,FlatList,Alert} from 'react-native'
 import {File,Paths} from 'expo-file-system'
+import {TILES} from '../src/textMotion.js'
 import {DEFAULT_STYLE,BG_SHAPES,DECOS,CAPTION_TEMPLATES,TEXT_TEMPLATES} from '../src/text.js'
 import {Icon,Tap} from './ui'
 import {ScrubValue} from './preview'
@@ -11,7 +12,7 @@ import {defaultDamping,followsZoom,subjectSize} from '../src/sceneDamping.js'
 import {propsAt} from '../src/effects.js'
 import {changeTitle} from './styling.mjs'
 
-const tabs=[['Contenu','Texte','edit'],['Style','Police','type'],['Couleur','Couleur','palette'],['Contours','Contours','detail'],
+const tabs=[['Contenu','Texte','edit'],['Style','Police','type'],['Couleur','Couleur','palette'],['Composition','Composition','spark'],['Contours','Contours','detail'],
   ['Ombre','Ombres et relief','shade'],['Lumière','Lumière','sun'],['Fond','Fond et décor','layer-video'],
   ['Animation','Animer','anim'],['Position','Position','move'],['Styles','Modèles','tpl']]
 const stored=new File(Paths.document,'title-styles.json')
@@ -155,8 +156,21 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
             change={(v?:string)=>style({grad:st.grad.map((col:string,j:number)=>i===j?v??DEFAULT_STYLE.grad[i]:col)})}/>)}
           {options('gradDir',[['v','Vertical','rotate'],['h','Horizontal','move']])}
         </>:color('color','Couleur du texte')}
+        {st.fill==='gradient'&&toggle('gradHard','Bandes nettes','sliders')}
+        {toggle('multi','Lettres multicolores','palette')}
         {toggle('hollow','Contour seul','mask')}
         {st.hollow&&slider('strokeW','Épaisseur','detail',0,30)}
+      </>}
+      {tab==='Composition'&&<>
+        <Text style={kit.label}>Mot mis en valeur</Text>
+        {options('mixWord',[['none','Aucun','type'],['last','Dernier','later'],['first','Premier','earlier'],['odd','Un sur deux','sliders']])}
+        {st.mixWord!=='none'&&color('mixColor','Couleur de ce mot')}
+        <Text style={kit.label}>Tuiles derrière les lettres</Text>
+        <Tiles kind="tile" values={TILES} current={st.tile} pick={(tile:string)=>style({tile})}/>
+        {st.tile!=='none'&&!st.multi&&color('tileColor','Couleur des tuiles')}
+        {slider('arc','Courbe','move',-180,180,1,'°')}
+        {slider('jiggle','Lettres de travers','rotate',0,100,1,'%')}
+        {slider('echo','Échos en contour','layer-video',0,3)}
       </>}
       {tab==='Contours'&&<>
         {slider('strokeW','Contour intérieur','detail',0,30)}
@@ -185,7 +199,7 @@ export function TitleEditor({clip,original,time,onChange,apply,initialTab,replay
         </>}
         <Text style={kit.label}>Décor</Text>
         <Tiles kind="deco" values={DECOS} current={st.deco} pick={(deco:string)=>{style({deco});replay()}}/>
-        {st.deco!=='none'&&color('decoColor','Couleur du décor')}
+        {(st.deco!=='none'||st.bg)&&color('decoColor','Couleur du décor')}
       </>}
       {tab==='Animation'&&<Motions text clip={clip} onChange={(next:any,key:string)=>{onChange(next);replay(key,next)}}/>}
       {tab==='Position'&&<Position fixed={!!generate} clip={clip} time={time} onChange={onChange}/>}

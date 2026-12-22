@@ -166,7 +166,7 @@ export function drawMontage(g, layers, t, W, H, slotImage = placeholder, decor =
     const cx = W / 2 + v.x * W, cy = H / 2 + v.y * H;
     g.translate(f.dx * W + cx, f.dy * H + cy);
     g.rotate(((v.rot + f.rot) * Math.PI) / 180);
-    g.scale(f.scale, f.scale);
+    g.scale(f.scale * f.sx, f.scale * f.sy);
     g.translate(-cx, -cy);
     if (f.blur > 0.5) g.filter = `blur(${(f.blur * S) / 1000}px)`;
     if (l.kind === 'text') {

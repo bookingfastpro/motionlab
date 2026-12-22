@@ -107,11 +107,12 @@ export function painter(K,canvas,faces) {
   function text(stroke,v,x,y,max){
     const f=font(),{width,widths}=measure(v),ls=parseFloat(g.letterSpacing)||0
     const {ascent,descent}=f.getMetrics()
+    // Écrire directement à (x,y) : déplacer la toile déplacerait aussi le dégradé du remplissage.
+    const ox=x,oy=y
     canvas.save()
-    canvas.translate(x,y)
-    if(max>0&&width>max)canvas.scale(max/width,1)
-    x=g.textAlign==='center'?-width/2:['end','right'].includes(g.textAlign)?-width:0
-    y=g.textBaseline==='middle'?-(ascent+descent)/2:g.textBaseline==='top'?-ascent:g.textBaseline==='bottom'?-descent:0
+    if(max>0&&width>max){canvas.translate(x,0);canvas.scale(max/width,1);canvas.translate(-x,0)}
+    x=ox+(g.textAlign==='center'?-width/2:['end','right'].includes(g.textAlign)?-width:0)
+    y=oy+(g.textBaseline==='middle'?-(ascent+descent)/2:g.textBaseline==='top'?-ascent:g.textBaseline==='bottom'?-descent:0)
     render(stroke,p=>{
       if(!ls)canvas.drawText(String(v),x,y,p,f)
       else{

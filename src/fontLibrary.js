@@ -21,6 +21,7 @@ export async function projectFonts(clips){
   for(const {style:s} of clips){
     if(!s)continue;
     if(FONTS.includes(s.font))specs.add(fontSpec(s.font,s.element?{}:s));
+    if(FONTS.includes(s.mixFont))specs.add(fontSpec(s.mixFont,{weight:s.mixWeight??s.weight,bold:s.bold,italic:s.mixItalic}));
     if(FONTS.includes(s.detailFont))specs.add(fontSpec(s.detailFont));
     if(s.sub && FONTS.includes(s.sub.font||s.font))specs.add(fontSpec(s.sub.font||s.font,{...s,...s.sub}));
   }

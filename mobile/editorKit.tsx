@@ -157,7 +157,7 @@ export function Pager({page,total,show}:any){
 export function Tiles({kind,values,current,pick,video=false}:any){
   const list=Object.entries(values)
   const [page,show]=useState(()=>Math.max(0,Math.floor(list.findIndex(([id])=>id===current)/9)))
-  const animate=React.useContext(AutoDemo)&&kind!=='bgShape'
+  const animate=React.useContext(AutoDemo)&&kind!=='bgShape'&&kind!=='tile'
   return <View style={{gap:8}}>
     <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:8}}>
       {list.slice(page*9,page*9+9).map(([id,label]:any)=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:current===id}}

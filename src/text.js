@@ -1,11 +1,13 @@
 // Textes et sous-titres : styles, modèles et rendu sur le canvas (effets, fonds, décors, animations).
 import { TEMPLATES as originals } from './templates.js';
+import { studioTemplates } from './textStudio.js';
+import { isMore, liveText, liveLetter, liveStops, textPasses, RAINBOW, MORE_BGS, MORE_DECOS, DECO_PAD, paintBg, paintDeco, paintTile, flipSeam } from './textMotion.js';
 import { kineticTemplates, motionNames, motionUnit, animateUnit } from './kinetic.js';
 import { elementOf, drawElement } from './elements.js';
 import { editorialOf, drawEditorial } from './editorial.js';
 import { accentOf, drawAccent } from './accents.js';
 import { widgetOf, drawWidget } from './widgets.js';
-const TEMPLATES = [...kineticTemplates, ...originals];
+const TEMPLATES = [...studioTemplates, ...kineticTemplates, ...originals];
 
 export { FONTS } from './fontLibrary.js';
 
@@ -23,6 +25,16 @@ export const DEFAULT_STYLE = {
   fill: 'solid', // 'solid' | 'gradient'
   grad: ['#ffffff', '#9aa0ff'],
   gradDir: 'v', // 'v' (haut → bas) | 'h' (gauche → droite)
+  gradHard: false, // dégradé en bandes nettes
+  multi: false, // une couleur de `palette` par lettre
+  palette: ['#ff5a6e', '#ffc23e', '#35c98f', '#4b8dff', '#a26bff'],
+  tile: 'none', // forme derrière chaque lettre (voir TILES)
+  tileColor: '#ffffff',
+  jiggle: 0, // lettres posées de travers (0–100)
+  arc: 0, // texte en arc (degrés, négatif : creux)
+  echo: 0, // répétitions en contour au-dessus et au-dessous
+  mixWord: 'none', // mot mis en valeur : 'last' | 'first' | 'odd'
+  mixColor: '#ffd54a', mixFont: null, mixItalic: false, mixHollow: false, mixSize: 1, mixWeight: null,
   hollow: false, // contour seul
   stroke: '#000000',
   strokeW: 8, // en millièmes, 0 = pas de contour
@@ -60,8 +72,9 @@ export const TEXT_ANIMS = {
 };
 export const DECOS = {
   none: 'Aucun', underline: 'Soulignement', bar: 'Barre à gauche', brackets: 'Crochets', lines: 'Lignes de chaque côté', frame: 'Cadre',
+  ...MORE_DECOS,
 };
-export const BG_SHAPES = { box: 'Bandeau par ligne', pill: 'Pastille', block: 'Bloc', marker: 'Surligneur' };
+export const BG_SHAPES = { box: 'Bandeau par ligne', pill: 'Pastille', block: 'Bloc', marker: 'Surligneur', ...MORE_BGS };
 
 // ---------- modèles ----------
 export const PRESETS = Object.fromEntries(TEMPLATES.map((t) => [t.name, t.style]));
@@ -277,8 +290,14 @@ function paintTitle(ctx, c, local, W, H) {
   const since = Math.max(0, local - c.in) * speed;
   const anim = st.textAnim;
   const unit = motionUnit(anim);
+  const live = liveText(anim);
+  const palette = st.palette?.length ? st.palette : DEFAULT_STYLE.palette;
+  const mixes = st.mixWord && st.mixWord !== 'none' && !(c.words && c.words.length);
+  const mixed = new Map(); // styles des mots mis en valeur, un par paragraphe
+  let rank = 0; // rang du mot dans le titre, toutes lignes confondues
 
   const paras = paragraphsOf(c, st);
+  const mainWords = paras.reduce((n, p) => n + (p.st === paras[0].st ? p.tokens.length : 0), 0);
   const timed = !!(c.words && c.words.length);
   let activeIdx = -1;
   if (timed) paras[0].tokens.forEach((tk, i) => { if (local >= tk.start) activeIdx = i; });
@@ -297,16 +316,25 @@ function paintTitle(ctx, c, local, W, H) {
     if ('letterSpacing' in ctx) ctx.letterSpacing = `${ls.toFixed(2)}px`;
     const space = ctx.measureText(' ').width;
     let cur = { tokens: [], w: 0 };
-    const push = () => { if (cur.tokens.length || !p.tokens.length) lines.push({ ...cur, s, px, ls, space, lh: px * s.lineHeight, pi }); cur = { tokens: [], w: 0 }; };
-    for (const tk of p.tokens) {
-      const w = ctx.measureText(tk.text).width;
+    const push = () => { if (cur.tokens.length || !p.tokens.length) lines.push({ ...cur, s, px, ls, space, lh: Math.max(px, ...cur.tokens.map((t) => (t.px || 0) * 0.86)) * s.lineHeight, pi }); cur = { tokens: [], w: 0 }; };
+    p.tokens.forEach((tk) => {
+      const ti = s === paras[0].st ? rank++ : -1;
+      const special = mixes && ti >= 0 && (st.mixWord === 'first' ? ti === 0 : st.mixWord === 'odd' ? ti % 2 === 1 : ti === mainWords - 1);
+      let w;
+      if (special) {
+        if (!mixed.has(s)) mixed.set(s, { ...s, color: st.mixColor, fill: 'solid', font: st.mixFont || s.font, weight: st.mixWeight ?? s.weight, italic: st.mixItalic, hollow: st.mixHollow, upper: false });
+        tk = { ...tk, s: mixed.get(s), px: px * (st.mixSize || 1) };
+        ctx.font = fontOf(tk.s, tk.px);
+        w = ctx.measureText(tk.text).width;
+        ctx.font = fontOf(s, px);
+      } else w = ctx.measureText(tk.text).width;
       const add = (cur.tokens.length ? space : 0) + w;
       if (cur.tokens.length && cur.w + add > maxW) push();
       cur.w += (cur.tokens.length ? space : 0) + w;
       cur.tokens.push({ ...tk, w, gi: tk.gi ?? gi, ci });
       gi++;
       ci += tk.text.length + 1;
-    }
+    });
     push();
   });
   if (!lines.some((l) => l.tokens.length)) return null;
@@ -332,13 +360,20 @@ function paintTitle(ctx, c, local, W, H) {
   // remplissage : couleur ou dégradé étalé sur tout le bloc
   const grads = new Map();
   const fillFor = (s) => {
+    const moving = live && liveStops(live, since, s.fill === 'gradient' ? s.grad[0] : s.color, st.multi ? palette : RAINBOW);
+    if (moving) {
+      const g = ctx.createLinearGradient(cx - blockW / 2, 0, cx + blockW / 2, mainPx * 0.4);
+      moving.forEach(([at, col]) => g.addColorStop(at, col));
+      return g;
+    }
     if (s.fill !== 'gradient') return s.color;
     if (!grads.has(s)) {
       const g = s.gradDir === 'h'
         ? ctx.createLinearGradient(cx - blockW / 2, 0, cx + blockW / 2, 0)
         : ctx.createLinearGradient(0, top, 0, top + totalH);
       const stops = s.grad || ['#fff', '#999'];
-      stops.forEach((col, i) => g.addColorStop(stops.length === 1 ? 0 : i / (stops.length - 1), col));
+      if (s.gradHard) stops.forEach((col, i) => { g.addColorStop(i / stops.length, col); g.addColorStop((i + 1) / stops.length, col); });
+      else stops.forEach((col, i) => g.addColorStop(stops.length === 1 ? 0 : i / (stops.length - 1), col));
       grads.set(s, g);
     }
     return grads.get(s);
@@ -358,6 +393,10 @@ function paintTitle(ctx, c, local, W, H) {
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
   if (unit === 'mask') animateUnit(ctx,anim,since,0,1,cx,cy,box.w,box.h,mainPx);
+  if (live === 'breathe') {
+    const z = 1 + 0.045 * Math.sin(since * 3);
+    ctx.translate(cx, cy); ctx.scale(z, z); ctx.rotate(0.012 * Math.sin(since * 1.9)); ctx.translate(-cx, -cy);
+  }
 
   // ---- apparition globale (flou, grésillement, glitch) ----
   let rgb = st.rgbSplit;
@@ -382,8 +421,15 @@ function paintTitle(ctx, c, local, W, H) {
   // ---- fonds ----
   if (st.bg) {
     ctx.save();
+    if (unit && isMore(anim)) {
+      // le fond s'ouvre avant l'arrivée des lettres
+      const q = clamp01(since / 0.36);
+      if (q < 1) { const z = Math.max(0.01, easeBack(q)); ctx.globalAlpha *= clamp01(q * 4); ctx.translate(cx, cy); ctx.scale(z, 0.4 + 0.6 * z); ctx.translate(-cx, -cy); }
+    }
     ctx.fillStyle = hexToRgba(st.bgColor, st.bgOpacity);
-    if (st.bgShape === 'block') {
+    if (MORE_BGS[st.bgShape]) {
+      paintBg(ctx, st.bgShape, { lines: lines.filter((l) => l.tokens.length), box, em: mainPx, fill: ctx.fillStyle, second: st.decoColor, line: st.color });
+    } else if (st.bgShape === 'block') {
       roundRect(ctx, box.x, box.y, box.w, box.h, mainPx * 0.25);
       ctx.fill();
     } else {
@@ -442,21 +488,23 @@ function paintTitle(ctx, c, local, W, H) {
       ctx.globalAlpha *= dp;
       ctx.lineWidth = Math.max(1.5, th * 0.6);
       roundRect(ctx, box.x, box.y, box.w, box.h, mainPx * 0.2); ctx.stroke();
-    }
+    } else paintDeco(ctx, st.deco, dp, box, mainPx);
     ctx.restore();
   }
 
   // ---- texte ----
-  const perLetter = unit === 'letter' || anim === 'typewriter' || anim === 'letters' || anim === 'bounce' || anim === 'wave';
+  const perLetter = unit === 'letter' || anim === 'typewriter' || anim === 'letters' || anim === 'bounce' || anim === 'wave'
+    || (live && ['boil', 'hop', 'sway', 'floaty', 'colorstep'].includes(live)) || st.multi || st.tile !== 'none' || st.jiggle > 0 || !!st.arc;
+  const blockColors = [st.decoColor, ...palette];
   const typed = anim === 'typewriter' ? Math.floor(since * 22) : Infinity;
   let cursorAt = null;
-  lines.forEach((l, li) => {
+  const drawLines = (over) => lines.forEach((l, li) => {
     if (!l.tokens.length) return;
-    const s = l.s;
+    const s = over ? { ...l.s, ...over } : l.s;
     const u = { px: l.px, S, k };
     ctx.save();
     ctx.font = fontOf(s, l.px);
-    if (unit === 'line') animateUnit(ctx,anim,since,li,lines.length,l.x+l.w/2,l.y,l.w+padX*2,l.lh,l.px);
+    if (unit === 'line') animateUnit(ctx,anim,since,li,lines.length,l.x+l.w/2,l.y,l.w+padX*2,l.lh,l.px,blockColors);
     if ('letterSpacing' in ctx) ctx.letterSpacing = `${l.ls.toFixed(2)}px`;
     let dy = 0;
     if (anim === 'rise') {
@@ -470,8 +518,11 @@ function paintTitle(ctx, c, local, W, H) {
     let x = l.x + jx;
     for (const tk of l.tokens) {
       const isActive = timed && st.mode === 'karaoke' && tk.gi === activeIdx;
-      const tokFill = isActive && st.highlightMode !== 'scale' ? st.highlight : fillFor(s);
+      const ts = tk.s ? (over ? { ...tk.s, ...over } : tk.s) : s;
+      const tokFill = isActive && st.highlightMode !== 'scale' ? st.highlight : fillFor(tk.s || l.s);
       ctx.save();
+      const tu = tk.s ? { ...u, px: tk.px } : u;
+      if (tk.s) ctx.font = fontOf(tk.s, tk.px);
       if (unit === 'word') animateUnit(ctx,anim,since,tk.gi,gi,x+tk.w/2,l.y,tk.w,l.lh,l.px);
       let alpha = 1;
       if (anim === 'words') {
@@ -503,11 +554,32 @@ function paintTitle(ctx, c, local, W, H) {
             if (anim === 'letters') { const p = clamp01((since - idx * 0.035) / 0.3); a = p; ly += (1 - easeOut(p)) * l.px * 0.45; }
             if (anim === 'bounce') { const p = clamp01((since - idx * 0.045) / 0.45); a = clamp01(p * 4); ly += (1 - easeBack(p)) * l.px * 0.9; }
             if (anim === 'wave') ly += Math.sin(since * 5 + idx * 0.45) * l.px * 0.09;
+            const mid = lx + (cw - l.ls) / 2;
+            const order = st.mode === 'mot' && timed ? idx : idx - tk.gi; // sans compter les espaces
+            const hue = st.multi || live === 'colorstep' ? palette[Math.max(0, order + (live === 'colorstep' ? Math.floor(since * 4) : 0)) % palette.length] : null;
+            const tiled = st.tile !== 'none';
             if (a > 0.001) {
               ctx.save();
               ctx.globalAlpha *= a;
-              if (unit === 'letter') animateUnit(ctx,anim,since,idx,ci-1,lx+cw/2,ly,cw,l.lh,l.px);
-              paint(ctx, ch, lx, ly, s, u, tokFill, rgb);
+              if (st.arc) {
+                // les lettres suivent un cercle dont la corde est la largeur de la ligne
+                const R = l.w / (st.arc * Math.PI / 180), z = (mid - l.x - l.w / 2) / R;
+                ctx.translate(l.x + l.w / 2 + R * Math.sin(z), ly + R * (1 - Math.cos(z)) - R * (1 - Math.cos(l.w / 2 / R)) / 2);
+                ctx.rotate(z);
+                ctx.translate(-mid, -ly);
+              }
+              if (unit === 'letter') animateUnit(ctx,anim,since,idx,ci-1,mid,ly,cw,l.lh,l.px,blockColors);
+              const m = live && liveLetter(live, since, idx, l.px);
+              if (m || st.jiggle > 0) {
+                const g = (st.jiggle || 0) / 100;
+                ctx.translate(mid + (m?.dx || 0), ly + (m?.dy || 0) + (hash(idx * 3 + 4) - 0.5) * g * l.px * 0.22);
+                ctx.rotate((m?.rot || 0) + (hash(idx * 7 + 1) - 0.5) * g * 0.42);
+                if (m) ctx.scale(m.s, m.s);
+                ctx.translate(-mid, -ly);
+              }
+              if (tiled) paintTile(ctx, st.tile, mid, ly, cw - l.ls, tu.px, hue || st.tileColor, idx);
+              paint(ctx, ch, lx, ly, ts, tu, hue && !tiled && !(isActive && st.highlightMode !== 'scale') ? hue : tokFill, rgb);
+              if (tiled && st.tile === 'flip') flipSeam(ctx, mid, ly, cw - l.ls, tu.px);
               ctx.restore();
             }
             if (anim === 'typewriter') cursorAt = { x: lx + cw, y: l.y + dy, h: l.px };
@@ -515,13 +587,36 @@ function paintTitle(ctx, c, local, W, H) {
           lx += cw;
         });
       } else {
-        paint(ctx, tk.text, x, l.y + dy, s, u, tokFill, rgb);
+        paint(ctx, tk.text, x, l.y + dy, ts, tu, tokFill, rgb);
       }
       ctx.restore();
       x += tk.w + l.space;
     }
     ctx.restore();
   });
+  const ghost = { hollow: true, shadow: false, glow: 0, extrude: 0, hardShadow: 0, stroke2W: 0, strokeW: Math.max(1.6, st.size * 0.012), stroke: st.fill === 'gradient' ? st.grad[0] : st.color };
+  if (st.echo > 0) {
+    // répétitions en contour, de plus en plus légères
+    const q = unit && isMore(anim) ? easeOut(clamp01((since - 0.3) / 0.9)) : 1;
+    for (let i = Math.round(st.echo); i > 0; i--) for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.globalAlpha *= (0.8 - i * 0.18) * q;
+      ctx.translate(0, side * i * (totalH * 0.8) * q);
+      drawLines(ghost);
+      ctx.restore();
+    }
+  }
+  const passes = unit === 'pass' ? textPasses(anim, since, box, mainPx) : null;
+  if (!passes) drawLines();
+  else for (const o of passes) {
+    if (!(o.alpha > 0.004)) continue;
+    ctx.save();
+    if (o.clip) { ctx.beginPath(); ctx.rect(...o.clip); ctx.clip(); }
+    ctx.globalAlpha *= o.alpha;
+    ctx.translate(o.dx || 0, o.dy || 0);
+    drawLines(o.hollow ? ghost : null);
+    ctx.restore();
+  }
   // curseur clignotant de la machine à écrire
   if (anim === 'typewriter' && cursorAt && Math.floor(since * 2.5) % 2 === 0) {
     ctx.fillStyle = st.fill === 'gradient' ? st.grad[0] : st.color;
@@ -532,7 +627,11 @@ function paintTitle(ctx, c, local, W, H) {
     const height=Math.cos(Math.min(78,Math.abs(st.planeTilt))*Math.PI/180);
     box.y=cy+(box.y-cy)*height;box.h*=height;
   }
-  return box;
+  // tout ce qui dépasse du texte compte dans la zone à saisir et à enregistrer
+  const bent = st.arc ? Math.abs(blockW * Math.tan(st.arc * Math.PI / 720)) / 2 : 0;
+  const more = mainPx * Math.max(DECO_PAD[st.deco] || 0, st.bg && MORE_BGS[st.bgShape] ? 0.75 : 0, st.tile !== 'none' ? 0.3 : 0);
+  const tall = bent + (st.echo > 0 ? Math.round(st.echo) * totalH * 0.8 : 0) + more;
+  return more || tall ? { x: box.x - more, y: box.y - tall, w: box.w + more * 2, h: box.h + tall * 2 } : box;
 }
 
 /**

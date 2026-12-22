@@ -6,6 +6,7 @@ import { layerFrames } from './frameTiming.js';
 import { animFx, lookOf, needsPixels, propsAt, processPixels, BLENDS, MASKS } from './effects.js';
 import { drawText } from './text.js';
 import { motionUnit, introLength } from './kinetic.js';
+import { isMore } from './textMotion.js';
 import { elementOf, elementIntro } from './elements.js';
 import { editorialOf, editorialIntro } from './editorial.js';
 import { accentOf, accentIntro } from './accents.js';
@@ -201,6 +202,11 @@ function titleBitmap(c, time, width, height) {
       ? Math.max(0.09, c.style.size * title.scale * 0.002) : 0.09));
     cv.width = Math.ceil(box.w) + 2 * pad;
     cv.height = Math.ceil(box.h) + 2 * pad;
+    // Les entrées longues traversent tout le cadre : ne pas les couper autour du texte.
+    if (isMore(c.style?.textAnim) && motionUnit(c.style.textAnim) && (local - c.in) * (c.style.animSpeed || 1) < introLength) {
+      cv.width = Math.max(cv.width, Math.ceil(width));
+      cv.height = Math.max(cv.height, Math.min(Math.ceil(height), cv.height + 2 * pad));
+    }
     g.translate((cv.width - width) / 2, (cv.height - height) / 2);
     drawText(g, title, local, width, height);
     return { data: png(cv), w: cv.width, h: cv.height };
@@ -211,7 +217,7 @@ function titlePose(c, t, width, height, { w, h }) {
   const v = propsAt(c, t), f = animFx(c, t);
   const zoom=f.scale*(c.sceneSource?v.scale:1);
   return [v.opacity * f.alpha, width * (0.5 + v.x + f.dx), height * (0.5 + v.y + f.dy),
-    (v.rot + f.rot) * Math.PI / 180, zoom, zoom,
+    (v.rot + f.rot) * Math.PI / 180, zoom * f.sx, zoom * f.sy,
     -w/2, -h/2, w, h, 0, -w/2, -h/2, w, h];
 }
 
