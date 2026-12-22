@@ -7,7 +7,7 @@ import {cssLike} from '../src/design/pixels.js'
 import {keyNav,toggleKey,setKeyed,propsAt} from '../src/effects.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
+import {cadrage,editorSheet,clock,trackLayout,compactBlock,soundHeight,videoHeight,adjustedClip,rotationAt,demoTime,sourceTime,visualAt,exportStep} from './controls.mjs'
 import {mobileLook,cubeGrade,videoCube,paletteAt,blendColors,palettes} from './look.mjs'
 import {gradeValues} from '../src/movieComposition.js'
 import {FILTERS} from '../src/filters.js'
@@ -293,4 +293,31 @@ test('80 vidéos 4K animées : aperçu à 30 i/s et export à 60 i/s au lieu d�
   const st={aspect:'9:16',background:'#000000',tracks:[{id:'V1',kind:'video'}],media,clips}
   assert.equal(buildPlan(st,'ios').fps,30)
   assert.equal(buildPlan(st,'ios',1080,{fps:60,bitrate:12000000}).fps,60)
+})
+test('Remplir : couvre tout le cadre, même pivoté, et ne se propose que s’il change l’image',()=>{
+  const clip=(x={})=>({start:0,in:0,out:5,speed:1,scale:1,x:0,y:0,rot:0,opacity:1,fit:'contain',...x})
+  // Vidéo verticale dans un projet vertical : rien à remplir.
+  assert.deepEqual(cadrage(clip(),1,270,480,1080,1920),{filled:true,next:null})
+  // Même vidéo zoomée ou réduite : le bouton redevient utile.
+  assert.deepEqual(cadrage(clip({scale:1.4}),1,270,480,1080,1920).next,{fit:'contain',x:0,y:0,scale:1})
+  assert.equal(cadrage(clip({scale:.6,x:.2}),1,270,480,1080,1920).filled,false)
+  assert.equal(cadrage(clip({x:.1}),1,270,480,1080,1920).filled,false)
+  for(const [w,h] of [[270,480],[480,270],[300,300]])for(const [mw,mh] of [[1920,1080],[1080,1920],[1000,1000]])for(const rot of [0,30,90,-135]){
+    for(const start of [{},{x:.3,y:-.2,scale:.4},{fit:'cover',scale:.7}]){
+      const c=clip({rot,...start})
+      let state=cadrage(c,1,w,h,mw,mh)
+      if(!state.filled){
+        assert.ok(state.next)
+        Object.assign(c,state.next)
+        state=cadrage(c,1,w,h,mw,mh)
+        assert.ok(state.filled,JSON.stringify([w,h,mw,mh,rot,start]))
+      }
+      if(state.next){
+        Object.assign(c,state.next)
+        const back=cadrage(c,1,w,h,mw,mh)
+        assert.ok(!back.filled||!back.next)
+      }
+    }
+  }
+  assert.equal(cadrage(clip({frame:{}}),1,270,480,1080,1920),null)
 })

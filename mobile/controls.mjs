@@ -3,6 +3,32 @@ import {selectedLane,blockAt} from '../src/playheadSelection.js'
 import {clipEnd} from '../src/state.js'
 import {propsAt,setKeyed} from '../src/effects.js'
 
+// Remplir ou ajuster selon ce qui est réellement affiché : position, taille et
+// rotation comprises. `next` vaut null quand le bouton n'aurait aucun effet.
+export function cadrage(clip,time,width,height,mediaWidth,mediaHeight){
+  if(!(mediaWidth>0&&mediaHeight>0)||clip.frame)return null
+  const v=propsAt(clip,time),angle=(v.rot||0)*Math.PI/180
+  const cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle))
+  const box=fit=>{
+    const k=(fit==='cover'?Math.max:Math.min)(width/mediaWidth,height/mediaHeight)
+    return [mediaWidth*k,mediaHeight*k]
+  }
+  const same=(a,b)=>Math.abs(a-b)<.005
+  // Chaque coin du projet doit tomber dans la vidéo, dans le repère de celle-ci.
+  const [w,h]=box(clip.fit).map(x=>x*v.scale/2)
+  const filled=[[-1,-1],[1,-1],[1,1],[-1,1]].every(([a,b])=>{
+    const x=(a/2-v.x)*width,y=(b/2-v.y)*height
+    return Math.abs(x*Math.cos(angle)+y*Math.sin(angle))<=w+width*.004&&
+      Math.abs(y*Math.cos(angle)-x*Math.sin(angle))<=h+height*.004
+  })
+  const fit=filled?'contain':'cover',[bw,bh]=box(fit)
+  const scale=filled?Math.min(width/(bw*cos+bh*sin),height/(bw*sin+bh*cos)):
+    Math.max((width*cos+height*sin)/bw,(width*sin+height*cos)/bh)
+  const [ow]=box(clip.fit)
+  const idle=same(v.x,0)&&same(v.y,0)&&same(ow*v.scale/(bw*scale),1)
+  return {filled,next:idle?null:{fit,x:0,y:0,scale:same(scale,1)?1:Math.min(8,scale)}}
+}
+
 export function clock(seconds){
   const n=Math.max(0,Math.round(seconds*100))
   const two=x=>String(x).padStart(2,'0')

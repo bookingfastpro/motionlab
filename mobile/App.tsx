@@ -766,7 +766,7 @@ function Studio(){
         {waiting&&!!plan?.raw&&!loadingFirst&&<View pointerEvents="none" style={{position:'absolute',top:8,right:8,flexDirection:'row',alignItems:'center',gap:6,padding:6,borderRadius:14,backgroundColor:'#101019b8'}}>
           <ActivityIndicator size="small" color={gold}/>{!!loadingLabel&&<Text style={{color:'#fff',fontSize:12}}>{loadingLabel}</Text>}</View>}
         {editing&&w>0&&!waiting&&<ElementLayer clip={custom.clip} time={custom.anchor} width={w} height={w/ratio} clock={clockRef} playing={playing} before={custom.before}/>}
-        {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} displayed={displayed===revision} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} commit={commit} pause={()=>transport()}/>}
+        {plan?.raw&&!panel&&c&&!c.linkId&&!s.soundSel&&kind!=='audio'&&edit.isActive(c,time)&&<Manipulate key={c.id} displayed={displayed===revision} clip={c} playing={playing} textures={plan.textures} width={w} height={w/ratio} room={area.width} commit={commit} pause={()=>transport()}/>}
         </Animated.View>
         {c&&keyClip===c.id&&!panel&&!playing&&!s.soundSel&&!c.linkId&&
           <KeyGuide clip={c} time={time} seek={transport} close={()=>showKeys(null)}

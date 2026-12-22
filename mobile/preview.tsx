@@ -5,7 +5,7 @@ import {placeInScene,propsAt} from '../src/effects.js'
 import {mediaOf,isActive,clipType} from '../src/state.js'
 import {modelPose} from '../src/modelpreview.js'
 import {useStill} from './still'
-import {exportStep} from './controls.mjs'
+import {exportStep,cadrage} from './controls.mjs'
 import {materialize,titleStill} from './graphics'
 import {exportWarmup,warmPlan} from './textures.mjs'
 import {s,engine} from './projects'
@@ -49,7 +49,7 @@ export const OpeningFrame=React.memo(function OpeningFrame({width,height,time,re
   </View>
 })
 
-export function Manipulate({clip,width,height,commit,pause,textures,playing,displayed}:any){
+export function Manipulate({clip,width,height,room=width,commit,pause,textures,playing,displayed}:any){
   const [pose,set]=useState<any>(null)
   // Après le geste, garder l'aperçu à sa nouvelle place jusqu'à l'image du lecteur.
   const [held,hold]=useState(false)
@@ -138,8 +138,19 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing,disp
     }
   }
   const frame=useRef<any>(null)
-  const quick=(fn:()=>void)=>commit(fn,true)
-  return <View style={{position:'absolute',width,height,overflow:'hidden'}} onStartShouldSetResponder={()=>true}
+  // Montrer le résultat tout de suite, sans attendre que le lecteur soit reconstruit.
+  const quick=(fn:()=>void)=>{commit(fn,true);hold(Platform.OS==='ios')}
+  const framing=m?.width&&!textures.has(clip.id)?cadrage(clip,s.time,width,height,m.width,m.height):null
+  const place=(values:Record<string,number>)=>{for(const k in values)placeInScene(clip,k,values[k],s.time,width/height)}
+  const actions:[string,string,string,(()=>void)|null][]=[
+    ...(framing?[framing.next?['layer-video',framing.filled?'Ajuster':'Remplir',framing.filled?'Ajuster au cadre':'Remplir le cadre',
+      ()=>quick(()=>{const {fit,...values}=framing.next!;clip.fit=fit;place(values)})]:
+      ['check','Rempli','La vidéo remplit déjà le cadre',null]]:[]) as any,
+    ['mirror','Retourner','Retourner horizontalement',()=>quick(()=>{clip.flip=!clip.flip})],
+    ['al-center','Recentrer','Recentrer',()=>quick(()=>place({x:0,y:0}))],
+    ['reset','Origine','Taille et position d’origine',()=>quick(()=>place({x:0,y:0,scale:1,rot:0}))]]
+  const barWidth=Math.min(room-16,344)
+  return <><View style={{position:'absolute',width,height,overflow:'hidden'}} onStartShouldSetResponder={()=>true}
     onResponderGrant={sample} onResponderMove={sample} onResponderRelease={()=>finish(true)} onResponderTerminate={()=>finish(false)}>
     {!playing&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:s.background,opacity:pose||held?1:0}]}>
       {layers.map((layer:any)=><StillLayer key={layer.id} clip={layer} time={s.time} width={width} height={height}
@@ -153,15 +164,17 @@ export function Manipulate({clip,width,height,commit,pause,textures,playing,disp
       <View {...handle('rot')} hitSlop={12} accessibilityLabel="Pivoter" style={{position:'absolute',left:bw/2-14,top:Math.min(bh+10,height-cy+bh/2-34),width:28,height:28,borderRadius:14,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'}}>
         <Icon id="reset" size={15} color="#1b1a22"/></View>
     </View>}
-    {!playing&&!pose&&bw>0&&<View style={{position:'absolute',top:Math.max(6,Math.min(height-44,cy-bh/2-46)),alignSelf:'center',flexDirection:'row',gap:2,padding:3,borderRadius:11,backgroundColor:'#1b1a22ee',borderWidth:1,borderColor:'#ffffff22'}}>
-      {([['layer-video',clip.fit==='cover'?'Ajuster':'Remplir',()=>quick(()=>{clip.fit=clip.fit==='cover'?'contain':'cover'})],
-        ['move','Retourner',()=>quick(()=>{clip.flip=!clip.flip})],
-        ['al-center','Recentrer',()=>quick(()=>{for(const k of ['x','y'])placeInScene(clip,k,0,s.time,width/height)})],
-        ['reset','Origine',()=>quick(()=>{for(const [k,v] of [['x',0],['y',0],['scale',1],['rot',0]] as [string,number][])placeInScene(clip,k,v,s.time,width/height)})]] as [string,string,()=>void][]).map(([ic,label,run])=>
-        <Pressable key={label} onPress={run} accessibilityRole="button" accessibilityLabel={label} style={({pressed})=>({paddingHorizontal:8,height:34,flexDirection:'row',alignItems:'center',gap:4,borderRadius:8,opacity:pressed?.6:1})}>
-          <Icon id={ic} size={16}/><Text style={{color:'#e4e3ee',fontSize:11,fontWeight:'600'}}>{label}</Text></Pressable>)}
-    </View>}
   </View>
+    {/* Hors du cadre vidéo : un projet vertical est plus étroit que la barre et la coupait. */}
+    {!playing&&!pose&&bw>0&&<View style={{position:'absolute',left:(width-barWidth)/2,width:barWidth,top:Math.max(8,Math.min(height-52,cy-bh/2-52)),
+      flexDirection:'row',padding:3,borderRadius:14,backgroundColor:'#1b1a22f2',borderWidth:1,borderColor:'#ffffff22'}}>
+      {actions.map(([icon,label,access,run])=>
+        <Pressable key={label} onPress={run||undefined} disabled={!run} hitSlop={{top:4,bottom:4}} accessibilityRole="button" accessibilityLabel={access} accessibilityState={{disabled:!run}}
+          style={({pressed})=>({flexGrow:1,flexShrink:1,paddingHorizontal:4,height:38,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4,borderRadius:11,backgroundColor:pressed?'#ffffff1f':'transparent'})}>
+          <Icon id={icon} size={16} color={run?'#fff':gold}/>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} maxFontSizeMultiplier={1.15} style={{color:run?'#e4e3ee':gold,fontSize:12,fontWeight:'600',flexShrink:1}}>{label}</Text></Pressable>)}
+    </View>}
+  </>
 }
 
 export function ScrubValue({title,value:outer,min,max,unit,onChange,icon,compact=false}:any){
