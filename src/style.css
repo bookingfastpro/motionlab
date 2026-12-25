@@ -1554,14 +1554,34 @@ body.stage-dragging .stage-bar { opacity: 0; pointer-events: none; }
 .sr-shape { display: block; max-width: 18px; max-height: 18px; width: 18px; border: 1.5px solid currentColor; border-radius: 3px; justify-self: center; }
 body.is-empty .stage-ratio { display: none; }
 /* lecture au centre de la barre de la timeline (grand écran) */
-body.transport-in-tl .tl-toolbar .transport { padding: 0; gap: 14px; display: flex; flex: none; }
+/* container-type : normal, sinon la barre ne compte pas la largeur de ces commandes et tout se chevauche */
+body.transport-in-tl .tl-toolbar .transport { padding: 0; gap: 14px; display: flex; flex: none; container-type: normal; }
 body.transport-in-tl .tl-toolbar .transport-btns button { width: 34px; height: 34px; }
 body.transport-in-tl .tl-toolbar .transport-btns .play { width: 38px; height: 38px; }
 body.transport-in-tl .tl-toolbar .timecode { font-size: 12.5px; }
 body.transport-in-tl .tl-toolbar .pvol input { width: 70px; }
 body.transport-in-tl .tl-toolbar .timecode { flex-direction: row; align-items: baseline; gap: 6px; white-space: nowrap; }
 body.transport-in-tl .tl-toolbar .timecode > span::before { content: "/ "; }
-body.transport-in-tl .tl-toolbar .transport-right { flex: none; min-width: 150px; }
+body.transport-in-tl .tl-toolbar .transport-right { flex: none; }
+body.transport-in-tl .tl-toolbar .spacer { flex: 1 1 0; min-width: 0; }
+/* fenêtre moins large : libellés réduits à leur icône et zoom raccourci, le volume garde sa réglette */
+@media (max-width: 1480px) {
+  body.transport-in-tl .track-add { width: 38px; padding: 0; justify-content: center; }
+  body.transport-in-tl .track-add :is(.ta-full, .ta-lbl) { display: none; }
+  body.transport-in-tl .track-add .ta-icon { display: block; width: 20px; height: 20px; }
+}
+@media (max-width: 1180px) {
+  body.transport-in-tl .tl-toolbar { gap: 8px; }
+  body.transport-in-tl .tool-group { gap: 0; }
+  body.transport-in-tl .tool-group + .tool-group:not(.zoom) { padding-left: 8px; }
+  body.transport-in-tl .tl-toolbar .transport { gap: 8px; }
+  body.transport-in-tl .transport-btns { gap: 2px; }
+  body.transport-in-tl .zoom input[type="range"] { width: 64px; }
+}
+@media (max-width: 1060px) {
+  body.transport-in-tl .pvol-val, body.transport-in-tl .timecode > span { display: none; }
+  body.transport-in-tl .zoom input[type="range"] { display: none; }
+}
 
 /* =====================================================================
    Finitions — lisibilité, respiration, accessibilité (web, Windows, Mac)
