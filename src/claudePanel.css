@@ -1,0 +1,25 @@
+/* Montage automatique avec Claude (application Windows et Mac) */
+.claude-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 10px 0; }
+.claude-btn[hidden] { display: none; }
+.claude-btn svg { width: 18px; height: 18px; }
+.claude-dlg { width: min(560px, 94vw); max-height: 90vh; overflow: auto; padding: 22px; border: 0; border-radius: 20px; background: var(--g800); color: var(--text); box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+.claude-dlg::backdrop { background: rgba(10, 9, 14, .66); }
+.claude-dlg header { display: flex; align-items: center; justify-content: space-between; }
+.claude-dlg h2 { margin: 0; font-family: var(--display); font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
+.cl-lead { margin: 8px 0 16px; color: var(--muted); max-width: 52ch; }
+.cl-link { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; border-radius: 14px; background: var(--g700); }
+.cl-link > div { flex: 1 1 220px; display: grid; gap: 2px; }
+.cl-link span { color: var(--muted); font-size: 13px; }
+.cl-link.ok b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--audio); vertical-align: 1px; }
+.cl-link ol { flex-basis: 100%; margin: 0; padding: 12px 0 0 20px; border-top: 1px solid var(--g500); display: grid; gap: 6px; }
+.cl-link ol[hidden] { display: none; }
+.claude-dlg form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.claude-dlg label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.claude-dlg .wide { grid-column: 1 / -1; }
+.claude-dlg :is(select, textarea) { width: 100%; padding: 9px 10px; border: 1px solid var(--g600); border-radius: var(--r-ctl); background-color: var(--g850); color: var(--text); font-size: 14px; }
+.claude-dlg textarea { resize: vertical; min-height: 72px; }
+.cl-note { margin: 14px 0; font-size: 13px; color: var(--muted); }
+.cl-note.warn { color: var(--txt); }
+.claude-dlg footer { display: flex; justify-content: flex-end; gap: 10px; }
+.claude-pill { position: fixed; top: 66px; left: 50%; z-index: 60; translate: -50% 0; padding: 8px 16px; border-radius: 999px; background: var(--beam); color: var(--beam-ink); font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); pointer-events: none; }
+@media (max-width: 520px) { .claude-dlg form { grid-template-columns: 1fr; } }

@@ -31,6 +31,20 @@ function drawMap(canvas, scores, clip, cuts) {
   }
 }
 
+/** Probabilité de parole par fenêtre de 32 ms, sans ouvrir la fenêtre du dérush (montage automatique). */
+export function detectSpeech(mono) {
+  const model = new URL(import.meta.env.BASE_URL+'vad/silero.onnx',document.baseURI).href;
+  const worker = new Worker(new URL('./derush-worker.js', import.meta.url),{type:'module'});
+  return new Promise((resolve,reject)=>{
+    worker.onerror=()=>reject(Error('Détecteur vocal indisponible'));
+    worker.onmessage=({data})=>{
+      if(data.ready) worker.postMessage({mono,model},[mono.buffer]);
+      else if(data.error) reject(Error('Détection de la voix impossible'));
+      else if(data.scores) resolve(data.scores);
+    };
+  }).finally(()=>worker.terminate());
+}
+
 export function showDerush(c, onApply) {
   if (document.querySelector('.derush')) return;
   const media = mediaOf(c);

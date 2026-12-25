@@ -1,8 +1,11 @@
-import { app, BrowserWindow, Menu, dialog, protocol, ipcMain, session } from 'electron';
+import { app, BrowserWindow, Menu, dialog, protocol, ipcMain, session, shell } from 'electron';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { editorProtocol } from './protocol.mjs';
 import { setupAcceleration } from './acceleration.mjs';
+import { openBridge, connectorFile } from './claude/bridge.mjs';
+import { CONNECTOR } from './claude/tools.mjs';
 
 const origin='motionlab://studio/';
 app.setName('MotionLab');
@@ -21,6 +24,46 @@ else {
     dialog.showErrorBox('MotionLab',err.message);
     app.exit(1);
   });
+}
+
+// Claude Desktop pilote l'éditeur par un canal local : voir windows/claude/.
+async function setupClaude(wc,icon){
+  const dir=app.getPath('userData'),memo=join(dir,'claude-status.json');
+  const seen=await readFile(memo,'utf8').then(JSON.parse).catch(()=>({}));
+  const mine=e=>{if(e.sender!==wc)throw Error('Accès refusé');};
+  const waiting=new Map();
+  let id=0,ready,idle;
+  const loaded=new Promise(ok=>{ready=ok;});
+  ipcMain.on('claude-ready',e=>{if(e.sender===wc)ready();});
+  ipcMain.on('claude-reply',(e,key,reply)=>{if(e.sender===wc)waiting.get(key)?.(reply);});
+  ipcMain.handle('claude-status',e=>{mine(e);return {...seen,version:CONNECTOR};});
+  ipcMain.handle('claude-install',async e=>{
+    mine(e);
+    const file=join(app.getPath('downloads'),'MotionLab pour Claude.mcpb');
+    await writeFile(file,await connectorFile({bridge:join(dir,'claude-bridge.json'),icon}));
+    shell.showItemInFolder(file);
+  });
+  ipcMain.handle('claude-ask',async(e,text)=>{
+    mine(e);
+    try{await shell.openExternal('claude://claude.ai/new?q='+encodeURIComponent(text.slice(0,6000)));}
+    catch{throw Error('Claude Desktop ne s’ouvre pas. Installe-le, ou copie la demande.');}
+  });
+  await openBridge({dir,app:process.execPath,args:app.isPackaged?[]:[app.getAppPath()],
+    onCall(connector){Object.assign(seen,{seen:Date.now(),connector});writeFile(memo,JSON.stringify(seen)).catch(()=>{});},
+    async run(tool,args){
+      let timer;
+      const late=(ms,message)=>new Promise((_,no)=>{timer=setTimeout(()=>no(Error(message)),ms);});
+      // la fenêtre est souvent derrière Claude : sans cela, Chromium ralentirait le décodage vidéo
+      clearTimeout(idle);wc.setBackgroundThrottling(false);
+      const key=++id;
+      try{
+        await Promise.race([loaded,late(30000,'MotionLab n’a pas fini de démarrer, réessaie.')]);clearTimeout(timer);
+        return await Promise.race([new Promise(ok=>{waiting.set(key,ok);wc.send('claude-request',key,tool,args);}),late(170000,'MotionLab met trop de temps à répondre.')]);
+      }finally{
+        clearTimeout(timer);waiting.delete(key);
+        idle=setTimeout(()=>{if(!wc.isDestroyed())wc.setBackgroundThrottling(true);},60000);
+      }
+    }});
 }
 
 async function start(){
@@ -44,6 +87,8 @@ async function start(){
   wc.on('will-navigate',(e,url)=>{if(!url.startsWith(origin))e.preventDefault();});
   const send=command=>()=>wc.send('editor-command',command);
   const runSetup=setupAcceleration(win,engine);
+  // le montage manuel reste utilisable même si le canal ne s'ouvre pas
+  setupClaude(wc,resource('app-icon.png','resources/icon-1024.png')).catch(e=>console.error('Claude',e));
   const about=()=>dialog.showMessageBox(win,{
     title:'MotionLab',message:'MotionLab '+app.getVersion(),detail:'Tes projets sont enregistrés sur '+(mac?'ce Mac':'ce PC')+'. Utilise Fichier → Exporter le projet pour les transférer ou en faire une sauvegarde.'});
   const file={label:'Fichier',submenu:[
@@ -51,6 +96,7 @@ async function start(){
     {label:'Ouvrir un projet…',accelerator:'CmdOrCtrl+O',click:()=>wc.executeJavaScript(
       "if (!document.querySelector('.modal:not([hidden])')) document.getElementById('homeImport')?.click()",true)},
     {label:'Enregistrer',accelerator:'CmdOrCtrl+S',click:send('save')},
+    {label:'Montage automatique avec Claude…',click:send('claude')},
     {label:'Exporter le projet…',accelerator:'CmdOrCtrl+Shift+S',click:send('backup')},
     {label:'Exporter la vidéo…',accelerator:'CmdOrCtrl+E',click:send('export')},
     ...(mac?[]:[{type:'separator'},{label:'Quitter',role:'close'}])

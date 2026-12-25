@@ -49,6 +49,8 @@ async function listen(sound, button) {
   }
 }
 
+export const bankSounds = samples;
+export { mediaFor as bankMedia };
 async function mediaFor(sound, active, signal) {
   const found = local(sound);
   if (found) return found.id;

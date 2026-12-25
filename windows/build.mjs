@@ -8,7 +8,7 @@ const root=resolve(import.meta.dirname,'..');
 const stage=await mkdtemp(join(tmpdir(),'ml-build-'));
 const cwd=join(stage,'windows');
 try {
-  for(const name of ['dist','resources/icon-1024.png','scripts/desktopExport.mjs',
+  for(const name of ['dist','resources/icon-1024.png','scripts/desktopExport.mjs','windows/claude',
     ...['main.mjs','protocol.mjs','acceleration.mjs','preload.cjs','package.json','package-lock.json','electron-builder.yml','entitlements.mac.plist'].map(f=>'windows/'+f)]) {
     await cp(join(root,name),join(stage,name),{recursive:true});
   }

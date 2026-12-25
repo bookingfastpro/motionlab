@@ -7,6 +7,7 @@ files:
   - protocol.mjs
   - acceleration.mjs
   - preload.cjs
+  - claude/**
 extraResources:
   - from: ../dist
     to: editor

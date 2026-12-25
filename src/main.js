@@ -1,3 +1,4 @@
+import { initClaude, openClaude } from './claudePanel.js';
 import {
   state, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, importFiles, addClip,
   splitSelected, deleteSelected, addTrack, selectedClip, projectDuration, clipEnd, addText, pasteClip,
@@ -1113,6 +1114,7 @@ boot().then(() => {
 // accès pour le débogage depuis la console
 window.studio = { state, player, emit, importFiles, addClip, addTrack, storage, stateMod };
 
+initClaude();
 if (window.motionLabWindows) {
   const flush = async () => {
     await stateMod.waitForMediaWrites();
@@ -1123,6 +1125,7 @@ if (window.motionLabWindows) {
     if (document.querySelector('.modal:not([hidden])')) return;
     try {
       if (command === 'home') return await openHome();
+      if (command === 'claude') { closeHome(); return await openClaude(); }
       if (command === 'export') { closeHome(); openExport(); return; }
       await flush();
       if (command === 'save') toast('Projet enregistré sur ce PC');

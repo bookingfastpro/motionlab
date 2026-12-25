@@ -59,6 +59,14 @@ function mergeFragments(words) {
   return out;
 }
 
+/** Mots d'un média entier, avec leurs temps dans le fichier (montage automatique). */
+export async function transcribeMedia(media, language = 'french') {
+  const mono = await decodeMono(media, SR);
+  if (!mono) return [];
+  return mergeFragments(await transcribe(mono.slice(), $('capModel').value, language))
+    .map((w) => ({ ...w, end: Math.max(w.end, w.start + 0.05) }));
+}
+
 function setStatus(text, progress) {
   $('capStatus').textContent = text;
   if (progress != null) $('capBar').style.width = `${Math.round(progress * 100)}%`;
